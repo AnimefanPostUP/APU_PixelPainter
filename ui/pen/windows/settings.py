@@ -22,6 +22,7 @@ from ...kit.form import text_left
 from ...kit.theme import with_alpha
 from ...kit.widget import _resolve
 from ....model import blend_modes, falloff
+from ..icons.brushes import BRUSH_PAINTERS
 from ..icons.menu import paint_color_wheel, paint_curve, paint_eyedropper, paint_save
 from ..metrics import TINT_FALLOFF, TINT_MODES, TINT_TOOLS
 from ..style import PenButton, PlainGroup
@@ -259,13 +260,13 @@ class SettingsMenu:
             self._group("Color Model", model, tint),
             self._group("Channel Sliders", sliders, tint),
             self._group("Pen Color Selector", preview, tint, icon_eye),
-            self._group("Palette (bottom-left corner)", palette, tint),
+            self._group("Palette (top right)", palette, tint),
         ]
 
     def _page_tools(self, tint):
         a = self.a
-        tools = Grid([PenButton(tool.label, key=f"SET_TOOL_{tool.tool_id}", icon=tool.tool_id if tool.icon else None,
-                             icons=self.bar.icons, size=(44.0, 44.0), icon_only=True,
+        tools = Grid([PenButton(tool.label, key=f"SET_TOOL_{tool.tool_id}", **self._tool_icon(tool),
+                             size=(44.0, 44.0), icon_only=True,
                              selected=lambda t=tool.tool_id: a.active_tool() == t,
                              on_click=lambda t=tool.tool_id: a.select_tool(t))
                       for tool in a.tools()], columns=4, gap=6.0)
@@ -282,8 +283,8 @@ class SettingsMenu:
             rows.append(Row([toggle, slider], gap=6.0))
         rows.append(self._hint(("Global: the tool uses the shared value.",)))
         rows.append(self._toggle('spacing_per_tool', "Spacing per tool", size=(140.0, 26.0)))
-        rows.append(self._hint(("Spacing (Constant / Fixed / Time and its value): the menu's",
-                                "top right; per tool, or shared when off.")))
+        rows.append(self._hint(("Spacing (Distance / Time, its value; Constant): the menu's",
+                                "bottom right; per tool, or shared when off.")))
         per_tool = Column(rows, gap=5.0)
         reset = PenButton("Reset Tool Settings", painter=icon_reset, layout='row', size=(200.0, 28.0),
                            key='SET_RESET_TOOLS', on_click=a.reset_tool_settings)
@@ -293,6 +294,16 @@ class SettingsMenu:
             self._group(title, per_tool, tint),
             self._group("Reset", reset, tint, icon_reset),
         ]
+
+    def _tool_icon(self, tool):
+        """A tool button's icon arguments: the tool's image icon, else (the special brushes,
+        which have none) the painter the Brushes window draws them with."""
+        if tool.icon:
+            return {'icon': tool.tool_id, 'icons': self.bar.icons}
+        painter = BRUSH_PAINTERS.get(tool.tool_id)
+        if painter is not None:
+            return {'painter': painter(self.a.colors, caption=False)}
+        return {}
 
     def _tool_label(self, tool_id):
         return next((t.label for t in self.a.tools() if t.tool_id == tool_id), str(tool_id))
@@ -318,8 +329,8 @@ class SettingsMenu:
             if not tool.falloff_property:
                 continue
             prop = tool.falloff_property[len('pixel_painter_'):]
-            head = PenButton(tool.label, key=f"SET_FALLOFF_TOOL_{tool.tool_id}", icon=tool.tool_id if tool.icon else None,
-                          icons=icons, size=(30.0, 30.0), icon_only=True,
+            head = PenButton(tool.label, key=f"SET_FALLOFF_TOOL_{tool.tool_id}", **self._tool_icon(tool),
+                          size=(30.0, 30.0), icon_only=True,
                           selected=lambda t=tool.tool_id: a.active_tool() == t,
                           on_click=lambda t=tool.tool_id: a.select_tool(t))
             cells = [PenButton(p.label, key=f"SET_FALLOFF_{tool.tool_id}_{p.id}", icon=p.icon_key, icons=icons,
