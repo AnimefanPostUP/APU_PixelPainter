@@ -110,3 +110,34 @@ def thin(mode, steps, start, carry, every):
 def due(now, last_stamp, interval_ms):
     """Time mode: is the next stamp due (``last_stamp`` None: right away)?"""
     return last_stamp is None or (now - last_stamp) * 1000.0 >= interval_ms - 1e-6
+
+
+MAX_BATCH = 128  # Time mode: stamps caught up at most in one go (a longer stall drops the rest)
+
+
+def due_count(now, last_stamp, interval_ms, max_count=MAX_BATCH):
+    """Time mode: ``(count, new_last)`` -- how many stamps are due since ``last_stamp``
+    (the UI's timer events come late and irregularly: all of them are caught up at once)
+    and the clock of the last one. It moves on by whole intervals, so the rate does not
+    drift; behind by more than ``max_count`` it restarts from ``now``."""
+    if last_stamp is None:
+        return 1, now
+    interval = max(1e-3, float(interval_ms) / 1000.0)
+    count = int((now - last_stamp) / interval + 1e-6)
+    if count <= 0:
+        return 0, last_stamp
+    if count > max_count:
+        return max_count, now
+    return count, last_stamp + count * interval
+
+
+def time_path(start, end, count):
+    """Time mode: ``count`` stamp positions for one catch-up -- evenly along the way from the
+    last stamp ``start`` to the cursor ``end`` (the last at the cursor; all at the cursor
+    while it stands still or without a start)."""
+    count = max(1, int(count))
+    if start is None or start == end:
+        return [end] * count
+    (x0, y0), (x1, y1) = start, end
+    return [(int(round(x0 + (x1 - x0) * k / count)), int(round(y0 + (y1 - y0) * k / count)))
+            for k in range(1, count + 1)]

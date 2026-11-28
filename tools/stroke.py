@@ -130,6 +130,7 @@ class StrokeTool(ToolBase):
         state = ctx.state
         state['spacing_carry'] = 0.0
         state['spacing_last_time'] = None
+        state.pop('spacing_due', None)
         state['use_secondary'] = button == 'RMB'
         state['last_paint_cx'] = None
         state['last_paint_cy'] = None
@@ -162,7 +163,9 @@ class StrokeTool(ToolBase):
     def continue_stroke(self, ctx, event):
         if not self.is_stroking:
             return False
-        if ctx.can_paint and not self.time_spacing(ctx):   # Time: stamps come from on_tick
+        if self.time_spacing(ctx):
+            self.on_tick(ctx)        # Time: pen moves catch up too, not only the timer
+        elif ctx.can_paint:
             self.paint(ctx)
         ctx.redraw()
 
@@ -176,15 +179,20 @@ class StrokeTool(ToolBase):
         return value if mode == 'TIME' else None
 
     def on_tick(self, ctx):
-        """Time spacing: stamp at the cursor whenever the interval has passed (also while the
-        cursor stands still)."""
+        """Time spacing: every stamp due since the last one (also while the cursor stands
+        still). Timer events come late and irregularly -- all due stamps are caught up in one
+        draw step (spread along the way the cursor went), so short intervals keep their rate."""
         if not self.is_stroking:
             return
         interval = self.time_spacing(ctx)
-        if interval is None or not spacing_model.due(time.perf_counter(), ctx.state.get('spacing_last_time'),
-                                                     interval):
+        if interval is None:
             return
+        count, last = spacing_model.due_count(time.perf_counter(), ctx.state.get('spacing_last_time'), interval)
+        if count <= 0:
+            return
+        ctx.state['spacing_last_time'] = last
         if ctx.can_paint:
+            ctx.state['spacing_due'] = count
             self.paint(ctx)
             ctx.redraw()
             if ctx.is_3d:
@@ -342,9 +350,16 @@ class StrokeTool(ToolBase):
 
         if self.respects_pixel_spacing:
             if spacing == 'TIME':
-                # One stamp at the cursor per tick that is due -- no path between them.
-                env.interpolation_steps = lambda: [(cx, cy)]
-                state['spacing_last_time'] = time.perf_counter()
+                # The stamps due (on_tick), along the way from the last stamp to the cursor;
+                # the press stamps once and starts the clock.
+                count = state.pop('spacing_due', None)
+                if count is None:
+                    count = 1
+                    state['spacing_last_time'] = time.perf_counter()
+                start = None if state['last_paint_cx'] is None or ctx.is_3d \
+                    else (state['last_paint_cx'], state['last_paint_cy'])
+                path = spacing_model.time_path(start, (cx, cy), count)
+                env.interpolation_steps = lambda: list(path)
             elif spacing_value > 1:
                 # Pixel step / Free spacing: only every N px along the path stamps.
                 start = None if state['last_paint_cx'] is None else (state['last_paint_cx'], state['last_paint_cy'])
@@ -369,7 +384,15 @@ class StrokeTool(ToolBase):
             steps = _memoize_steps(env)
             if allowed is not None:
                 mask_guard.GUARD.before_step(img)
-            self.on_draw(env)
+            if spacing == 'TIME' and self.respects_pixel_spacing:
+                # Each timed stamp builds up on the ones before (a draw step keeps only the
+                # strongest weight per pixel): one on_draw per stamp, one upload for all.
+                for stamp in steps():
+                    env.interpolation_steps = lambda p=stamp: [p]
+                    self.on_draw(env)
+                env.interpolation_steps = steps
+            else:
+                self.on_draw(env)
             if allowed is not None or self.rewrites_stroke(env):   # keeps the stroke union current
                 region = self._written_region(ctx, env, steps())
                 if allowed is not None:

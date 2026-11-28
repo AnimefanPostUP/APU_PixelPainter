@@ -103,6 +103,29 @@ class TimeTest(unittest.TestCase):
         self.assertFalse(spacing.due(10.05, 10.0, 100))
         self.assertTrue(spacing.due(10.1, 10.0, 100))
 
+    def test_due_count_catches_up(self):
+        self.assertEqual(spacing.due_count(10.0, None, 16), (1, 10.0))
+        self.assertEqual(spacing.due_count(10.010, 10.0, 16)[0], 0)
+        count, last = spacing.due_count(10.050, 10.0, 16)       # a late tick: 3 stamps due
+        self.assertEqual(count, 3)
+        self.assertAlmostEqual(last, 10.048)                    # whole intervals: no drift
+
+    def test_due_count_rate_over_irregular_ticks(self):
+        last, total, now = 0.0, 0, 0.0
+        for gap in [0.031, 0.017, 0.045, 0.022, 0.035] * 20:    # ~1 s of late timer events
+            now += gap
+            count, last = spacing.due_count(now, last, 16)
+            total += count
+        self.assertEqual(total, int(now / 0.016 + 1e-6))
+
+    def test_due_count_drops_long_stalls(self):
+        count, last = spacing.due_count(15.0, 10.0, 16)
+        self.assertEqual((count, last), (spacing.MAX_BATCH, 15.0))
+
+    def test_time_path(self):
+        self.assertEqual(spacing.time_path(None, (5, 5), 3), [(5, 5)] * 3)
+        self.assertEqual(spacing.time_path((0, 0), (6, 0), 3), [(2, 0), (4, 0), (6, 0)])
+
 
 if __name__ == '__main__':
     unittest.main()

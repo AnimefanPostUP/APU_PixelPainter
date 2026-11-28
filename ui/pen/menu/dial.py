@@ -11,7 +11,7 @@ from ..widgets.color import ColorCorner, GradientSlider, PaletteSlot, Swatch, Te
 from ..widgets.falloff_field import FalloffField
 from ..widgets.grid_corner import GridCorner
 from ..icons.menu import captioned, paint_alpha_lock, paint_arrow, paint_color_wheel, paint_curve, paint_gear, paint_mask_menu, paint_save, paint_swap, paint_target_picker, paint_view, paint_windows
-from ..metrics import BOTTOM_LEFT_ARC, BOTTOM_LEFT_RING, BRUSH_MODE_ARC, BRUSH_MODE_RING, JITTER_ARC, JITTER_WEIGHTS, TINT_JITTER, SPACING_ARC, SPACING_RING, SPACING_WEIGHTS, COLORS_ARC, COLORS_WEIGHTS, COLOR_CORNER_INNER, COLOR_ROUND, COLOR_WHEEL_ARC, CORNER_INNER, BLEND_DROP_ANGLE, BLEND_DROP_RADIUS, DROP_FILLET, DROP_TOP, PALETTES_DROP_ANGLE, PALETTES_DROP_RADIUS, PALETTES_DROP_TOP, CUSTOM_TINT_AMOUNT, DIAL_GAP, FALLOFF_FIELD_ARC, FALLOFF_SPLIT, FAVORITES_ARC, FAVORITE_FONT, GROUP_GAP, HISTORY_ARC, HISTORY_BAND_ARC, HISTORY_DEPTH, INNER_RING, MAX_SIZE, OUTER_RING, PALETTE_ROWS, SIZE_RADIUS, SIZE_STEP_PX, SLIDERS, SLIDER_ARC, SQUARE_HALF, SWAP_DEPTH, TINT_CUSTOM, TINT_EXTRAS, TINT_FALLOFF, TINT_GRID, TINT_HISTORY, TINT_MASK, TINT_SPACING, TINT_ALPHA_LOCK, TINT_SAVE, TINT_TOOLS, TINT_VIEW, TINT_WINDOWS, TOOL_ARC, WINDOW_RING, WINDOW_RING_COVER, WINDOW_RING_START, INNER_FILL, TINT_BRUSHES, TINT_BACKUP, WINDOW_OUTER_RING, WINDOW_OUTER_START, WINDOW_OUTER_STEP
+from ..metrics import BOTTOM_LEFT_ARC, BOTTOM_LEFT_RING, ALPHA_LOCK_ARC, ALPHA_LOCK_RING, BRUSH_MODE_RING, JITTER_ARC, JITTER_WEIGHTS, TINT_JITTER, SPACING_ARC, SPACING_RING, SPACING_WEIGHTS, FALLOFF_FIELD_GAIN, CAPSULE_ROUND, COLORS_ARC, COLORS_WEIGHTS, COLOR_CORNER_INNER, COLOR_ROUND, COLOR_WHEEL_ARC, CORNER_INNER, BLEND_DROP_ANGLE, BLEND_DROP_RADIUS, DROP_FILLET, DROP_TOP, PALETTES_DROP_ANGLE, PALETTES_DROP_RADIUS, PALETTES_DROP_TOP, CUSTOM_TINT_AMOUNT, DIAL_GAP, FALLOFF_FIELD_ARC, FALLOFF_SPLIT, FAVORITES_ARC, FAVORITE_FONT, GROUP_GAP, HISTORY_ARC, HISTORY_BAND_ARC, HISTORY_DEPTH, INNER_RING, MAX_SIZE, OUTER_RING, PALETTE_ROWS, SIZE_RADIUS, SIZE_STEP_PX, SLIDERS, SLIDER_ARC, SQUARE_HALF, SWAP_DEPTH, TINT_CUSTOM, TINT_EXTRAS, TINT_FALLOFF, TINT_GRID, TINT_HISTORY, TINT_MASK, TINT_SPACING, TINT_ALPHA_LOCK, TINT_SAVE, TINT_TOOLS, TINT_VIEW, TINT_WINDOWS, TOOL_ARC, WINDOW_RING, WINDOW_RING_COVER, WINDOW_RING_START, INNER_FILL, TINT_BRUSHES, TINT_BACKUP, WINDOW_OUTER_RING, WINDOW_OUTER_START, WINDOW_OUTER_STEP
 from ..widgets.window_ring import WindowRing
 from ..widgets.spacing import JitterSlider, SpacingModeButton, SpacingSlider, paint_jitter
 from ..icons.extras import paint_extras_menu
@@ -20,12 +20,13 @@ from ..icons.windows import paint_backup
 from ..icons.palettes import paint_library, paint_palettes
 
 
-def _add_capsule(dial, segments, r0, r1, a0, a1, **kwargs):
+def _add_capsule(dial, segments, r0, r1, a0, a1, round=None, **kwargs):
     """``segments`` as one capsule: a band ``r0 .. r1`` along ``a0 .. a1`` (split like
-    :meth:`Dial.add_band`) whose two outer ends are half circles."""
+    :meth:`Dial.add_band`) whose two outer ends are half circles (``round``: a smaller
+    corner radius instead, for narrow end segments)."""
     segments = dial.add_band(segments, r0, r1, a0, a1, **kwargs)
     for i, segment in enumerate(segments):
-        segment.round = (r1 - r0) * 0.5
+        segment.round = (r1 - r0) * 0.5 if round is None else round
         segment.round_ends = (i == 0, i == len(segments) - 1)
         if len(segments) == 1:
             segment.edge_extra = (0.0, 0.0)   # its round ends set it apart; keep the room
@@ -113,7 +114,7 @@ class DialControls:
             on_value=a.set_falloff_shape, active=lambda: a.active_falloff() == 'SHAPE',
             previews=[(hs, shape_preview_key(*hs)) for hs in SHAPE_PREVIEWS],
             marker_icon=falloff.get('SHAPE').icon_key,
-            on_drag_state=a.set_cursor_hidden, warp=a.warp_cursor)
+            on_drag_state=a.set_cursor_hidden, warp=a.warp_cursor, gain=FALLOFF_FIELD_GAIN)
         dial.add_arc([self.falloff_field], FALLOFF_SPLIT, OUTER_RING[1], *FALLOFF_FIELD_ARC, tint=TINT_FALLOFF)
         custom_preset = falloff.get('CUSTOM')
         custom = RingSegment(custom_preset.label, key='FALLOFF_CUSTOM', icon=custom_preset.icon_key,
@@ -141,11 +142,11 @@ class DialControls:
         swatches = [Swatch(self, lambda i=i: self._history(i), a.use_history_color, key=f"HISTORY_{i}")
                     for i in range(color_history.HISTORY_SIZE)]
         dial.add_band(reversed(swatches), CORNER_INNER, CORNER_INNER + HISTORY_DEPTH, *HISTORY_BAND_ARC)
-        # Past it: Alphalock as a capsule, the spacing below it.
+        # Right of the circle, past the falloff and above the palette band: Alphalock.
         _add_capsule(dial, [
             RingSegment("Alphalock", key='ALPHA_LOCK', painter=paint_alpha_lock,
                         selected=a.alpha_lock, on_click=a.toggle_alpha_lock),
-        ], *BRUSH_MODE_RING, *BRUSH_MODE_ARC, tint=TINT_ALPHA_LOCK)
+        ], *ALPHA_LOCK_RING, *ALPHA_LOCK_ARC, tint=TINT_ALPHA_LOCK)
 
         # Top right, below Alphalock: the spacing as one capsule -- the mode button (Constant /
         # Fixed / Time as an icon; a tap steps, a readout names the new mode) on the left, the value slider (just "4 px" / "100 ms";
@@ -154,7 +155,7 @@ class DialControls:
                                             enabled=a.spacing_uses_value, reverse=True)
         spacing_mode = SpacingModeButton(a, key='SPACING', on_changed=self.flash_spacing)
         self.spacing_mode_button = spacing_mode
-        _add_capsule(dial, [self.spacing_slider, spacing_mode], *SPACING_RING, *SPACING_ARC,
+        _add_capsule(dial, [self.spacing_slider, spacing_mode], *SPACING_RING, *SPACING_ARC, round=CAPSULE_ROUND,
                      weights=SPACING_WEIGHTS, tint=TINT_SPACING)
         for seg in (spacing_mode, self.spacing_slider):
             seg.half = BRUSH_MODE_RING[1]   # the dial's measure: no larger than before
@@ -167,8 +168,10 @@ class DialControls:
                                    on_click=lambda: self.toggle_flyout(self.jitter_flyout, jitter_curve),
                                    options=MENU)
         jitter_curve.activate_on_press = True
-        _add_capsule(dial, [self.jitter_slider, jitter_curve], *SPACING_RING, *JITTER_ARC,
+        _add_capsule(dial, [self.jitter_slider, jitter_curve], *SPACING_RING, *JITTER_ARC, round=CAPSULE_ROUND,
                      weights=JITTER_WEIGHTS, tint=TINT_JITTER)
+        for seg in (jitter_curve, self.jitter_slider):
+            seg.half = BRUSH_MODE_RING[1]   # the dial's measure: no larger than before
         # Top left along the circle: the gradient primary (left) -> secondary (top).
         self.gradient_slider = GradientSlider("Tertiary", key='GRADIENT', colors=a.colors, value=a.tertiary_t,
                                                active=a.tertiary_active, on_value=a.set_tertiary_t)

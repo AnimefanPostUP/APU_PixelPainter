@@ -12,10 +12,11 @@ import math
 from ...kit import Rect, RingSegment, draw
 from ...kit.theme import with_alpha
 from ....model import spacing as spacing_model
-from ..windows.parts import FONT, ArcSlider
+from ..metrics import CAPSULE_ICON_SIZE, SLIDER_TEXT_SIZE
+from ..windows.parts import ArcSlider
 
 
-def _text_along_arc(segment, dc, text, alpha, size=FONT * 0.85):
+def _text_along_arc(segment, dc, text, alpha, size=SLIDER_TEXT_SIZE):
     """``text`` centered on ``segment``'s middle, along the circle, kept upright."""
     theme = dc.theme
     px = theme.px(size)
@@ -133,7 +134,7 @@ class SpacingModeButton(RingSegment):
             mode = spacing_model.DEFAULT_MODE
         painter = MODE_PAINTERS.get(mode, paint_increment)
         x, y = self.middle()
-        size = min(self.content_size(), dc.theme.px(20.0))
+        size = min(self.content_size(), dc.theme.px(CAPSULE_ICON_SIZE))
         if size > 2.0:
             painter(dc, x, y, size, alpha)
 

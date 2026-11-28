@@ -61,8 +61,9 @@ everything here works with press, drag and release only.
   while it has unsaved changes) and the pixel *Grid* (opacity %; tap: on / off,
   drag up / down: opacity). Top right, past the color history, from the bottom:
   the *jitter* capsule (the distribution button -- opens its curve flyout -- and the
-  radius slider), the *spacing* capsule (mode button + value slider) and *Alphalock*
-  (protect transparent pixels).
+  radius slider) and the *spacing* capsule (mode button + value slider). Right of the
+  circle, past the falloff and above the palette band, *Alphalock* (protect transparent
+  pixels) as a capsule.
 * **Palettes** are stored per project (in the .blend); the library window
   (``ui/pen/windows/palettes.py``) imports / exports them to ``palettes.json`` and the
   clipboard -- project and library are not synced. *From image...* turns an
