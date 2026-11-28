@@ -37,6 +37,7 @@ An on-canvas dial for pens and tablets (enable **Pen Bar** in the tool header).
 - **No hover required**: everything works with press, drag and release, because pens often cannot move the pointer without touching.
 - **Dial layout**: the Size knob in the center, with pie segments in two rings around it. Categories are separated by a wider gap and a divider line.
 - **Radial sliders** (Strength, Alpha, Modifier): pressing sets the value from the distance to the center, and dragging keeps setting it.
+- **360° sliders**: dragging any of the smaller sliders (spacing and jitter bubbles, the sliders in the windows and settings) opens a round slider around the pen. The direction you drag in sets the value: straight up is the minimum, going clockwise to the maximum. Move farther out for finer steps. A tap still jumps to where you tapped.
 - **Color section**: primary and secondary color, each with its own eyedropper, plus Swap. A gradient slider between the two picks an optional third (tertiary) color.
 - **Color history**: the last painted colors along the outer ring; tap one to paint with it.
 - **Palette band**: 24 slots. **Palettes** switches the band to the project's 24 palettes.

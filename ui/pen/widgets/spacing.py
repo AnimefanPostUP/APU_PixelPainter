@@ -16,20 +16,6 @@ from ..metrics import CAPSULE_ICON_SIZE, SLIDER_TEXT_SIZE
 from ..windows.parts import ArcSlider
 
 
-def _text_along_arc(segment, dc, text, alpha, size=SLIDER_TEXT_SIZE):
-    """``text`` centered on ``segment``'s middle, along the circle, kept upright."""
-    theme = dc.theme
-    px = theme.px(size)
-    mx, my = segment.middle()
-    angle = math.atan2(my - segment.cy, mx - segment.cx) - math.pi * 0.5
-    if math.cos(angle) < 0.0:
-        angle += math.pi
-    ux, uy = math.cos(angle), math.sin(angle)
-    w = draw.text_size(text, px, theme.font_id)[0]
-    draw.text_along(text, mx - ux * w * 0.5, my - uy * w * 0.5, px, with_alpha(theme.text, alpha), angle,
-                    theme.font_id)
-
-
 def paint_constant(dc, x, y, size, alpha):
     """Like Blender's NOCURVE: a flat line over a baseline (the same every pixel)."""
     theme = dc.theme
@@ -91,27 +77,20 @@ def paint_jitter(dc, x, y, size, alpha):
 
 
 class JitterSlider(ArcSlider):
-    """The jitter radius (``actions.jitter`` / ``set_jitter``): the band, then just the value
-    ("3 px" / "Off") along the arc; the readout beside the menu names it while dragged."""
+    """The jitter radius (``actions.jitter`` / ``set_jitter``) as a bubble with just the value
+    ("3 px" / "Off") beside it; dragging opens the radial slider, the readout beside the menu
+    names it."""
 
     def __init__(self, actions, **kwargs):
         self.actions = actions
+        kwargs.setdefault('bubble', True)
+        kwargs.setdefault('text_size', SLIDER_TEXT_SIZE)
         super().__init__("Jitter", value=actions.jitter, on_value=actions.set_jitter,
                          value_range=actions.jitter_range, fmt=actions.jitter_text, **kwargs)
 
-    def drag_update(self, x, y):
+    def apply_fraction(self, f):
         lo, hi = self._range()
-        self.on_value(int(round(lo + self.fraction_at(x, y) * (hi - lo))))
-
-    def draw_self(self, dc):
-        label, self.label = self.label, ""
-        fmt, self.fmt = self.fmt, (lambda _v: "")
-        try:
-            super().draw_self(dc)
-        finally:
-            self.label, self.fmt = label, fmt
-        alpha = dc.alpha * (1.0 if self.is_enabled else dc.theme.disabled_alpha)
-        _text_along_arc(self, dc, self.value_text(), alpha)
+        self.on_value(int(round(lo + f * (hi - lo))))
 
 
 class SpacingModeButton(RingSegment):
@@ -145,16 +124,14 @@ class SpacingSlider(ArcSlider):
 
     def __init__(self, actions, **kwargs):
         self.actions = actions
+        kwargs.setdefault('bubble', True)
+        kwargs.setdefault('text_size', SLIDER_TEXT_SIZE)
         super().__init__("Spacing", value=actions.spacing_value, on_value=actions.set_spacing_value,
                          value_range=actions.spacing_range, fmt=actions.spacing_text, **kwargs)
-
-    _plain = False   # while ArcSlider draws the band: no text (the value is written along the arc)
 
     # The readout's name follows the mode (ArcSlider / RingSegment set ``label`` once: ignored).
     @property
     def label(self):
-        if self._plain:
-            return ""
         try:
             return self.actions.spacing_label()
         except Exception:
@@ -165,24 +142,11 @@ class SpacingSlider(ArcSlider):
         pass
 
     # The slider's scale follows the mode (Time: the first 60 % up to 100 ms, model/spacing.py).
-    def drag_update(self, x, y):
-        self.on_value(int(round(spacing_model.slider_value(self.actions.spacing(), self.fraction_at(x, y)))))
+    def apply_fraction(self, f):
+        self.on_value(int(round(spacing_model.slider_value(self.actions.spacing(), f))))
 
     def _fraction(self):
         try:
             return spacing_model.slider_fraction(self.actions.spacing(), self.actions.spacing_value())
         except Exception:
             return super()._fraction()
-
-    def value_text(self):
-        return "" if self._plain else super().value_text()
-
-    def draw_self(self, dc):
-        """The band and its fill (ArcSlider), then only the value ("4 px", "100 ms") along the arc."""
-        self._plain = True
-        try:
-            super().draw_self(dc)
-        finally:
-            self._plain = False
-        alpha = dc.alpha * (1.0 if self.is_enabled else dc.theme.disabled_alpha)
-        _text_along_arc(self, dc, self.value_text(), alpha)

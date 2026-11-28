@@ -31,7 +31,7 @@ background but on a control moves it; outside the shapes presses go through. Val
 
 import math
 
-from ...kit import Dial, Group, Rect, RingSegment, Row, TextBlock, Widget
+from ...kit import Dial, Group, RadialDrag, Rect, RingSegment, Row, TextBlock, Widget
 from ...kit import anim, draw
 from ...kit.form import text_left
 from ...kit.geometry import ring_segment_points, round_strip
@@ -334,13 +334,22 @@ class ArcSlider(RingSegment):
     a readout beside the window while dragging (like the pen menu's S / A / M);
     ``reverse``: the value grows from the ``a1`` end. ``tag``: a short name written
     instead of the first letter (``short`` sliders; e.g. "Dist"). ``knee`` ``(kf, kv)``: a
-    two-part scale, the first ``kf`` of the slider up to the value ``kv`` (:func:`knee_value`)."""
+    two-part scale, the first ``kf`` of the slider up to the value ``kv`` (:func:`knee_value`).
+
+    A tap sets the value from the angle where it lands; dragging opens the 360 degree
+    radial slider around the press point (``kit.RadialDrag``: the pointer's direction sets
+    the value, farther out = finer). ``bubble``: drawn as a round bubble (a small ring
+    showing the value) instead of a filled band; a tap on it does nothing."""
 
     draggable = True
 
     def __init__(self, label="", *, value, on_value, value_range=(0.0, 1.0), fill_color=None, fmt=None,
-                 short=False, reverse=False, tag=None, knee=None, **kwargs):
+                 short=False, reverse=False, tag=None, knee=None, bubble=False, text_size=FONT, **kwargs):
         super().__init__(label, **kwargs)
+        self.bubble = bubble
+        self.text_size = text_size     # the bubble's value text, unscaled px
+        self.radial = RadialDrag()
+        self._ui_scale = 1.0
         self.tag = tag
         self.knee = knee
         self.fmt = fmt              # value -> text (default: "<n> px")
@@ -388,22 +397,82 @@ class ArcSlider(RingSegment):
         """The full name and value (shown beside the window while dragging)."""
         return f"{self.label}  {self.value_text()}"
 
+    def apply_fraction(self, f):
+        """Set the value at slider fraction ``f`` (subclasses: their own scale / rounding)."""
+        lo, hi = self._range()
+        self.on_value(knee_value(f, lo, hi, self.knee))
+
     def drag_begin(self, x, y):
         self._original = _resolve(self.value, None)
-        self.drag_update(x, y)
+        self.radial.begin(x, y, self._fraction(), self._ui_scale)
 
     def drag_update(self, x, y):
-        lo, hi = self._range()
-        self.on_value(knee_value(self.fraction_at(x, y), lo, hi, self.knee))
+        f = self.radial.update(x, y)
+        if f is not None:
+            self.apply_fraction(f)
 
     def drag_end(self, x, y, cancelled=False):
         if cancelled and self._original is not None:
             self.on_value(self._original)
+        elif self._original is not None and not self.radial.moved and not self.bubble:
+            self.apply_fraction(self.fraction_at(x, y))     # a tap: the value where it landed
+        self.radial.end()
         self._original = None
+
+    def draw_drag_layer(self, dc):
+        if self._original is not None:
+            self.radial.draw(dc, self._fraction(), self.value_text(), self.label, self.fill_color)
+
+    def draw_bubble(self, dc, alpha, text=None):
+        """The bubble look: a round bubble at the slot's far end with a ring showing the value
+        (from the top, clockwise -- like the radial slider) and ``text`` (default: the value)
+        along the arc in the rest of the slot."""
+        theme = dc.theme
+        s0, s1 = self._span()
+        rmid = (self.pr0 + self.pr1) * 0.5
+        radius = max(2.0, (self.pr1 - self.pr0) * 0.5 - theme.px(2.5))
+        span = radius * 2.0 / max(1.0, rmid)
+        # The bubble at the end away from the neighbour the band grows from (reverse: a1).
+        a = s0 + span * 0.5 + theme.px(1.0) / max(1.0, rmid) if self.reverse else s1 - span * 0.5
+        bx, by = self.cx + math.cos(a) * rmid, self.cy + math.sin(a) * rmid
+        active = self._original is not None
+        base = theme.surface_dark
+        fill = self.fill_color or theme.accent
+        draw.circle(bx, by, radius, with_alpha(mix(base, fill, 0.25 if active else 0.08), alpha),
+                    rim=theme.edge_for(base, alpha))
+        ring = radius - theme.px(2.5)
+        width = max(1.0, theme.px(2.0))
+        draw.circle_outline(bx, by, ring, with_alpha(theme.border, 0.6 * alpha), width=width)
+        f = self._fraction()
+        if f > 0.0:
+            draw.arc(bx, by, ring, math.pi * 0.5 - f * math.tau, math.pi * 0.5, with_alpha(fill, alpha),
+                     width=width, segments=32)
+        ka = math.pi * 0.5 - f * math.tau
+        draw.circle(bx + math.cos(ka) * ring, by + math.sin(ka) * ring, width * 1.1, with_alpha(theme.text, alpha))
+        draw.circle(bx, by, radius * 0.22, with_alpha(theme.text, 0.85 * alpha))
+        text = self.value_text() if text is None else text
+        if not text:
+            return
+        # The text centered in the rest of the slot, along the circle, kept upright.
+        rest = (s0 + span, s1) if self.reverse else (s0, s1 - span)
+        ta = (rest[0] + rest[1]) * 0.5
+        size = theme.px(self.text_size)
+        angle = ta - math.pi * 0.5
+        if math.cos(angle) < 0.0:
+            angle += math.pi
+        ux, uy = math.cos(angle), math.sin(angle)
+        mx, my = self.cx + math.cos(ta) * rmid, self.cy + math.sin(ta) * rmid
+        w = draw.text_size(text, size, theme.font_id)[0]
+        draw.text_along(text, mx - ux * w * 0.5, my - uy * w * 0.5, size, with_alpha(theme.text, alpha), angle,
+                        theme.font_id)
 
     def draw_self(self, dc):
         theme = dc.theme
+        self._ui_scale = theme.scale
         alpha = self.draw_frame(dc, active=1.0 if self._original is not None else None)
+        if self.bubble:
+            self.draw_bubble(dc, alpha)
+            return
         f = self._fraction()
         if f > 0.0:
             a0, a1 = self.angles

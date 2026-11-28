@@ -22,6 +22,7 @@ form      Group, Slider, IconButton, TextBlock, Spacer: settings-style panels
 textfield TextField: single-line input (keyboard focus via the Overlay)
 clipboard system clipboard text (bpy when available)
 curve     CurveEditor: anchors of a 0..1 curve, moved / added / drawn by pen
+radial_slider RadialDrag: the 360 degree radial slider sliders open while dragged
 ring      Dial, RingSegment, RingSlider, CornerSegment, DropSegment: center widget + rings of pie segments
 overlay   Overlay interaction controller         (no bpy)
 draw      GPU primitives (the only gpu/blf user)
@@ -38,6 +39,7 @@ from .widget import MENU, Column, DrawContext, Grid, Row, Widget
 from .widgets import BubbleButton, Button, ColorBubble, DragBubble, Label, Panel, RoundButton
 from .radial import RadialMenu
 from .curve import CurveEditor
+from .radial_slider import RadialDrag
 from .form import Group, IconButton, Slider, Spacer, TextBlock
 from .textfield import TextField
 from .ring import CornerSegment, Dial, DropSegment, RingSegment, RingSlider
@@ -49,5 +51,5 @@ __all__ = (
     'Rect', 'Theme', 'UIEvent',
     'Widget', 'DrawContext', 'Row', 'Column', 'Grid',
     'Label', 'Button', 'BubbleButton', 'RoundButton', 'DragBubble', 'ColorBubble', 'Panel',
-    'RadialMenu', 'CurveEditor', 'Group', 'IconButton', 'Slider', 'Spacer', 'TextBlock', 'TextField', 'Dial', 'RingSegment', 'CornerSegment', 'DropSegment', 'RingSlider', 'ColorSelector', 'ColorShape', 'ColorPad', 'hsv_for_rgb', 'Overlay',
+    'RadialMenu', 'RadialDrag', 'CurveEditor', 'Group', 'IconButton', 'Slider', 'Spacer', 'TextBlock', 'TextField', 'Dial', 'RingSegment', 'CornerSegment', 'DropSegment', 'RingSlider', 'ColorSelector', 'ColorShape', 'ColorPad', 'hsv_for_rgb', 'Overlay',
 )

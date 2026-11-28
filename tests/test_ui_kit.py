@@ -23,6 +23,8 @@ from ui.kit.geometry import (
 from ui.kit import aa  # noqa: E402
 from ui.kit.curve import CurveEditor, insert_anchor, move_anchor, simplify, stroke_to_curve  # noqa: E402
 from ui.kit.radial import Connector  # noqa: E402
+from ui.kit.form import Slider  # noqa: E402
+from ui.kit.radial_slider import RadialDrag, direction_fraction, unwrap  # noqa: E402
 
 
 class FakeClock:
@@ -510,6 +512,90 @@ class CurveEditorTests(unittest.TestCase):
         well = self.ed.well
         self.drag_screen((well.cx, well.cy), self.ed.to_screen(0.25, 0.9), steps=4)
         self.assertEqual(len(self.pts), 3)
+
+
+class RadialSliderTests(unittest.TestCase):
+    def test_direction_runs_clockwise_from_the_top(self):
+        self.assertAlmostEqual(direction_fraction(0, 0, 0, 10), 0.0)
+        self.assertAlmostEqual(direction_fraction(0, 0, 10, 0), 0.25)
+        self.assertAlmostEqual(direction_fraction(0, 0, 0, -10), 0.5)
+        self.assertAlmostEqual(direction_fraction(0, 0, -10, 0), 0.75)
+
+    def test_unwrap_pins_at_the_seam(self):
+        self.assertEqual(unwrap(0.97, 0.02), (1.0, 1.0))
+        self.assertEqual(unwrap(0.03, 0.98), (0.0, 0.0))
+        self.assertEqual(unwrap(0.4, 0.6), (0.6, None))
+        self.assertEqual(unwrap(None, 0.98), (0.98, None))
+
+    def test_pin_holds_until_back_beside_its_end(self):
+        self.assertEqual(unwrap(1.0, 0.3, pinned=1.0), (1.0, 1.0))    # round the long way: held
+        self.assertEqual(unwrap(1.0, 0.6, pinned=1.0), (1.0, 1.0))
+        self.assertEqual(unwrap(1.0, 0.9, pinned=1.0), (0.9, None))   # back beside the max
+
+    def test_dead_zone_then_direction(self):
+        r = RadialDrag(dead_zone=10.0)
+        r.begin(100, 100, 0.3)
+        self.assertIsNone(r.update(105, 100))
+        self.assertFalse(r.moved)
+        self.assertAlmostEqual(r.update(140, 100), 0.25)
+        self.assertTrue(r.moved)
+        # Distance does not change the value, only the direction does.
+        self.assertAlmostEqual(r.update(400, 100), 0.25)
+        # Round to just left of the top, then over it: stays at the max.
+        for point in ((100, 40), (40, 100), (90, 140)):    # down, left, just left of the top
+            r.update(*point)
+        self.assertEqual(r.update(110, 140), 1.0)
+        self.assertEqual(r.update(140, 100), 1.0)          # on round to the right: still held
+        self.assertTrue(r.update(80, 140) > 0.9)           # back left of the top: follows again
+
+    def test_ring_keeps_its_size(self):
+        r = RadialDrag(radius=50.0)
+        r.begin(0, 0)
+        r.update(0, 200)
+        self.assertEqual(r.ring_radius(Theme()), 50)
+
+
+class SliderRadialTests(unittest.TestCase):
+    def setUp(self):
+        self.value = 0.5
+        self.slider = Slider("S", lambda: self.value, self._set, size=(200, 24))
+        self.ov = Overlay(self.slider, modal=False, animate=False, origin=(300.0, 300.0))
+
+    def _set(self, v):
+        self.value = v
+
+    def test_tap_sets_the_value_where_it_lands(self):
+        r = self.slider.rect
+        x = r.x0 + r.width * 0.25
+        self.ov.handle(ev('LEFTMOUSE', 'PRESS', x, r.cy))
+        self.ov.handle(ev('LEFTMOUSE', 'RELEASE', x, r.cy))
+        self.assertAlmostEqual(self.value, 0.25)
+
+    def test_drag_follows_the_direction_not_the_x(self):
+        r = self.slider.rect
+        x, y = r.x0 + 5, r.cy                     # far left: a plain slider would go to ~0
+        self.ov.handle(ev('LEFTMOUSE', 'PRESS', x, y))
+        self.ov.handle(move(x, y - 80))           # straight down: half the range
+        self.assertAlmostEqual(self.value, 0.5)
+        self.ov.handle(move(x - 80, y))           # left: three quarters
+        self.ov.handle(ev('LEFTMOUSE', 'RELEASE', x - 80, y))
+        self.assertAlmostEqual(self.value, 0.75)
+
+    def test_cancel_restores(self):
+        r = self.slider.rect
+        self.ov.handle(ev('LEFTMOUSE', 'PRESS', r.cx, r.cy))
+        self.ov.handle(move(r.cx + 80, r.cy))
+        self.ov.handle(ev('ESC', 'PRESS', r.cx + 80, r.cy))
+        self.assertAlmostEqual(self.value, 0.5)
+
+    def test_step_rounds(self):
+        self.slider.value_range, self.slider.step = (0, 10), 1
+        self.value = 0
+        r = self.slider.rect
+        self.ov.handle(ev('LEFTMOUSE', 'PRESS', r.cx, r.cy))
+        self.ov.handle(move(r.cx + 80, r.cy + 10))   # a little above right: ~0.23 -> 2
+        self.ov.handle(ev('LEFTMOUSE', 'RELEASE', r.cx + 80, r.cy + 10))
+        self.assertEqual(self.value, 2)
 
 
 class AntiAliasTests(unittest.TestCase):

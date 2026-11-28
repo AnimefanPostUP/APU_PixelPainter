@@ -16,6 +16,7 @@ Text, values, titles, ranges and enabled states may be callables (evaluated lazi
 from . import draw
 from .geometry import Rect
 from .theme import mix, with_alpha
+from .radial_slider import RadialDrag
 from .widget import Widget, _resolve
 from .widgets import Button
 
@@ -131,7 +132,11 @@ class Group(Widget):
 class Slider(Widget):
     """Horizontal slider. ``value()`` / ``on_value(v)``; ``value_range`` (lo, hi) or a
     callable returning it; ``step`` rounds (1 for integers); ``fmt(v) -> str`` the
-    value text (default: percent for 0..1, else the number)."""
+    value text (default: percent for 0..1, else the number).
+
+    A tap sets the value where it lands; dragging opens the 360 degree radial slider
+    around the press point (:mod:`.radial_slider`: the pointer's direction sets the value,
+    farther out = finer). ESC / right click restore the value from before."""
 
     interactive = True
 
@@ -150,12 +155,15 @@ class Slider(Widget):
         self.font_size = font_size
         self._original = None
         self._dragging = False
+        self._scale = 1.0
+        self.radial = RadialDrag()
 
     @property
     def draggable(self):
         return self.is_enabled
 
     def measure(self, theme):
+        self._scale = theme.scale
         return theme.px(self.size[0]), theme.px(self.size[1])
 
     def _range(self):
@@ -168,28 +176,45 @@ class Slider(Widget):
         except (TypeError, ValueError):
             return 0.0
 
-    def value_at(self, x):
+    def value_of(self, fraction):
+        """The value at ``fraction`` (0..1) of the range, rounded to ``step``."""
         lo, hi = self._range()
-        t = (x - self.rect.x0) / max(1.0, self.rect.width)
-        v = lo + max(0.0, min(1.0, t)) * (hi - lo)
+        v = lo + max(0.0, min(1.0, fraction)) * (hi - lo)
         if self.step:
             v = round(v / self.step) * self.step
         return v
 
+    def value_at(self, x):
+        return self.value_of((x - self.rect.x0) / max(1.0, self.rect.width))
+
+    def fraction(self):
+        lo, hi = self._range()
+        return 0.0 if hi <= lo else max(0.0, min(1.0, (self._value() - lo) / (hi - lo)))
+
     def drag_begin(self, x, y):
         self._original = self._value()
         self._dragging = True
-        self.on_value(self.value_at(x))
+        self.radial.begin(x, y, self.fraction(), self._scale)
 
     def drag_update(self, x, y):
         if self._dragging:
-            self.on_value(self.value_at(x))
+            f = self.radial.update(x, y)
+            if f is not None:
+                self.on_value(self.value_of(f))
 
     def drag_end(self, x, y, cancelled=False):
         if cancelled and self._original is not None:
             self.on_value(self._original)
+        elif self._dragging and not self.radial.moved:
+            self.on_value(self.value_at(x))       # a tap: the value where it landed
+        self.radial.end()
         self._original = None
         self._dragging = False
+
+    def draw_drag_layer(self, dc):
+        if self._dragging:
+            self.radial.draw(dc, self.fraction(), self._text(self._value()), _resolve(self.label, ""),
+                             self.fill_color)
 
     def _text(self, v):
         if self.fmt is not None:

@@ -71,16 +71,7 @@ class Readouts:
             self._pill(f"Scale  {self._scale(name) * 100:.0f}%", window.rect, window.grip.rect.cy, 14.0,
                        theme.accent)
             return
-        for window, overlay in self.tool_windows.values():   # a window's arc slider (Extras)
-            slider = overlay.dragging
-            if window.visible and getattr(slider, 'dragging', False) and hasattr(slider, 'readout'):
-                self._pill(slider.readout(), window.rect, slider.middle()[1], 16.0, theme.accent)
-                return
-        for name in ('spacing_slider', 'jitter_slider'):   # the menu's spacing / jitter value
-            slider = getattr(self, name, None)
-            if slider is not None and slider.dragging:
-                self._pill(slider.readout(), self.menu.rect, slider.middle()[1], 16.0, theme.accent)
-                return
+        # Arc sliders (windows, spacing / jitter) show name and value in their radial slider.
         field = getattr(self, 'falloff_field', None)
         if field is not None and field.dragging:
             self._draw_falloff_readout(field)

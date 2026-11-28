@@ -352,8 +352,22 @@ class Overlay:
             dt=dt,
         )
 
-    def draw(self):
-        """Draw the widget tree (call from a POST_PIXEL draw handler)."""
-        dc = self.draw_context()
+    def draw(self, drag_layer=True):
+        """Draw the widget tree (call from a POST_PIXEL draw handler). ``drag_layer=False``:
+        the host draws :meth:`draw_drag_layer` itself, after every other layer."""
+        dc = self._frame_dc = self.draw_context()
         with draw.blend_mode('ALPHA'), draw.batched():
             self.root.draw(dc)
+        if drag_layer:
+            self.draw_drag_layer(dc)
+
+    def draw_drag_layer(self, dc=None):
+        """What the dragged widget shows on top of everything (``draw_drag_layer(dc)``, e.g.
+        a slider's 360 degree radial slider, :mod:`.radial_slider`)."""
+        widget = self.dragging
+        painter = getattr(widget, 'draw_drag_layer', None)
+        if painter is None:
+            return
+        dc = dc or getattr(self, '_frame_dc', None) or self.draw_context()
+        with draw.blend_mode('ALPHA'), draw.batched():
+            painter(dc)

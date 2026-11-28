@@ -199,7 +199,8 @@ layout, hit-testing, hover/press/click, keyboard, animation, DPI scaling and dra
 | `widget.py` | `Widget` base, `Row`, `Column`, `Grid`, `DrawContext` |
 | `widgets.py` | `Label`, `Button`, `BubbleButton`, `RoundButton`, `DragBubble`, `ColorBubble` (old / new), `Panel` |
 | `radial.py` | `RadialMenu` (arc or explicit directions, `attach_below`, number keys) |
-| `form.py` | `Group` (titled, tinted block of controls), `Slider`, `IconButton` (painted icon + label), `TextBlock`, `Spacer` |
+| `form.py` | `Group` (titled, tinted block of controls), `Slider` (tap: value where it lands; drag: the radial slider), `IconButton` (painted icon + label), `TextBlock`, `Spacer` |
+| `radial_slider.py` | `RadialDrag` -- the 360 degree radial slider a slider opens while dragged: centered on the press point, past a dead zone the pointer's *direction* sets the value (top = min, clockwise to max; the ring keeps its size, a line runs from the center to the pointer -- farther out = finer), the top seam pins to the end it came from. Drawn by the dragged widget's `draw_drag_layer(dc)`, which `Overlay.draw` calls after the tree (`draw(drag_layer=False)` + `draw_drag_layer()` lets a host draw it above every layer, as `PenBar.draw` does) |
 | `curve.py` | `CurveEditor` (anchors of a 0..1 curve by pen: Edit -- drag dots, drag a new one out of the tray's dot well, drop one on the tray's trash; Draw -- `stroke_to_curve` fits a freehand stroke) |
 | `ring.py` | `Dial` (center widget + rings of pie segments; each `add_arc` is a category with its own `tint`, separated by `group_gap` and a divider line; `gap` between segments; `add_corner` fills the enclosing square's corners with `CornerSegment`s), `RingSegment` (icon / label / painter), `RingSlider` (radial slider: press / drag sets the value from the distance to the center) |
 | `color_selector.py` | `ColorSelector` — pen-friendly color selector, every part swiped like a touchpad (pure Python layout / input). Layouts are `ColorShape` variants: `SheetShape`, `SquareShape`, `TriangleShape`, `WheelShape`; model HSV / HSL; optional RGB / HSV / HSL channel sliders underneath |
@@ -458,9 +459,15 @@ global `pixel_painter_spacing` / ... instead). `SettingsService.get_tool_spacing
 * Pen menu, bottom right outside the palette bands, one capsule along the circle
   (`SPACING_RING` -- as deep as the Alphalock capsule --, `SPACING_ARC`, kept inside the
   square; `SPACING_WEIGHTS`): on the left `ui/pen/widgets/spacing.SpacingModeButton` (the
-  mode's name along the arc, a tap steps), right of it `SpacingSlider` (only the value, "4 px" / "100 ms", along the arc;
-  range and scale follow the mode, Time two-part via `spacing.slider_value` /
-  `slider_fraction`; the readout in `Readouts` gives the full name).
+  mode's name along the arc, a tap steps), right of it `SpacingSlider` (a *bubble*, `ArcSlider(bubble=True)`: a small ring
+  showing the value, the value "4 px" / "100 ms" beside it along the arc; dragging opens the
+  radial slider; range and scale follow the mode, Time two-part via `spacing.slider_value` /
+  `slider_fraction`, through `ArcSlider.apply_fraction`). The jitter capsule's `JitterSlider`
+  is a bubble too.
+* Every small slider -- `kit.Slider` (Settings, Backup) and the pen `ArcSlider`s (Mask,
+  Filling, Special, spacing, jitter) -- opens the radial slider (`kit.RadialDrag`) while
+  dragged; a tap still sets the value where it lands (bubbles: nothing). Not the S / A / M
+  `RingSlider`s, the tertiary gradient or the color selector's sliders.
 
 ## Paint mask (`tools/mask/`, `tools/mask/geometry.py`)
 

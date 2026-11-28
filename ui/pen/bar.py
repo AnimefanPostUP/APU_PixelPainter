@@ -61,7 +61,9 @@ everything here works with press, drag and release only.
   while it has unsaved changes) and the pixel *Grid* (opacity %; tap: on / off,
   drag up / down: opacity). Top right, past the color history, from the bottom:
   the *jitter* capsule (the distribution button -- opens its curve window -- and the
-  radius slider) and the *spacing* capsule (mode button + value slider). Right of the
+  radius as a bubble) and the *spacing* capsule (mode button + the value as a bubble;
+  dragging a bubble -- or any window slider -- opens a 360 degree radial slider: the
+  pointer's direction sets the value). Right of the
   circle, past the falloff and above the palette band, *Alphalock* (protect transparent
   pixels) as a capsule.
 * **Palettes** are stored per project (in the .blend); the library window
@@ -326,9 +328,11 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
     # ---- drawing -----------------------------------------------------------------------
 
     def draw(self):
-        for overlay in reversed(self._stack()):
-            if overlay.root.visible:
-                overlay.draw()
+        shown = [overlay for overlay in reversed(self._stack()) if overlay.root.visible]
+        for overlay in shown:
+            overlay.draw(drag_layer=False)
+        for overlay in shown:     # a dragged slider's radial slider: on top of every window
+            overlay.draw_drag_layer()
         with draw.blend_mode('ALPHA'):
             self._draw_drag_readout()
             self._draw_arm_hint()
