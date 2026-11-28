@@ -4,14 +4,14 @@ dragging the knobs (size / strength / alpha / modifier).
 
 import math
 
-from ...kit import MENU, Dial, DragBubble, CornerSegment, RingSegment, RingSlider
+from ...kit import MENU, Dial, DragBubble, CornerSegment, DropSegment, RingSegment, RingSlider
 from ....model import blend_modes, color_history, color_palette, falloff
 from ..widgets.blend import BlendButton, BlendFavorite, BlendFavorites
 from ..widgets.color import ColorCorner, GradientSlider, PaletteSlot, Swatch, TertiaryBubble
 from ..widgets.falloff_field import FalloffField
 from ..widgets.grid_corner import GridCorner
 from ..icons.menu import captioned, paint_alpha_lock, paint_arrow, paint_color_wheel, paint_curve, paint_gear, paint_mask_menu, paint_save, paint_swap, paint_target_picker, paint_view, paint_windows
-from ..metrics import BOTTOM_LEFT_ARC, BOTTOM_LEFT_RING, BRUSH_MODE_ARC, BRUSH_MODE_RING, SPACING_ARC, SPACING_RING, SPACING_WEIGHTS, COLORS_ARC, COLORS_WEIGHTS, COLOR_CORNER_INNER, COLOR_ROUND, COLOR_WHEEL_ARC, CORNER_INNER, CUSTOM_TINT_AMOUNT, DIAL_GAP, FALLOFF_FIELD_ARC, FALLOFF_SPLIT, FAVORITES_ARC, FAVORITE_FONT, GROUP_GAP, HISTORY_ARC, HISTORY_BAND_ARC, HISTORY_DEPTH, INNER_RING, MAX_SIZE, OUTER_RING, PALETTE_BUTTON_ARC, PALETTE_DEPTH, PALETTE_ROWS, SIZE_RADIUS, SIZE_STEP_PX, SLIDERS, SLIDER_ARC, SQUARE_HALF, SWAP_DEPTH, TINT_CUSTOM, TINT_EXTRAS, TINT_FALLOFF, TINT_GRID, TINT_HISTORY, TINT_MASK, TINT_SPACING, TINT_ALPHA_LOCK, TINT_SAVE, TINT_TOOLS, TINT_VIEW, TINT_WINDOWS, TOOL_ARC, WINDOW_RING, WINDOW_RING_COVER, WINDOW_RING_START, INNER_FILL, TINT_BRUSHES, TINT_BACKUP, WINDOW_OUTER_RING, WINDOW_OUTER_START, WINDOW_OUTER_STEP
+from ..metrics import BOTTOM_LEFT_ARC, BOTTOM_LEFT_RING, BRUSH_MODE_ARC, BRUSH_MODE_RING, SPACING_ARC, SPACING_RING, SPACING_WEIGHTS, COLORS_ARC, COLORS_WEIGHTS, COLOR_CORNER_INNER, COLOR_ROUND, COLOR_WHEEL_ARC, CORNER_INNER, BLEND_DROP_ANGLE, BLEND_DROP_RADIUS, DROP_FILLET, DROP_TOP, PALETTES_DROP_ANGLE, PALETTES_DROP_RADIUS, PALETTES_DROP_TOP, CUSTOM_TINT_AMOUNT, DIAL_GAP, FALLOFF_FIELD_ARC, FALLOFF_SPLIT, FAVORITES_ARC, FAVORITE_FONT, GROUP_GAP, HISTORY_ARC, HISTORY_BAND_ARC, HISTORY_DEPTH, INNER_RING, MAX_SIZE, OUTER_RING, PALETTE_ROWS, SIZE_RADIUS, SIZE_STEP_PX, SLIDERS, SLIDER_ARC, SQUARE_HALF, SWAP_DEPTH, TINT_CUSTOM, TINT_EXTRAS, TINT_FALLOFF, TINT_GRID, TINT_HISTORY, TINT_MASK, TINT_SPACING, TINT_ALPHA_LOCK, TINT_SAVE, TINT_TOOLS, TINT_VIEW, TINT_WINDOWS, TOOL_ARC, WINDOW_RING, WINDOW_RING_COVER, WINDOW_RING_START, INNER_FILL, TINT_BRUSHES, TINT_BACKUP, WINDOW_OUTER_RING, WINDOW_OUTER_START, WINDOW_OUTER_STEP
 from ..widgets.window_ring import WindowRing
 from ..widgets.spacing import SpacingModeButton, SpacingSlider
 from ..icons.extras import paint_extras_menu
@@ -30,6 +30,12 @@ def _add_capsule(dial, segments, r0, r1, a0, a1, **kwargs):
         if len(segments) == 1:
             segment.edge_extra = (0.0, 0.0)   # its round ends set it apart; keep the room
     return segments
+
+
+def _add_drop(dial, drop, angle, top=DROP_TOP):
+    """``drop`` hanging at ``angle`` from the circle of radius ``top`` (see :class:`DropSegment`)."""
+    dial.add_band([drop], top, top + 2.0 * drop.radius, angle - 1.0, angle + 1.0)
+    return drop
 
 
 class DialControls:
@@ -89,7 +95,7 @@ class DialControls:
             RingSegment("Undo", key='UNDO', fill=INNER_FILL, painter=paint_arrow('LEFT', "Undo"), on_click=a.undo),
             RingSegment("Redo", key='REDO', fill=INNER_FILL, painter=paint_arrow('RIGHT', "Redo"), on_click=a.redo),
         ], *INNER_RING, *HISTORY_ARC, tint=TINT_HISTORY)
-        # Outside Undo / Redo: the favorite blend modes in rows (Blend: bottom-left corner).
+        # Outside Undo / Redo: the favorite blend modes in rows (the Blend drop hangs below them).
         favorites = {
             b: BlendFavorite(blend_modes.short_label(b), key=f"FAVORITE_{b}", font_size=FAVORITE_FONT,
                               selected=lambda b=b: a.active_blend() == b,   # plain gray buttons
@@ -126,28 +132,28 @@ class DialControls:
     def _add_corners(self, dial):
         """Top left the color section: the gradient slider (tertiary color), secondary's
         Picker / secondary / Swap + tertiary bubble / primary / primary's Picker; top right
-        the color history band and past it the Pixel / Free + Alphalock capsule; bottom right
-        the palette, right of the circle its button; bottom left the Windows / Save / Grid /
-        Blend capsule."""
+        the color history band and past it the spacing and Alphalock capsules; bottom right
+        the palette with its Palettes drop hanging from it; bottom the Blend drop below the
+        favorites; bottom left the Windows / Save / Grid capsule."""
         a = self.actions
 
         # Top right, outside S / A / M: the color history, newest at the top end.
         swatches = [Swatch(self, lambda i=i: self._history(i), a.use_history_color, key=f"HISTORY_{i}")
                     for i in range(color_history.HISTORY_SIZE)]
         dial.add_band(reversed(swatches), CORNER_INNER, CORNER_INNER + HISTORY_DEPTH, *HISTORY_BAND_ARC)
-        # Past it, around the diagonal: Alphalock as a capsule.
+        # Past it: Alphalock as a capsule, the spacing below it.
         _add_capsule(dial, [
             RingSegment("Alphalock", key='ALPHA_LOCK', painter=paint_alpha_lock,
                         selected=a.alpha_lock, on_click=a.toggle_alpha_lock),
         ], *BRUSH_MODE_RING, *BRUSH_MODE_ARC, tint=TINT_ALPHA_LOCK)
 
-        # Bottom right, outside the palette: the spacing as one capsule along the circle, as deep
-        # as Alphalock -- the mode button (Once / Fixed / Time, a tap steps) on the left, the
-        # value slider (just "4 px" / "100 ms"; grows left to right) right of it.
+        # Top right, below Alphalock: the spacing as one capsule -- the mode button (Once /
+        # Fixed / Time, a tap steps) on the left, the value slider (just "4 px" / "100 ms";
+        # grows left to right) right of it.
         self.spacing_slider = SpacingSlider(a, key='SPACING_VALUE', fill_color=(*TINT_SPACING, 1.0),
-                                            enabled=a.spacing_uses_value)
+                                            enabled=a.spacing_uses_value, reverse=True)
         spacing_mode = SpacingModeButton(a, key='SPACING')
-        _add_capsule(dial, [spacing_mode, self.spacing_slider], *SPACING_RING, *SPACING_ARC,
+        _add_capsule(dial, [self.spacing_slider, spacing_mode], *SPACING_RING, *SPACING_ARC,
                      weights=SPACING_WEIGHTS, tint=TINT_SPACING)
         for seg in (spacing_mode, self.spacing_slider):
             seg.half = BRUSH_MODE_RING[1]   # the dial's measure: no larger than before
@@ -178,9 +184,11 @@ class DialControls:
         swap.edge_extra = (0.0, 0.0)      # side edges in line with the Mix slot's
         mix.r0 = swap_outer + DIAL_GAP
 
-        palettes = RingSegment("Palettes", key='PALETTES', painter=paint_palettes, selected=a.palette_view,
-                               on_click=lambda: a.set_palette_view(not a.palette_view()))
-        _add_capsule(dial, [palettes], CORNER_INNER, CORNER_INNER + PALETTE_DEPTH, *PALETTE_BUTTON_ARC)
+        # Hanging from the palette band's outer edge, on the diagonal: Palettes, a drop.
+        palettes = DropSegment("Palettes", key='PALETTES', painter=paint_palettes, selected=a.palette_view,
+                               on_click=lambda: a.set_palette_view(not a.palette_view()),
+                               radius=PALETTES_DROP_RADIUS, fillet=DROP_FILLET)
+        _add_drop(dial, palettes, PALETTES_DROP_ANGLE, PALETTES_DROP_TOP)
 
         # Palette band left of it: the active palette's colors, or (palette view) the
         # project's palettes. Slot 0 at the left.
@@ -190,13 +198,17 @@ class DialControls:
             r0 = CORNER_INNER + row * (HISTORY_DEPTH + DIAL_GAP)
             dial.add_band(palette[row * per_row:(row + 1) * per_row], r0, r0 + HISTORY_DEPTH, *COLOR_WHEEL_ARC)
 
-        # Bottom left, a capsule along the circle: Windows (opens the popup ring on
-        # the press -- keep the pen down, drag onto an entry, lift), Save, Grid (tap: on /
-        # off, drag: opacity), Blend (opens the flyout on the press; shows the mode).
+        # Below the favorite blend modes, centered: Blend, a drop hanging from the circle
+        # (opens the flyout on the press; shows the mode).
         blend = BlendButton("Blend", key='BLEND', mode=lambda: blend_modes.short_label(a.active_blend()),
                              on_click=lambda: self.toggle_flyout(self.blend_flyout, blend),
-                             selected=lambda: self.flyout is self.blend_flyout, options=MENU)
+                             selected=lambda: self.flyout is self.blend_flyout, options=MENU,
+                             radius=BLEND_DROP_RADIUS, fillet=DROP_FILLET)
         blend.activate_on_press = True
+        _add_drop(dial, blend, BLEND_DROP_ANGLE)
+        # Bottom left, a capsule along the circle: Windows (opens the popup ring on
+        # the press -- keep the pen down, drag onto an entry, lift), Save, Grid (tap: on /
+        # off, drag: opacity).
         save = RingSegment("Save", key='SAVE_IMAGE', painter=paint_save(a.image_unsaved, caption=False),
                            tint=TINT_SAVE, on_click=a.save_image)
         grid = GridCorner("Grid", key='GRID', shown=a.grid_shown, value=a.grid_opacity,
@@ -205,7 +217,7 @@ class DialControls:
                               selected=lambda: self.flyout is self.window_ring,
                               on_click=lambda: self.toggle_flyout(self.window_ring, windows), options=MENU)
         windows.activate_on_press = True
-        _add_capsule(dial, [windows, save, grid, blend], *BOTTOM_LEFT_RING, *BOTTOM_LEFT_ARC)
+        _add_capsule(dial, [windows, save, grid], *BOTTOM_LEFT_RING, *BOTTOM_LEFT_ARC)
         self.windows_button = windows
 
         # The Windows popup ring (added last: over everything else of the dial).

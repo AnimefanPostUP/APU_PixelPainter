@@ -13,6 +13,8 @@
   :class:`CornerSegment` buttons: the inner edge follows the circle, the outer
   edges the square (its extreme corners cut off diagonally by ``chamfer``).
 * Hit-testing uses the unshrunk segment, so the gaps still belong to a segment.
+* :class:`DropSegment` hangs from the circle like a water drop (a sphere joined to it by
+  two concave half arches), placed with ``add_band``.
 * :class:`RingSlider` is a radial slider: the value runs from the inner to the
   outer radius; press / drag sets it from the pointer's distance to the center.
 
@@ -257,6 +259,115 @@ class CornerSegment(RingSegment):
     def draw_selection(self, dc, alpha):
         """Accent line along the square edges."""
         draw.polyline(self._drawn[1], with_alpha(dc.theme.accent, alpha), dc.theme.px(3.0))
+
+
+def drop_profile(length, radius, fillet, steps=8):
+    """``[(s, w), ...]``: a sphere hanging from a ceiling, ``s`` the distance below the
+    ceiling (0 .. ``length``), ``w`` the half width there. The sphere (``radius``) ends at
+    ``length``; two concave half arches (circles of radius ``fillet``, touching both the
+    ceiling and the sphere) join it to the ceiling -- no neck in between."""
+    radius = max(1.0, min(radius, length))
+    center = length - radius               # the sphere's center below the ceiling
+    fillet = max(0.5, fillet)
+    if center - fillet >= radius + fillet:     # too far down for the arches to reach: lift it
+        center = radius + fillet
+    # The arch's circle: center (fillet, wf), touching the ceiling and the sphere.
+    wf = math.sqrt(max(0.0, (radius + fillet) ** 2 - (center - fillet) ** 2))
+    t0 = math.pi + 0.3                     # stops short of the ceiling's tangent (no sliver)
+    t1 = 2.0 * math.pi + math.atan2(-wf, center - fillet)   # where it meets the sphere
+    out = [(0.0, wf + fillet * math.sin(t0))]
+    for i in range(1, steps + 1):
+        t = t0 + (t1 - t0) * i / steps
+        out.append((fillet + fillet * math.cos(t), wf + fillet * math.sin(t)))
+    a0 = math.atan2(wf, fillet - center)       # the meeting point, seen from the sphere's center
+    a1 = 0.1                               # around the sphere, stopping just short of the tip
+    for i in range(1, 3 * steps + 1):
+        t = a0 + (a1 - a0) * i / (3 * steps)
+        out.append((center + radius * math.cos(t), radius * math.sin(t)))
+    return out
+
+
+def _inside(points, x, y):
+    """Point in polygon (even-odd)."""
+    inside = False
+    j = len(points) - 1
+    for i in range(len(points)):
+        (xi, yi), (xj, yj) = points[i], points[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+class DropSegment(RingSegment):
+    """A button hanging from the dial's circle like a water drop from a ceiling: a sphere
+    (``radius``) ending at ``r1``, joined to the circle ``r0`` by two concave half arches
+    (``fillet`` radius); centered on the middle of ``a0 .. a1`` (set by ``add_band``).
+    Unscaled px. Content sits in the sphere."""
+
+    def __init__(self, label="", *, radius=13.0, fillet=4.0, **kwargs):
+        super().__init__(label, **kwargs)
+        self.radius = radius
+        self.fillet = fillet
+        self._drawn = ([], [])
+        self._outline = []
+        self._center = (0.0, 0.0)
+        self._bulb_px = (0.0, 0.0)
+        self._axis = 0.0
+
+    def place_on(self, cx, cy, theme, gap):
+        self.cx, self.cy = cx, cy
+        self.pr0, self.pr1 = theme.px(self.r0), theme.px(self.r1)
+        self.insets = (0.0, 0.0)
+        self._axis = axis = math.radians((self.a0 + self.a1) * 0.5)
+        radius = min(theme.px(self.radius), self.pr1 - self.pr0)
+        self._bulb_px = (radius, radius)
+        profile = drop_profile(self.pr1 - self.pr0, radius, theme.px(self.fillet))
+        left, right = [], []
+        for s, w in profile:
+            r = self.pr0 + s
+            da = w / max(1.0, r)           # half width measured along the circle there
+            left.append((cx + math.cos(axis + da) * r, cy + math.sin(axis + da) * r))
+            right.append((cx + math.cos(axis - da) * r, cy + math.sin(axis - da) * r))
+        self._drawn = (left, right)
+        self._outline = left + list(reversed(right))
+        self._center = self._at(self.pr1 - radius)
+        pts = self._outline
+        self.rect = Rect(min(p[0] for p in pts), min(p[1] for p in pts),
+                         max(p[0] for p in pts), max(p[1] for p in pts))
+
+    def _at(self, r):
+        return self.cx + math.cos(self._axis) * r, self.cy + math.sin(self._axis) * r
+
+    def contains(self, x, y):
+        return bool(self._outline) and _inside(self._outline, x, y)
+
+    def points(self, r0=None, r1=None):
+        return self._drawn
+
+    def middle(self, r=None):
+        return self._center if r is None else self._at(r)
+
+    def content_size(self):
+        return 2.0 * min(self._bulb_px) * 0.9
+
+    def draw_selection(self, dc, alpha):
+        """A highlight outline around the drop (dotted while ``suspended``)."""
+        theme = dc.theme
+        if _resolve(self.suspended, False):
+            super().draw_selection(dc, alpha)
+            return
+        draw.ring_segment_outline(*self._drawn, with_alpha(self.highlight(theme), alpha), width=theme.px(2.0))
+
+    def draw_options(self, dc, flags):
+        """The option dots across the bulb's lower half."""
+        theme = dc.theme
+        x, y = self._at(self.pr1 - self._bulb_px[1] * 0.35)
+        dx, dy = -math.sin(self._axis), math.cos(self._axis)
+        if dx < -0.3 or (abs(dx) <= 0.3 and dy > 0.0):
+            dx, dy = -dx, -dy
+        step = theme.px(5.0)
+        draw_dots(dc, flags, x, y, dx * step, dy * step, self._alpha(dc))
 
 
 class RingSlider(RingSegment):

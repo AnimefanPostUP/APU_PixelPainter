@@ -4,7 +4,7 @@ and the favorite stars of the Blend flyout.
 
 import math
 
-from ...kit import Rect, RingSegment, Widget
+from ...kit import DropSegment, Rect, RingSegment, Widget
 from ...kit import draw
 from ...kit.theme import with_alpha
 from ...kit.widget import _resolve
@@ -162,9 +162,9 @@ class BlendFavorites(Widget):
             self.place_on(*self._place)
 
 
-class BlendButton(RingSegment):
-    """Blend (opens the flyout): filled with a gradient from dark to
-    light gray along the circle (``BLEND_GRADIENT``), the active blend mode's name
+class BlendButton(DropSegment):
+    """Blend (opens the flyout), a drop hanging below the favorites: filled with a
+    gradient from dark (at the circle) to light gray (at the tip; ``BLEND_GRADIENT``), the active blend mode's name
     (``mode()``) on it."""
 
     def __init__(self, label="", *, mode, **kwargs):
@@ -193,14 +193,15 @@ class BlendButton(RingSegment):
             draw.ring_segment_outline(inner, outer, with_alpha(theme.accent, self.hover_t * alpha),
                                       width=theme.px(1.5))
         text = str(_resolve(self.mode, ""))
-        room = self.content_size()
+        bulb_w, bulb_h = self._bulb_px
+        room = 2.0 * bulb_w * 0.82     # the name fits across the bulb
         if room <= 4.0 or not text:
             return
         x, y = self.middle()
-        font = min(theme.px(12.0), room * 0.45)
+        font = min(theme.px(12.0), bulb_h * 0.95)
         width, _h = draw.text_size(text, font, theme.font_id)
-        if width > room * 1.1:
-            font *= room * 1.1 / width
+        if width > room:
+            font *= room / width
         shadow = max(1.0, theme.px(1.0))
         draw.text_centered(text, x + shadow, y - shadow, font, (0.0, 0.0, 0.0, 0.85 * alpha), theme.font_id)
         draw.text_centered(text, x, y, font, (1.0, 1.0, 1.0, alpha), theme.font_id)

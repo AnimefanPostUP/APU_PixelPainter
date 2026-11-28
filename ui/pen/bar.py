@@ -51,14 +51,17 @@ everything here works with press, drag and release only.
   tertiary color selected, the color selector still edits the primary or the
   secondary color: that one has a dotted outline, a tap on the other switches.
   bottom right the palette band (24 slots in two bands along the circle) and,
-  in the gap right of the circle (centered on the right), *Palettes* (switches
-  the band between the active palette's colors and the project's 24 palettes);
+  hanging from its outer edge on the diagonal, *Palettes* (switches the band
+  between the active palette's colors and the project's 24 palettes) -- a drop,
+  like a water drop from a ceiling (a sphere joined to it by two concave arches);
+  at the bottom, centered below the favorite blend modes, *Blend*, also a drop
+  (opens the flyout; a dark-to-light gray gradient with the mode's name);
   bottom left, a capsule (an arc band with round ends) along the circle: *Windows* (opens the Windows ring on the press), *Save* (saves /
   packs the painted image as set in settings > Pen > Save Image; a green dot
   while it has unsaved changes) and the pixel *Grid* (opacity %; tap: on / off,
-  drag up / down: opacity) and, ending at the bottom, *Blend* (opens the
-  flyout; a dark-to-light gray gradient with the mode's name). Top right, past the color history, a
-  capsule with *Pixel* / *Free* (spacing) and *Alphalock* (protect transparent pixels).
+  drag up / down: opacity). Top right, past the color history, a
+  capsule with the *spacing* (mode button + value slider) and above it one with
+  *Alphalock* (protect transparent pixels).
 * **Palettes** are stored per project (in the .blend); the library window
   (``ui/pen/windows/palettes.py``) imports / exports them to ``palettes.json`` and the
   clipboard -- project and library are not synced. *From image...* turns an

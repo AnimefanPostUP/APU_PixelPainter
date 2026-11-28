@@ -65,14 +65,15 @@ OUTER_RING = (INNER_RING[1] + DIAL_GAP, DIAL_RADIUS)
 SLIDER_ARC = (15.0, 90.0)      # S / A / M, through both rings
 TOOL_ARC = (90.0, 210.0)       # tools, half in each ring
 # Bottom: Undo / Redo in the inner ring; outside them (outer ring) the favorite blend
-# modes in rows; right of them the falloff. (Blend: the bottom-left corner.)
+# modes in rows, the Blend drop hanging below them; right of them the falloff.
 HISTORY_ARC = (210.0, 322.5)   # Undo / Redo (inner ring)
 FAVORITES_ARC = HISTORY_ARC    # the favorite blend modes (outer ring)
 FAVORITE_ROWS = 2              # the favorites split into this many rings (the outer one takes the odd one)
-# Top-right corner, past the color history: Alphalock as a capsule (an arc band with
-# round ends; radii: BRUSH_MODE_RING, below). The spacing: bottom right.
-BRUSH_MODE_ARC = (33.0, 57.0)          # Alphalock alone (the spacing moved bottom right)
-BLEND_GRADIENT = ((0.16, 0.16, 0.16), (0.78, 0.78, 0.78))   # the Blend button: dark gray -> light gray
+# Top-right corner, past the color history, two capsules (arc bands with round ends; radii:
+# BRUSH_MODE_RING, below): the spacing (lower, toward the right) and Alphalock above it. The
+# arcs keep the capsules' outer corners inside the menu's square.
+BRUSH_MODE_ARC = (50.0, 66.0)          # Alphalock
+BLEND_GRADIENT = ((0.16, 0.16, 0.16), (0.47, 0.47, 0.47))   # the Blend button: dark gray -> mid gray
 INNER_FILL = (0.26, 0.26, 0.26, 0.95)   # the inner ring is a bit lighter than the outer
 # Category tints (mixed lightly into the segment fills).
 TINT_TOOLS = (0.35, 0.58, 1.00)
@@ -115,26 +116,31 @@ COLORS_WEIGHTS = (2.0, 1.6, 1.4, 1.6, 2.0)
 SWAP_DEPTH = 27.0                    # Swap's radial depth; the Mix bubble sits past it
 COLOR_ROUND = 6.0                    # corner radius of the color section's buttons
 MIX_BUBBLE_MARGIN = 1.5              # the tertiary bubble keeps this far from its slot's edges
-COLOR_WHEEL_ARC = (270.0, 350.0)     # bottom right: the palette (2 bands along the circle)
-# Palettes: a capsule in the gap right of the circle, centered on the right (as deep
-# as the palette bands; Color / Library: the Windows ring).
-PALETTE_BUTTON_ARC = (350.0, 370.0)
+COLOR_WHEEL_ARC = (279.0, 354.0)     # bottom right: the palette (2 bands along the circle)
+# Drops: buttons hanging like water drops from a ceiling (DropSegment): a sphere joined to
+# it by two concave half arches. Blend hangs from the circle, centered under the favorite
+# blend modes; Palettes (switches the palette band to the project's palettes) from the
+# palette band's outer edge, on the bottom-right diagonal.
+DROP_TOP = OUTER_RING[1] + DIAL_GAP  # where Blend's arches meet the circle
+DROP_FILLET = 10.0                   # the half arches' radius (wide base)
+BLEND_DROP_ANGLE = (FAVORITES_ARC[0] + FAVORITES_ARC[1]) * 0.5
+BLEND_DROP_RADIUS = 15.0             # room for the mode's name (2 * radius stays inside the square)
+PALETTES_DROP_RADIUS = 12.0
 COLOR_CORNER_INNER = CORNER_INNER + HISTORY_DEPTH + DIAL_GAP
 BRUSH_MODE_RING = (COLOR_CORNER_INNER, COLOR_CORNER_INNER + 26.0)
-# Bottom right, outside the palette bands: the spacing as one capsule along the circle (a
-# group like Windows / Save / Grid / Blend), as deep as the Alphalock capsule -- on the left
-# the mode button (Once / Fixed / Time), right of it the mode's value slider (px / ms). At
-# that depth the arc around the diagonal keeps it inside the menu's square.
-SPACING_INNER = CORNER_INNER + PALETTE_DEPTH + DIAL_GAP
-SPACING_RING = (SPACING_INNER, SPACING_INNER + (BRUSH_MODE_RING[1] - BRUSH_MODE_RING[0]))
-SPACING_ARC = (301.5, 328.5)
-SPACING_WEIGHTS = (1.0, 1.6)         # mode button : slider
-# Bottom left, a capsule along the circle: Windows, Save, Grid, Blend (Blend ends at the
-# bottom, where the palette band starts; the band stays inside the square there).
+PALETTES_DROP_TOP = CORNER_INNER + PALETTE_DEPTH + DIAL_GAP   # the palette band's outer edge
+PALETTES_DROP_ANGLE = (COLOR_WHEEL_ARC[0] + COLOR_WHEEL_ARC[1]) * 0.5
+# Top right, below Alphalock: the spacing as one capsule (a group like Windows / Save / Grid)
+# -- on the left the mode button (Once / Fixed / Time), right of it the mode's value slider
+# (px / ms; grows left to right).
+SPACING_RING = BRUSH_MODE_RING
+SPACING_ARC = (22.0, 48.0)
+SPACING_WEIGHTS = (1.6, 1.0)         # slider : mode button (listed counter-clockwise)
+# Bottom left, a capsule along the circle: Windows, Save, Grid (ending before the Blend drop).
 BOTTOM_LEFT_INNER = CORNER_INNER
 BOTTOM_LEFT_RING = (BOTTOM_LEFT_INNER, SQUARE_HALF - 2.0)
-BOTTOM_LEFT_ARC = (192.0, 270.0)
-_BL_SHARE = (BOTTOM_LEFT_ARC[1] - BOTTOM_LEFT_ARC[0]) / 4.0
+BOTTOM_LEFT_ARC = (192.0, 252.0)
+_BL_SHARE = (BOTTOM_LEFT_ARC[1] - BOTTOM_LEFT_ARC[0]) / 3.0
 WINDOWS_ARC = (BOTTOM_LEFT_ARC[0], BOTTOM_LEFT_ARC[0] + _BL_SHARE)   # Windows' share
 # The Windows popup: a ring over the dial's inner ring (around the Size knob, hiding the
 # inner ring while open). Entries counter-clockwise from WINDOW_RING_START, each the same

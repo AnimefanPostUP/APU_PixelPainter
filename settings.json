@@ -4,7 +4,7 @@
   "pixel_painter_CIRCLE_modifier": 0.5,
   "pixel_painter_CIRCLE_modifier_rmb": 0.5,
   "pixel_painter_CIRCLE_size": 1,
-  "pixel_painter_CIRCLE_spacing": "FREE",
+  "pixel_painter_CIRCLE_spacing": "PIXEL",
   "pixel_painter_CIRCLE_spacing_distance": 1,
   "pixel_painter_CIRCLE_spacing_interval": 526,
   "pixel_painter_CIRCLE_spacing_step": 1,
