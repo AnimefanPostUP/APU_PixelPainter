@@ -10,6 +10,10 @@ BAR_SCALE = 1.5          # everything (menu, color selector, flyouts) is this mu
 SCALE_LIMITS = {'bar': (0.2, 2.0), 'color': (0.5, 2.0), 'mask': (0.4, 2.0), 'view': (0.4, 2.0),
                 'settings': (0.4, 2.0), 'library': (0.4, 2.0), 'extras': (0.4, 2.0),
                 'brushes': (0.4, 2.0), 'backup': (0.4, 2.0)}
+# The curve windows (ui/pen/windows/curve.py): one per menu that edits a curve -- the brush's
+# custom falloff (the pen menu's Curve), the jitter distribution, the Extras window's curve.
+CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras')
+SCALE_LIMITS.update({name: (0.4, 2.0) for name in CURVE_WINDOWS})
 # Tool state keys holding the elements' size and position; Reset Pen UI restores these.
 LAYOUT_STATE = {
     'pen_bar_scale': 1.0, 'pen_bar_pos': None,       # pos: (x0, y1) top-left in region px, None = default
@@ -21,11 +25,12 @@ LAYOUT_STATE = {
     'pen_extras_scale': 0.8, 'pen_extras_pos': None,
     'pen_brushes_scale': 0.8, 'pen_brushes_pos': None,
     'pen_backup_scale': 0.8, 'pen_backup_pos': None,
+    **{key: value for name in CURVE_WINDOWS for key, value in ((f'pen_{name}_scale', 0.8), (f'pen_{name}_pos', None))},
 }
 # Windows besides the menu and the color selector, opened from the Windows ring
 # (content: ui/pen/windows/, ui/pen/windows/settings.py, ui/pen/windows/palettes.py); shown while
 # the state 'pen_<name>_panel' is set. Movable, resizable, lockable; kept per project.
-TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'extras', 'brushes', 'backup')
+TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'extras', 'brushes', 'backup', *CURVE_WINDOWS)
 POINTER_TYPES = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'LEFTMOUSE', 'MIDDLEMOUSE', 'RIGHTMOUSE',
                   'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'TIMER'}
 COLOR_SHAPES = (('SHEET', "Sheet"), ('SQUARE', "Square"), ('TRIANGLE', "Triangle"), ('WHEEL', "Wheel"))
@@ -151,7 +156,6 @@ SLIDER_TEXT_SIZE = 10.5              # the spacing / jitter values written along
 CAPSULE_ICON_SIZE = 24.0             # the spacing mode / jitter button icons: at most this big
 FALLOFF_FIELD_GAIN = 0.25            # the falloff field's marker moves this fraction of the pointer's motion
 TINT_JITTER = (0.95, 0.60, 0.80)     # pink
-JITTER_CURVE_SIZE = (200.0, 120.0)
 # Bottom left, a capsule along the circle: Windows, Save, Grid (ending before the Blend drop).
 BOTTOM_LEFT_INNER = CORNER_INNER
 BOTTOM_LEFT_RING = (BOTTOM_LEFT_INNER, SQUARE_HALF - 2.0)
@@ -188,18 +192,11 @@ TINT_BRUSHES = (0.95, 0.55, 0.30)   # the Brushes window (special brushes): rust
 TINT_BACKUP = (0.45, 0.80, 0.55)    # the Backup window (texture backup): green
 MASK_PICK_HINT = "Tap islands / parts to toggle them (Edit again: done)"
 DRAG_THRESHOLD = 6.0                 # unscaled px a color must be dragged before it counts as a drag (else: tap)
-CURVE_EDITOR_SIZE = (220.0, 150.0)
 BLEND_ENTRY_SIZE = (84.0, 26.0)      # Blend flyout: a mode ...
 BLEND_STAR_SIZE = (24.0, 26.0)       # ... and its favorite star on the right
 BLEND_STAR_GAP = 2.0
 STAR_COLOR = (1.00, 0.80, 0.25)      # a favorite's star (gold)
-CURVE_MODES = (('MOVE', "Move"), ('ADD', "Add"), ('DRAW', "Draw"))
 FALLOFF_PREVIEW_SIZE = 56.0          # the falloff disc beside the readout while the field is dragged
-CURVE_PRESET_SIZE = (52.0, 40.0)     # the curve flyout's preset buttons (icon + label)
-CURVE_PRESET_COLUMNS = 4
-CURVE_HINTS = {'MOVE': "Drag anchors; drag out of the box: remove",
-               'ADD': "Tap to add an anchor (keep the pen down to place it)",
-               'DRAW': "Draw the falloff: center left, edge right"}
 
 CORNER_RADIUS = 6.0     # lock / X in the elements' top corners (drawn); taps hit a larger area
 CORNER_HIT = 9.0

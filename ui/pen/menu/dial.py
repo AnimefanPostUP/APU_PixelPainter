@@ -124,8 +124,8 @@ class DialControls:
                              on_click=lambda: a.set_falloff('CUSTOM'))
         curve = RingSegment("Curve", key='CURVE', painter=paint_curve, fill=INNER_FILL,
                             tint=TINT_CUSTOM, tint_amount=CUSTOM_TINT_AMOUNT,
-                            selected=lambda: self.flyout is self.curve_flyout,
-                            on_click=lambda: self._open_curve(curve), options=MENU)
+                            selected=lambda: a.panel_open('curve_falloff'),
+                            on_click=self._open_curve)
         dial.add_arc([custom, curve], INNER_RING[0], FALLOFF_SPLIT, *FALLOFF_FIELD_ARC)
         self._add_corners(dial)
         return dial
@@ -159,15 +159,13 @@ class DialControls:
                      weights=SPACING_WEIGHTS, tint=TINT_SPACING)
         for seg in (spacing_mode, self.spacing_slider):
             seg.half = BRUSH_MODE_RING[1]   # the dial's measure: no larger than before
-        # Below the spacing: the jitter -- the distribution button (opens its curve) on the
+        # Below the spacing: the jitter -- the distribution button (its curve window) on the
         # left, the radius slider (grows left to right) right of it.
         self.jitter_slider = JitterSlider(a, key='JITTER_VALUE', fill_color=(*TINT_JITTER, 1.0),
                                           enabled=a.spacing_uses_value, reverse=True)
         jitter_curve = RingSegment("Jitter", key='JITTER_CURVE', painter=paint_jitter,
-                                   selected=lambda: self.flyout is self.jitter_flyout,
-                                   on_click=lambda: self.toggle_flyout(self.jitter_flyout, jitter_curve),
-                                   options=MENU)
-        jitter_curve.activate_on_press = True
+                                   selected=lambda: a.panel_open('curve_jitter'),
+                                   on_click=lambda: self.toggle_window('curve_jitter'))
         _add_capsule(dial, [self.jitter_slider, jitter_curve], *SPACING_RING, *JITTER_ARC, round=CAPSULE_ROUND,
                      weights=JITTER_WEIGHTS, tint=TINT_JITTER)
         for seg in (jitter_curve, self.jitter_slider):

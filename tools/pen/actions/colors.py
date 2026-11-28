@@ -143,14 +143,6 @@ class ColorActions:
         ctx = self._c()
         ctx.settings.set_jitter_curve(ctx.context, [tuple(p[:2]) for p in points])
 
-    def load_jitter_preset(self, preset_id):
-        for pid, _label, points in jitter_model.PRESETS:
-            if pid == preset_id:
-                self.set_jitter_curve_points(points)
-
-    def reset_jitter_curve(self):
-        self.set_jitter_curve_points(jitter_model.DEFAULT_CURVE)
-
     def alpha_lock(self):
         return bool(getattr(self._c().wm, 'pixel_painter_protect_transparent', False))
 

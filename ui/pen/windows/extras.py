@@ -16,8 +16,8 @@ sliders green (Fill's fade yellow).
   (Symmetric <-> Pixel line) above the edge type (Angle / All / Marked, a tap steps);
   on the left, with Sharp Areas, the Sharp Angle.
 
-*Curve* folds the armed tool's curve out under the circle (Edges: its falloff, AO: the
-occlusion curve), with Move / Add / Draw / Reset and the presets. Under that the result
+*Curve* opens the shown tool's curve in its own window (``ui/pen/windows/curve.py``; Fill:
+its fade-out, Edges: its falloff, AO: the occlusion curve). Under the circle the result
 of the last run (shown, like the help, only while '?' is on).
 
 Tapping a tool arms it (tools/extras/tool.py): the island / part under the cursor is
@@ -27,10 +27,9 @@ outlined, a canvas tap runs the tool on it; *All* runs it on every island / part
 
 import math
 
-from ...kit import Column, CurveEditor, Dial, Grid, Rect, RingSegment, Row, TextBlock
+from ...kit import Column, Dial, Rect, RingSegment, TextBlock
 from ...kit import draw
 from ...kit.theme import with_alpha
-from ....model import value_curve
 from ..icons.extras import (icon_all_edges, icon_angle, icon_curve, icon_fade, icon_marked, icon_pixel_line,
                             icon_symmetric, paint_ao, paint_all, paint_edges, paint_extras_title, paint_fill)
 from ..icons.menu import captioned
@@ -38,8 +37,8 @@ from ..icons.windows import paint_source_name, source_options
 from .mask import sharp_angle_slider
 from ..metrics import (CUSTOM_TINT_AMOUNT, TINT_CUSTOM, TINT_EXTRAS, TINT_EXTRAS_ALL, TINT_EXTRAS_EDGES, TINT_EXTRAS_OPTIONS, TINT_EXTRAS_SOURCE,
                        TINT_EXTRAS_TOOLS, TINT_EXTRAS_VALUES)
-from .parts import (DIAL_GAP, GAP, HELP_SIZE, ROW_GAP, TITLE_INDENT, ArcSlider, DialCenter, WindowButton,
-                    WindowGroup, _Shown, help_lines)
+from .parts import (DIAL_GAP, HELP_SIZE, ROW_GAP, TITLE_INDENT, ArcSlider, DialCenter, WindowGroup, _Shown,
+                    help_lines)
 
 EXTRAS_CENTER = 24.0
 INNER_RING = (EXTRAS_CENTER + 2.5, 60.0)
@@ -61,13 +60,9 @@ SHARP_ARC = (160.0, 200.0)
 SLIDER_ROUND = 6.0
 TINT_FADE = TINT_CUSTOM               # the Fade buttons and Fill's fade slider: yellow
 FADE_TINT_AMOUNT = CUSTOM_TINT_AMOUNT
-CONTROL_HEIGHT = 22.0
-CURVE_SIZE = (200.0, 120.0)
-CURVE_MODES = (('MOVE', "Move"), ('ADD', "Add"), ('DRAW', "Draw"))
-PRESET_COLUMNS = 3
+STATUS_WIDTH = 200.0                  # the status / help text under the circle
 EDGE_SOURCES = (('ANGLE', "Angle"), ('ALL', "All"), ('MARKED', "Marked"))
 EDGE_CENTERS = (('BETWEEN', "Symmetric"), ('ON', "Pixel line"))
-CURVE_TITLES = {'edge': "Edges falloff", 'ao': "AO curve", 'fill': "Fill fade-out"}
 
 EXTRAS_HELP = ("Top: tap Fill, Edges or AO to arm it (again:",
                "disarm), then tap an island / part on the canvas",
@@ -127,10 +122,6 @@ class TrimmedDial(Dial):
         d = self._square(theme)
         cy = rect.y1 - theme.px(self._reach(1))
         super().arrange(Rect.from_center(rect.cx, cy, d, d), theme)
-
-
-class ShownColumn(_Shown, Column):
-    pass
 
 
 class ShownText(_Shown, TextBlock):
@@ -211,8 +202,8 @@ def build_extras_window(bar):
         shown = lambda m=mode: tool() == m
         choice("Fade", icon_fade, f'EXTRAS_{key}_FADE', shown, fade_on, fade_toggle, TINT_FADE,
                arc=FADE_ARC, tint_amount=FADE_TINT_AMOUNT)
-        choice("Curve", icon_curve, f'EXTRAS_{key}_CURVE_OPEN', shown, a.extras_curve_open, a.toggle_extras_curve,
-               TINT_EXTRAS_OPTIONS, arc=CURVE_ARC)
+        choice("Curve", icon_curve, f'EXTRAS_{key}_CURVE_OPEN', shown, lambda: a.panel_open('curve_extras'),
+               lambda: bar.toggle_window('curve_extras'), TINT_EXTRAS_OPTIONS, arc=CURVE_ARC)
 
     # ---- inner ring, bottom right: the tool's two sliders (green; Fill's fade yellow),
     # labelled by a short name; while one is dragged a readout beside the window shows its
@@ -280,31 +271,7 @@ def build_extras_window(bar):
                                         short=True, reverse=True, tag="Sharp"),
                      *OUTER_RING, *SHARP_ARC)
 
-    # ---- curve section (folded out by Curve) ---------------------------------------------
-    width = CURVE_SIZE[0]
-    curve_mode = {'mode': 'MOVE'}
-
-    def button(label, key, selected, on_click, w):
-        return WindowButton(label, layout='row', size=(w, CONTROL_HEIGHT), key=key, tint=tint,
-                            selected=selected, on_click=on_click)
-
-    def curve_section(kind, mode):
-        editor = CurveEditor(lambda: a.extras_curve_points(kind), lambda pts: a.set_extras_curve_points(kind, pts),
-                             sample=lambda: a.extras_curve_sampler(kind), mode=lambda: curve_mode['mode'],
-                             size=CURVE_SIZE, curve_color=(*tint, 1.0), key=f'EXTRAS_{kind.upper()}_CURVE')
-        quarter = (width - 3 * GAP) / 4.0
-        modes = [button(label, f'EXTRAS_{kind.upper()}_CURVE_{m}', lambda m=m: curve_mode['mode'] == m,
-                        lambda m=m: curve_mode.__setitem__('mode', m), quarter)
-                 for m, label in CURVE_MODES]
-        modes.append(button("Reset", f'EXTRAS_{kind.upper()}_CURVE_RESET', None,
-                            lambda: a.load_extras_curve_preset(kind, value_curve.DEFAULTS[kind]), quarter))
-        cell = (width - (PRESET_COLUMNS - 1) * GAP) / PRESET_COLUMNS
-        presets = [button(label, f'EXTRAS_{kind.upper()}_PRESET_{pid}', None,
-                          lambda p=pid: a.load_extras_curve_preset(kind, p), cell)
-                   for pid, label, _points in value_curve.PRESETS[kind]]
-        return ShownColumn([TextBlock([CURVE_TITLES[kind]], size=HELP_SIZE, width=width), editor,
-                            Row(modes, gap=GAP), Grid(presets, columns=PRESET_COLUMNS, gap=GAP)],
-                           gap=GAP, shown=lambda: a.extras_curve_open() and a.extras_tool() == mode)
+    width = STATUS_WIDTH
 
     def status_lines():
         text = a.extras_status()
@@ -316,6 +283,5 @@ def build_extras_window(bar):
 
     status = ShownText(status_lines, size=HELP_SIZE, width=width,
                        shown=lambda: bar.help_shown('extras'))   # only with '?' on
-    content = Column([dial, curve_section('fill', 'FILL'), curve_section('edge', 'EDGES'), curve_section('ao', 'AO'), status,
-                      help_lines(bar, 'extras', EXTRAS_HELP, width)], gap=ROW_GAP)
+    content = Column([dial, status, help_lines(bar, 'extras', EXTRAS_HELP, width)], gap=ROW_GAP)
     return WindowGroup("Filling", content, tint=tint, painter=paint_extras_title(colors), title_indent=TITLE_INDENT)

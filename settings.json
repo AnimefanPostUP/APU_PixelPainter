@@ -302,7 +302,7 @@
   "pixel_painter_global_strength_rmb": 0.2268606573343277,
   "pixel_painter_grid_opacity": 0.0,
   "pixel_painter_grid_show": true,
-  "pixel_painter_jitter": 2,
+  "pixel_painter_jitter": 3,
   "pixel_painter_jitter_curve": "0.0000,1.0000;0.2996,0.3180;1.0000,0.0000",
   "pixel_painter_mask_grow": 1,
   "pixel_painter_mask_invert": false,

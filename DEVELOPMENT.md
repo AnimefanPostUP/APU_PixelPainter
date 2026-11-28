@@ -23,7 +23,8 @@ core/                  manages tools, knows nothing about what they do
                        clipping), elements (texel -> island / part map, hover, outlines),
                        stroke_path, frames, surface_path, footprint, patch (Edge mode)
 model/                 pure domain data (no bpy): falloff, blend_modes, color_history,
-                       color_palette, tertiary_color, value_curve (AO curve + presets)
+                       color_palette, tertiary_color, value_curve (AO curve + presets),
+                       curve_presets (every curve window's presets, JSON library)
 paint/                 pixel kernels, no tool logic: pixels (write / alpha), blending, smooth, special
                        (the special brushes: rust noise, noise blur, pull warp, heal, particle dents),
                        native_paths (C# fast paths of whole draw steps), region_paint (per-texel
@@ -61,7 +62,8 @@ ui/
     menu/              PenBar's concerns: dial, flyouts, drag_drop, window_layout, readouts
     widgets/           the dial's widgets: color, blend, falloff_field, grid_corner, window_ring
     windows/           frame (Window: move / lock / resize / help), parts, mask, view, settings,
-                       palettes, extras, brushes, dialog (ConfirmDialog), shapes (window backgrounds)
+                       palettes, extras, brushes, curve (the curve windows), dialog (ConfirmDialog),
+                       shapes (window backgrounds)
     icons/             icon painters: menu, settings, palettes, windows, extras, brushes
   panels/              tool_settings (header / N-panel), settings_popup (tabbed settings popup)
   menus/               pie_menu (ToolPie / FalloffPie / FalloffPicker), native_menus (blend / mode
@@ -198,7 +200,7 @@ layout, hit-testing, hover/press/click, keyboard, animation, DPI scaling and dra
 | `widgets.py` | `Label`, `Button`, `BubbleButton`, `RoundButton`, `DragBubble`, `ColorBubble` (old / new), `Panel` |
 | `radial.py` | `RadialMenu` (arc or explicit directions, `attach_below`, number keys) |
 | `form.py` | `Group` (titled, tinted block of controls), `Slider`, `IconButton` (painted icon + label), `TextBlock`, `Spacer` |
-| `curve.py` | `CurveEditor` (anchors of a 0..1 curve: Move / Add / Draw by pen; `stroke_to_curve` fits a freehand stroke) |
+| `curve.py` | `CurveEditor` (anchors of a 0..1 curve by pen: Edit -- drag dots, drag a new one out of the tray's dot well, drop one on the tray's trash; Draw -- `stroke_to_curve` fits a freehand stroke) |
 | `ring.py` | `Dial` (center widget + rings of pie segments; each `add_arc` is a category with its own `tint`, separated by `group_gap` and a divider line; `gap` between segments; `add_corner` fills the enclosing square's corners with `CornerSegment`s), `RingSegment` (icon / label / painter), `RingSlider` (radial slider: press / drag sets the value from the distance to the center) |
 | `color_selector.py` | `ColorSelector` — pen-friendly color selector, every part swiped like a touchpad (pure Python layout / input). Layouts are `ColorShape` variants: `SheetShape`, `SquareShape`, `TriangleShape`, `WheelShape`; model HSV / HSL; optional RGB / HSV / HSL channel sliders underneath |
 | `color_models.py` | HSV / HSL / RGB conversions that keep hue / saturation through grey, black and white |
@@ -341,10 +343,8 @@ confirms; ESC/RMB cancel; actions run after the close animation.
   `cursor_hidden`, honored by the core's modal cursor) and warps it onto the marker
   after every swipe step (`PenBarTool.warp_cursor`), so motion is measured from the
   marker. Its corners show quarter preview discs (`IconSet.draw_quad`). The curve button
-  opens a flyout with a `kit.CurveEditor` on the brush's falloff curve
-  (`PenBarTool.set_custom_curve_points`; Reset: `falloff.CUSTOM_DEFAULT_POINTS`)
-  and preset buttons (`falloff.CURVE_PRESETS`: the falloffs the field does not
-  cover, as anchors with handle types; `PenBarTool.load_curve_preset`). Anchors
+  toggles the falloff *curve window* on the brush's falloff curve
+  (`PenBarTool.set_custom_curve_points`; see *Curve windows* below). Anchors
   that stay in place keep their handle type while others are edited.
   Settings (Windows ring) opens the settings flyout (`ui/pen/windows/settings.py`): icon tabs
   and the tab's page of `kit.Group`s (one tint per tab), the same settings and
@@ -410,6 +410,31 @@ confirms; ESC/RMB cancel; actions run after the close animation.
   (`tools/pen/eyedropper.py`) for the next canvas press; the RMB lock rewrites
   pen-tip LMB events to RMB for every tool after the bar.
   Each element renders at `BAR_SCALE` x the UI scale x its own scale.
+
+## Curve windows (`ui/pen/windows/curve.py`, `model/curve_presets.py`)
+
+Every curve the pen UI edits uses the same window code; each menu gets its own instance
+(`CurveWindow`, built from a `CurveTarget`: kind, title, icon, points getter / setter,
+sampler, tint). `metrics.CURVE_WINDOWS`: `curve_falloff` (the pen menu's Curve, settings >
+Edit Custom Curve; title "<tool> Falloff" with the tool's icon; opening selects Custom),
+`curve_jitter` (the jitter capsule's distribution button) and `curve_extras` (the Extras
+window's Curve; follows the shown tool). They are ordinary `TOOL_WINDOWS` (movable,
+lockable, resizable, '?', kept open, saved in the project layout).
+
+* Top: *Edit* | *Draw* (grouped), a small red *Reset* (back to the preset chosen last --
+  state `pen_curve_preset_<kind>` -- or the kind's `linear` without one) and the chosen
+  preset's name in the top-right corner ("*" once edited, "Custom" without one).
+* The `kit.CurveEditor` (with its tray), then the first `QUICK_COUNT` built-ins as
+  curve-only buttons and *Presets*: the window's own popup (a flyout of the menu layer,
+  `below_opener`) with every preset and *Save / Delete...*.
+* `CurvePresetManager`: one popup for all windows (`PenBar.curve_manager`), serving the
+  window it was opened from: name field + Save / Overwrite, the kind's saved presets with
+  a two-tap delete.
+* Presets (`model/curve_presets.py`, pure): built-ins per kind (`KINDS`: falloff with
+  handle types, jitter, edge, fill, ao) plus the user's (`Library`), stored as JSON in
+  `curve_presets.json` in the add-on folder (`utils/curve_library.py`; not in git). A user
+  preset with a built-in's name overrides it in place; deleting it restores the built-in.
+  Editing a curve never writes a preset. Tests: `tests/test_curve_presets.py`.
 
 ## Stroke spacing (`model/spacing.py`)
 
@@ -519,8 +544,8 @@ Tools that act on a whole *element* -- a UV island or a connected mesh part
   Symmetric / Pixel line) / Fade / Curve below. Tints by category (`TINT_EXTRAS_*` in
   `ui/pen/metrics.py`): tools = the pen menu's tool blue, All red (`TINT_EXTRAS_ALL`), source, edge choices, options,
   sliders. Mode-specific parts are `ShownSegment`s; `TrimmedDial` reserves height only
-  for the visible parts. *Curve* (state `pen_extras_curve`) folds out the tool's
-  `CurveEditor` with presets.
+  for the visible parts. *Curve* toggles the Extras curve window (the shown tool's
+  curve, `ExtrasActions.extras_curve_kind`; see *Curve windows*).
 * Tests: `tests/test_extras.py` (curve, edge math, texel blending, AO placement).
 
 ## Special window ("Brushes" in code: `tools/special/`, `ui/pen/windows/brushes.py`)

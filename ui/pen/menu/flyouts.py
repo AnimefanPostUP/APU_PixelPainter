@@ -1,17 +1,17 @@
-"""The pen menu's flyouts: color selector header / shape / extras, the curve editor,
-the Blend modes; opening and closing them.
+"""The pen menu's flyouts: color selector header / shape / extras, the Blend modes;
+opening and closing them (the curve editors are windows: ``ui/pen/windows/curve.py``).
 """
 
 
-from ...kit import MENU, Column, CurveEditor, Grid, Label, Row, Spacer, TextField
+from ...kit import MENU, Column, Label, Row, Spacer, TextField
 from ...kit import clipboard
 from ...kit.color_models import parse_color, to_hex
 from ..icons.settings import icon_layout
 from ..style import PenButton, PenFlyoutButton, PenPanel
-from ....model import blend_modes, falloff, jitter as jitter_model
+from ....model import blend_modes
 from ..widgets.blend import StarButton
 from ..icons.menu import paint_sliders
-from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS, BLEND_STAR_GAP, BLEND_STAR_SIZE, COLOR_SHAPES, CURVE_EDITOR_SIZE, CURVE_HINTS, CURVE_MODES, CURVE_PRESET_COLUMNS, CURVE_PRESET_SIZE, JITTER_CURVE_SIZE, TINT_CUSTOM, TINT_JITTER
+from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS, BLEND_STAR_GAP, BLEND_STAR_SIZE, COLOR_SHAPES
 from ..windows.frame import HintLabel
 
 
@@ -93,57 +93,10 @@ class Flyouts:
         if rgb is not None:
             self.color_pad.set_rgb(rgb)
 
-    def _open_curve(self, opener):
-        if self.flyout is not self.curve_flyout:
-            self.actions.use_custom_falloff()
-        self.toggle_flyout(self.curve_flyout, opener)
-
-    def _build_curve_flyout(self):
-        """Custom falloff curve: the editor, Move / Add / Draw modes and Reset."""
-        a = self.actions
-        self.curve_editor = CurveEditor(a.custom_curve_points, a.set_custom_curve_points,
-                                        sample=a.custom_curve_sampler, mode=lambda: self.curve_mode,
-                                        size=CURVE_EDITOR_SIZE, curve_color=(*TINT_CUSTOM, 1.0),
-                                        key='CURVE_EDITOR')
-
-        def mode_button(mode, label):
-            return PenButton(label, key=f"CURVE_{mode}", size=(52.0, 26.0),
-                             selected=lambda: self.curve_mode == mode,
-                             on_click=lambda: setattr(self, 'curve_mode', mode))
-
-        buttons = [mode_button(mode, label) for mode, label in CURVE_MODES]
-        buttons.append(PenButton("Reset", key='CURVE_RESET', size=(52.0, 26.0), on_click=a.reset_custom_curve))
-        hint = HintLabel(lambda: CURVE_HINTS.get(self.curve_mode, ""), size=9.0)
-        # Presets: the falloffs the Shape field does not cover, loaded into the curve.
-        presets = [PenButton(label, key=f"CURVE_PRESET_{pid}", icon=falloff.get(pid).icon_key, icons=self.icons,
-                             layout='column', size=CURVE_PRESET_SIZE, on_click=lambda p=pid: a.load_curve_preset(p))
-                   for pid, label, _points in falloff.CURVE_PRESETS]
-        return PenPanel(Column([self.curve_editor, Row(buttons, gap=4.0), hint,
-                                Label("Load a preset", size=9.0),
-                                Grid(presets, columns=CURVE_PRESET_COLUMNS, gap=4.0)], gap=6.0),
-                        title="Custom Falloff", padding=8.0)
-
-    def _build_jitter_flyout(self):
-        """The jitter's distribution: where around the path the stamps land (x = distance,
-        y = how likely), Move / Add / Draw like the falloff curve, and presets."""
-        a = self.actions
-        editor = CurveEditor(a.jitter_curve_points, a.set_jitter_curve_points,
-                             mode=lambda: self.curve_mode, size=JITTER_CURVE_SIZE,
-                             curve_color=(*TINT_JITTER, 1.0), key='JITTER_EDITOR')
-
-        def mode_button(mode, label):
-            return PenButton(label, key=f"JITTER_{mode}", size=(52.0, 26.0),
-                             selected=lambda: self.curve_mode == mode,
-                             on_click=lambda: setattr(self, 'curve_mode', mode))
-
-        buttons = [mode_button(mode, label) for mode, label in CURVE_MODES]
-        buttons.append(PenButton("Reset", key='JITTER_RESET', size=(52.0, 26.0), on_click=a.reset_jitter_curve))
-        presets = [PenButton(label, key=f"JITTER_PRESET_{pid}", size=(52.0, 24.0), font_size=9.0,
-                             on_click=lambda p=pid: a.load_jitter_preset(p))
-                   for pid, label, _points in jitter_model.PRESETS]
-        hint = HintLabel(lambda: "Left: on the path, right: at the radius; up: more stamps", size=9.0)
-        return PenPanel(Column([editor, Row(buttons, gap=4.0), hint, Row(presets, gap=4.0)], gap=6.0),
-                        title="Jitter Distribution", padding=8.0)
+    def _open_curve(self, opener=None):
+        """The falloff curve window (the pen menu's Curve, settings > Edit Custom Curve): a
+        tap toggles it; opening it selects the Custom falloff."""
+        self.toggle_window('curve_falloff')
 
     def _flyout_action(self, fn):
         def _run():

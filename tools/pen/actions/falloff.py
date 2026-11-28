@@ -55,14 +55,22 @@ class FalloffActions:
             traceback.print_exc()
         self.use_custom_falloff()
 
-    def reset_custom_curve(self):
-        self.set_custom_curve_points(falloff.CUSTOM_DEFAULT_POINTS)
+    def custom_curve_anchors(self):
+        """The curve's anchors with their handle types ``(x, y, handle_type)`` (for saving a
+        preset: sharp corners stay sharp)."""
+        try:
+            _mapping, curve = self._curve_map()
+            return [(*p.location, p.handle_type) for p in curve.points] if curve is not None else []
+        except Exception:
+            return []
 
-    def load_curve_preset(self, preset_id):
-        """Load one of ``falloff.CURVE_PRESETS`` into the custom curve (selects Custom)."""
-        points = falloff.curve_preset_points(preset_id)
-        if points:
-            self.set_custom_curve_points(points)
+    def active_tool_info(self):
+        """``(tool_id, label, has_icon)`` of the tool whose falloff the curve window edits."""
+        try:
+            tool = self.registry.get(self._c().mode)
+            return tool.tool_id, tool.label, bool(tool.icon)
+        except Exception:
+            return None, "Brush", False
 
     # ---- Shape falloff (the pen menu's falloff field) ------------------------------------
 

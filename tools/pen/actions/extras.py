@@ -50,13 +50,9 @@ class ExtrasActions:
 
     # ---- curves: 'ao' (AO) / 'edge' (Edges falloff) / 'fill' (Fill fade-out), model/value_curve.py --------------------
 
-    def extras_curve_open(self):
-        """The curve section under the circle is folded out."""
-        return bool(self._c().state.get('pen_extras_curve'))
-
-    def toggle_extras_curve(self):
-        state = self._c().state
-        state['pen_extras_curve'] = not state.get('pen_extras_curve')
+    def extras_curve_kind(self):
+        """The curve of the shown tool: Fill's fade-out, the Edges falloff or the AO curve."""
+        return {'FILL': 'fill', 'EDGES': 'edge', 'AO': 'ao'}[self.extras_tool()]
 
     def extras_curve_points(self, kind):
         return value_curve.from_text(self.wm_get(f'extras_{kind}_curve', ""), kind)
@@ -67,8 +63,3 @@ class ExtrasActions:
     def extras_curve_sampler(self, kind):
         points = self.extras_curve_points(kind)
         return lambda t: value_curve.sample(points, t)
-
-    def load_extras_curve_preset(self, kind, preset_id):
-        points = value_curve.preset(kind, preset_id)
-        if points is not None:
-            self.set_extras_curve_points(kind, points)

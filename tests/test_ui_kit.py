@@ -418,33 +418,76 @@ class CurveLogicTests(unittest.TestCase):
 class CurveEditorTests(unittest.TestCase):
     def setUp(self):
         self.pts = [(0.0, 1.0), (0.5, 0.5), (1.0, 0.0)]
-        self.mode = 'MOVE'
-        self.ed = CurveEditor(lambda: self.pts, self._set, mode=lambda: self.mode, size=(120, 120), padding=10)
+        self.mode = 'EDIT'
+        self.ed = CurveEditor(lambda: self.pts, self._set, mode=lambda: self.mode, size=(150, 120), padding=10)
         self.ov = Overlay(self.ed, modal=False, animate=False, origin=(100.0, 100.0))
 
     def _set(self, pts):
         self.pts = pts
 
+    def drag_screen(self, a, b, steps=1):
+        self.ov.handle(ev('LEFTMOUSE', 'PRESS', *a))
+        for k in range(1, steps + 1):
+            t = k / steps
+            self.ov.handle(move(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+        self.ov.handle(ev('LEFTMOUSE', 'RELEASE', *b))
+
     def drag(self, a, b):
-        self.ov.handle(ev('LEFTMOUSE', 'PRESS', *self.ed.to_screen(*a)))
-        self.ov.handle(move(*self.ed.to_screen(*b)))
-        self.ov.handle(ev('LEFTMOUSE', 'RELEASE', *self.ed.to_screen(*b)))
+        self.drag_screen(self.ed.to_screen(*a), self.ed.to_screen(*b))
+
+    def test_tray_is_right_of_the_box(self):
+        self.assertTrue(self.ed.box.x1 < self.ed.well.x0)
+        self.assertTrue(self.ed.trash.y1 < self.ed.well.y0)
 
     def test_move_anchor(self):
         self.drag((0.5, 0.5), (0.6, 0.8))
         self.assertTrue(math.isclose(self.pts[1][0], 0.6) and math.isclose(self.pts[1][1], 0.8))
 
-    def test_add_mode_adds_where_pressed(self):
-        self.mode = 'ADD'
-        self.drag((0.25, 0.9), (0.25, 0.9))
+    def test_dot_from_the_well_goes_between_its_neighbours(self):
+        well = self.ed.well
+        self.drag_screen((well.cx, well.cy), self.ed.to_screen(0.25, 0.9), steps=4)
         self.assertEqual(len(self.pts), 4)
+        self.assertTrue(math.isclose(self.pts[1][0], 0.25) and math.isclose(self.pts[1][1], 0.9))
 
-    def test_drag_out_removes_inner_anchor(self):
-        x, y = self.ed.to_screen(0.5, 0.5)
-        self.ov.handle(ev('LEFTMOUSE', 'PRESS', x, y))
-        self.ov.handle(move(x, y - 400))
-        self.ov.handle(ev('LEFTMOUSE', 'RELEASE', x, y - 400))
+    def test_dot_released_outside_the_box_is_not_added(self):
+        well = self.ed.well
+        self.drag_screen((well.cx, well.cy), (well.cx, well.y1 + 300))
+        self.assertEqual(len(self.pts), 3)
+
+    def test_dot_dragged_in_and_out_again_is_not_added(self):
+        well = self.ed.well
+        self.ov.handle(ev('LEFTMOUSE', 'PRESS', well.cx, well.cy))
+        self.ov.handle(move(*self.ed.to_screen(0.25, 0.9)))
+        self.assertEqual(len(self.pts), 4)
+        self.ov.handle(move(well.cx, well.y1 + 300))
+        self.ov.handle(ev('LEFTMOUSE', 'RELEASE', well.cx, well.y1 + 300))
+        self.assertEqual(len(self.pts), 3)
+
+    def test_press_on_empty_box_adds_nothing(self):
+        self.drag((0.25, 0.1), (0.25, 0.1))
+        self.assertEqual(len(self.pts), 3)
+
+    def test_drop_on_trash_deletes_inner_anchor(self):
+        trash = self.ed.trash
+        self.drag_screen(self.ed.to_screen(0.5, 0.5), (trash.cx, trash.cy), steps=4)
         self.assertEqual(self.pts, [(0.0, 1.0), (1.0, 0.0)])
+
+    def test_end_anchor_is_not_deleted(self):
+        trash = self.ed.trash
+        self.drag_screen(self.ed.to_screen(1.0, 0.0), (trash.cx, trash.cy), steps=4)
+        self.assertEqual(len(self.pts), 3)
+
+    def test_drag_out_of_the_box_keeps_inner_anchor(self):
+        x, y = self.ed.to_screen(0.5, 0.5)
+        self.drag_screen((x, y), (x, y - 400))
+        self.assertEqual(len(self.pts), 3)
+        self.assertEqual(self.pts[1][1], 0.0)
+
+    def test_handle_types_kept_on_untouched_anchors(self):
+        self.pts = [(0.0, 1.0, 'VECTOR'), (0.5, 0.5, 'VECTOR'), (1.0, 0.0, 'VECTOR')]
+        self.drag((0.5, 0.5), (0.6, 0.8))
+        self.assertEqual(self.pts[0], (0.0, 1.0, 'VECTOR'))
+        self.assertEqual(len(self.pts[1]), 2)
 
     def test_cancel_restores(self):
         x, y = self.ed.to_screen(0.5, 0.5)
@@ -461,6 +504,12 @@ class CurveEditorTests(unittest.TestCase):
         self.ov.handle(ev('LEFTMOUSE', 'RELEASE', *self.ed.to_screen(1.0, 1.0)))
         self.assertEqual(len(self.pts), 2)
         self.assertTrue(self.pts[0][1] < 0.1 and self.pts[-1][1] > 0.9)
+
+    def test_draw_mode_ignores_the_tray(self):
+        self.mode = 'DRAW'
+        well = self.ed.well
+        self.drag_screen((well.cx, well.cy), self.ed.to_screen(0.25, 0.9), steps=4)
+        self.assertEqual(len(self.pts), 3)
 
 
 class AntiAliasTests(unittest.TestCase):

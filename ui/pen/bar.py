@@ -60,7 +60,7 @@ everything here works with press, drag and release only.
   packs the painted image as set in settings > Pen > Save Image; a green dot
   while it has unsaved changes) and the pixel *Grid* (opacity %; tap: on / off,
   drag up / down: opacity). Top right, past the color history, from the bottom:
-  the *jitter* capsule (the distribution button -- opens its curve flyout -- and the
+  the *jitter* capsule (the distribution button -- opens its curve window -- and the
   radius slider) and the *spacing* capsule (mode button + value slider). Right of the
   circle, past the falloff and above the palette band, *Alphalock* (protect transparent
   pixels) as a capsule.
@@ -78,12 +78,12 @@ everything here works with press, drag and release only.
   asks first); a project palette dropped off the menu is deleted after a
   confirmation. Tap an empty palette slot to store the current color; tap a
   palette color to paint with it.
-* **Curve flyout**: the custom falloff curve (the brush's falloff curve; x =
-  distance from the center, y = weight). *Move*: drag anchors, drag one out of
-  the box to remove it; *Add*: a tap adds an anchor; *Draw*: draw the falloff
-  freehand, it becomes anchors on release; *Reset*: a smooth fade. The
-  preset buttons load the falloffs the field does not cover (Smooth, Sphere,
-  Root, Plateau, Stepped, Ring, Inverted) into the curve.
+* **Curve windows** (``windows/curve.py``): *Curve* opens the custom falloff curve (the
+  brush's falloff curve; x = distance from the center, y = weight) in a floating window;
+  the jitter distribution and the Extras curves use the same window. *Edit*: drag dots,
+  drag a new one out of the dot well, drop one on the trash; *Draw*: draw the curve
+  freehand; *Reset*: back to the chosen preset (or linear). Presets: a row of built-ins,
+  the *Presets* popup, and one shared Save / Delete popup (``curve_presets.json``).
 * **Size knob**: press and drag up / down; the value changes relative to
   where the drag started. A readout -- for Size with a preview of the brush
   footprint -- shows beside the menu while a knob or slider is dragged. Pens
@@ -146,6 +146,7 @@ from .windows.settings import SettingsMenu
 from .windows.shapes import dial_star
 from .windows.parts import body_shapes, build_body_window, window_shapes
 from .windows.view import build_view_window
+from .windows.curve import CurvePresetManager, CurveWindow, pen_curve_targets
 from .menu.readouts import Readouts
 
 
@@ -180,13 +181,12 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         # Pen menu.
         self.blend_flyout = self._build_blend_flyout()
         self.blend_flyout.visible = False
-        self.curve_mode = 'MOVE'
-        self.curve_flyout = self._build_curve_flyout()
-        self.curve_flyout.visible = False
         self.shape_flyout = self._build_shape_flyout()
         self.shape_flyout.visible = False
-        self.jitter_flyout = self._build_jitter_flyout()
-        self.jitter_flyout.visible = False
+        # The curve windows: one instance per menu (falloff, jitter, Extras), sharing the
+        # presets; one Save / Delete popup for all of them.
+        self.curve_windows = {name: CurveWindow(self, target) for name, target in pen_curve_targets(self).items()}
+        self.curve_manager = CurvePresetManager(self)
         self.settings_menu = SettingsMenu(self)
         self.library_menu = PaletteLibrary(self)
         self.backup_menu = BackupMenu(self)
@@ -196,8 +196,9 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
                                  CornerButton('CLOSE', key='HIDE', on_click=lambda: self.set_collapsed(True)),
                                  tab=tab, lock_bottom=True,   # top left: the tertiary bubble
                                  shape=lambda panel, theme: [dial_star(panel.content, theme.px(SHAPE_PAD))])
-        self.root = MenuLayer(self.menu, [self.blend_flyout, self.curve_flyout, self.shape_flyout,
-                                           self.jitter_flyout],
+        popups = [window.popup for window in self.curve_windows.values()]
+        self.root = MenuLayer(self.menu, [self.blend_flyout, self.shape_flyout, *popups,
+                                           self.curve_manager.panel],
                                self.confirm_dialog.panel)
         self.overlay = Overlay(self.root, modal=False, animate=False)
 
@@ -229,6 +230,8 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             'brushes': (build_brushes_window, window_shapes, True),
             'backup': (lambda bar: build_body_window("Backup", self.backup_menu.content, paint_backup),
                        body_shapes, False),
+            **{name: (lambda bar, w=window: w.content, body_shapes, True)
+               for name, window in self.curve_windows.items()},
         }
         self.tool_windows = {}
         for name in TOOL_WINDOWS:

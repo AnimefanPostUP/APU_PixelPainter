@@ -70,7 +70,25 @@ class WindowLayout:
             self.actions.set_palette_view(True)
         if opening and name == 'backup':
             self.backup_menu.opened()
+        if opening and name in self.curve_windows:
+            self.curve_windows[name].opened()
+        if not opening:
+            self._close_popups_of(name)
         self._relayout()
+
+    def open_window(self, name):
+        """Show a window (no toggle: already open stays open)."""
+        if not self.actions.panel_open(name):
+            self.toggle_window(name)
+
+    def _close_popups_of(self, name):
+        """A closed curve window takes its popups along (its Presets, the manager serving it)."""
+        window = self.curve_windows.get(name)
+        if window is None:
+            return
+        if self.flyout is window.popup or (self.flyout is self.curve_manager.panel
+                                           and self.curve_manager.window is window):
+            self.close_flyout(relayout=False)
 
     def set_collapsed(self, collapsed):
         self.actions.set_collapsed(collapsed)

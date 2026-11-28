@@ -65,7 +65,8 @@ def shape_values(wm):
 
 # ---- Custom curve presets --------------------------------------------------------------
 # The falloffs the Shape field does not cover, as anchors the custom curve can load (the
-# curve flyout's preset buttons): (x = distance from the center, y = weight, handle type).
+# curve window's built-in presets, model/curve_presets.py): (x = distance from the center,
+# y = weight, handle type).
 _A, _V = 'AUTO_CLAMPED', 'VECTOR'
 CURVE_PRESETS = (
     ('SMOOTH', "Smooth", ((0.0, 1.0, _A), (0.25, 0.94, _A), (0.75, 0.06, _A), (1.0, 0.0, _A))),
@@ -79,16 +80,7 @@ CURVE_PRESETS = (
                       (0.825, 0.5, _A), (1.0, 0.0, _A))),
     ('INVERTED', "Inverted", ((0.0, 0.0, _A), (0.25, 0.06, _A), (0.75, 0.94, _A), (1.0, 1.0, _A))),
 )
-_CURVE_PRESETS = {pid: points for pid, _label, points in CURVE_PRESETS}
 
-
-def curve_preset_points(preset_id):
-    """Anchors ``(x, y, handle_type)`` of a curve preset (None if unknown)."""
-    return _CURVE_PRESETS.get(preset_id)
-
-
-# Anchors (x = distance from the center, y = weight) the custom curve resets to: a smooth fade.
-CUSTOM_DEFAULT_POINTS = ((0.0, 1.0), (0.5, 0.5), (1.0, 0.0))
 
 # Falloff property edited when the active tool has none of its own.
 DEFAULT_FALLOFF_PROPERTY = 'pixel_painter_circle_falloff'
