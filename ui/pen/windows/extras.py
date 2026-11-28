@@ -18,7 +18,7 @@ sliders green (Fill's fade yellow).
 
 *Curve* opens the shown tool's curve in its own window (``ui/pen/windows/curve.py``; Fill:
 its fade-out, Edges: its falloff, AO: the occlusion curve). Under the circle the result
-of the last run (shown, like the help, only while '?' is on).
+of the last run (shown only while the window's log button is on).
 
 Tapping a tool arms it (tools/extras/tool.py): the island / part under the cursor is
 outlined, a canvas tap runs the tool on it; *All* runs it on every island / part.
@@ -37,8 +37,7 @@ from ..icons.windows import paint_source_name, source_options
 from .mask import sharp_angle_slider
 from ..metrics import (CUSTOM_TINT_AMOUNT, TINT_CUSTOM, TINT_EXTRAS, TINT_EXTRAS_ALL, TINT_EXTRAS_EDGES, TINT_EXTRAS_OPTIONS, TINT_EXTRAS_SOURCE,
                        TINT_EXTRAS_TOOLS, TINT_EXTRAS_VALUES)
-from .parts import (DIAL_GAP, HELP_SIZE, ROW_GAP, TITLE_INDENT, ArcSlider, DialCenter, WindowGroup, _Shown,
-                    help_lines)
+from .parts import DIAL_GAP, HELP_SIZE, ROW_GAP, TITLE_INDENT, ArcSlider, DialCenter, WindowGroup, _Shown
 
 EXTRAS_CENTER = 24.0
 INNER_RING = (EXTRAS_CENTER + 2.5, 60.0)
@@ -60,26 +59,9 @@ SHARP_ARC = (160.0, 200.0)
 SLIDER_ROUND = 6.0
 TINT_FADE = TINT_CUSTOM               # the Fade buttons and Fill's fade slider: yellow
 FADE_TINT_AMOUNT = CUSTOM_TINT_AMOUNT
-STATUS_WIDTH = 200.0                  # the status / help text under the circle
+STATUS_WIDTH = 200.0                  # the status line under the circle
 EDGE_SOURCES = (('ANGLE', "Angle"), ('ALL', "All"), ('MARKED', "Marked"))
 EDGE_CENTERS = (('BETWEEN', "Symmetric"), ('ON', "Pixel line"))
-
-EXTRAS_HELP = ("Top: tap Fill, Edges or AO to arm it (again:",
-               "disarm), then tap an island / part on the canvas",
-               "(outlined under the cursor). Left: primary color",
-               "first, right: secondary. All, left of the tools:",
-               "every island / part at once.",
-               "Middle: UV islands, connected mesh parts or",
-               "sharp areas (split at edges sharper than the",
-               "Sharp arc, outside on the left); a tap switches.",
-               "Fill: one color; Fade: it also runs past the",
-               "island / part into its neighbours, fading out.",
-               "Edges: primary along the model's",
-               "edges into secondary, the same on both sides",
-               "(Pixel line: a 1-texel line on the edge).",
-               "AO: secondary in the open, primary in corners.",
-               "Curve: the falloff / AO curve with presets.",
-               "Uses the blend mode, strength, alpha and mask.")
 
 
 class TrimmedDial(Dial):
@@ -281,7 +263,7 @@ def build_extras_window(bar):
             return ["Choose a tool on top."]
         return ["Tap an island / part on the canvas."]
 
-    status = ShownText(status_lines, size=HELP_SIZE, width=width,
-                       shown=lambda: bar.help_shown('extras'))   # only with '?' on
-    content = Column([dial, status, help_lines(bar, 'extras', EXTRAS_HELP, width)], gap=ROW_GAP)
+    status = ShownText(status_lines, size=HELP_SIZE, width=width, key='EXTRAS_STATUS',
+                       shown=lambda: bar.log_shown('extras'))   # only with the log button on
+    content = Column([dial, status], gap=ROW_GAP)
     return WindowGroup("Filling", content, tint=tint, painter=paint_extras_title(colors), title_indent=TITLE_INDENT)

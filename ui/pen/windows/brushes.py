@@ -13,7 +13,7 @@ menu's style, opened from the Windows ring's outer ring.
 
 Size, strength, alpha, the modifier and the falloff stay on the pen menu (they are
 per tool, like for every other tool). Under the circle a one-line hint for the brush,
-shown with the help only while the window's '?' is on.
+shown only while the window's log button is on.
 """
 
 from ...kit import Column, Dial, RingSegment
@@ -22,7 +22,7 @@ from ..icons.brushes import (BRUSH_PAINTERS, icon_auto, icon_drag, icon_pinch, i
 from ..icons.menu import captioned
 from ..metrics import TINT_BRUSHES, TINT_CUSTOM, TINT_EXTRAS_VALUES, TINT_TOOLS
 from .extras import ShownArcSlider, ShownSegment, ShownText
-from .parts import DIAL_GAP, HELP_SIZE, ROW_GAP, TITLE_INDENT, DialCenter, WindowGroup, help_lines
+from .parts import DIAL_GAP, HELP_SIZE, ROW_GAP, TITLE_INDENT, DialCenter, WindowGroup
 from ....tools.pen.actions.brushes import SPECIAL_TOOLS
 
 BRUSH_CENTER = 24.0
@@ -43,26 +43,6 @@ HINTS = {
     'PULL': "Drag pixels along, pinch them in or push them out.",
     'REPAIR': "Paint over flaws. Right button: set a source.",
 }
-
-BRUSHES_HELP = ("Top: tap a brush to use it (again: back to",
-                "the tool before). Size, strength, alpha, M and",
-                "the falloff are on the pen menu, per brush.",
-                "Rust: mottled primary / secondary patches;",
-                "Scale = patch size, Coverage = how patchy.",
-                "Particles: in 3D, bodies fly at the model and",
-                "bounce off it, a dent at every hit (edges get",
-                "chipped). Count per stamp, Bounces per body,",
-                "Size: dent radius, Amount: how strong. Their",
-                "flight paths show on the canvas while painting.",
-                "Noise Blur: Scatter = how far pixels jump,",
-                "Grain = fewer samples, noisier.",
-                "Pull: liquify. Drag moves pixels along; Pinch",
-                "sucks them into the center, Push away (right",
-                "button: the opposite). Pixel keeps them crisp.",
-                "Repair: Auto finds a matching patch nearby;",
-                "Source: right click sets the source, strokes",
-                "copy from it (aligned), colors matched to the",
-                "surroundings. Texture 0: only a smooth fill.")
 
 
 def build_brushes_window(bar):
@@ -160,8 +140,8 @@ def build_brushes_window(bar):
             return ["Right click on the canvas: set the source."]
         return [HINTS.get(tool_id, "")]
 
-    status = ShownText(status_lines, size=HELP_SIZE, width=width,
-                       shown=lambda: bar.help_shown('brushes'))   # only with '?' on
-    content = Column([dial, status, help_lines(bar, 'brushes', BRUSHES_HELP, width)], gap=ROW_GAP)
+    status = ShownText(status_lines, size=HELP_SIZE, width=width, key='BRUSHES_STATUS',
+                       shown=lambda: bar.log_shown('brushes'))   # only with the log button on
+    content = Column([dial, status], gap=ROW_GAP)
     return WindowGroup("Special", content, tint=TINT_BRUSHES, painter=paint_brushes_title(colors),
                        title_indent=TITLE_INDENT)

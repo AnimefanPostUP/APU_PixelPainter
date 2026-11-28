@@ -41,6 +41,21 @@ class SettingsActions:
         except Exception:
             return 0.0, 1.0, False
 
+    def prop_help(self, name, item=None):
+        """``(name, description)`` of the WindowManager property ``pixel_painter_<name>`` --
+        with ``item``, of that enum item (the property's name in front) -- or None when there
+        is no such property / item (help mode texts, ``ui/pen/help/``)."""
+        try:
+            prop = self._c().wm.bl_rna.properties[f'pixel_painter_{name}']
+        except Exception:
+            return None
+        if item is None:
+            return prop.name, prop.description
+        for it in getattr(prop, 'enum_items', ()):
+            if it.identifier == item:
+                return f"{prop.name}: {it.name}", it.description or prop.description
+        return None
+
     def reset_tool_settings(self):
         self._run_deferred(lambda: bpy.ops.image.pixel_painter_reset_tool_settings())
 

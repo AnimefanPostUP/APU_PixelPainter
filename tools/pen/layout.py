@@ -1,5 +1,5 @@
 """Per-project pen UI layout: which pen windows are open, where they are, their
-scale, lock and help state -- stored as JSON in the scene property
+scale, lock and log state -- stored as JSON in the scene property
 ``pixel_painter_pen_layout`` (saved with the .blend).
 
 :class:`LayoutStore` (used by ``tools.pen.tool.PenBarTool``) loads the stored

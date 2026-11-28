@@ -7,8 +7,7 @@ from ...kit import Column, Dial, RingSegment
 from ..icons.menu import captioned, paint_mask, paint_mask_invert
 from ..metrics import TINT_MASK
 from ..icons.settings import icon_eye, icon_reset
-from .parts import (DIAL_GAP, ROW_GAP, TITLE_INDENT, ArcSlider, DialCenter, ShownSegment, WindowGroup, _Shown,
-                    help_lines)
+from .parts import DIAL_GAP, TITLE_INDENT, ArcSlider, DialCenter, ShownSegment, WindowGroup, _Shown
 from ..icons.windows import icon_mask_title, paint_edit, paint_source_band, source_options
 # Mask circle menu: Edit in the middle, the inner ring around it (Mask, Opacity, Show on
 # top; Invert, Grow, Clear below); outside it the source arc on top and Sharp Angle on the left (only while editing).
@@ -30,18 +29,6 @@ TINT_MASK_INVERT = (1.00, 0.55, 0.15)   # orange
 TINT_MASK_CLEAR = (0.95, 0.30, 0.30)    # red
 TINT_MASK_SHOW = (0.45, 0.80, 0.45)     # green
 TINT_MASK_EDIT = (0.35, 0.58, 1.00)     # blue
-
-MASK_HELP = ("Mask: only chosen islands / parts get paint.",
-             "Edit (middle): tap them on the canvas (drag:",
-             "several); the arc on top switches between UV",
-             "islands, connected mesh parts and sharp areas",
-             "(split at edges sharper than the S arc, left).",
-             "Invert: protect the chosen ones instead.",
-             "Show: red stripes over protected pixels; Opacity",
-             "(top, next to it): theirs (first half: 0 .. 10 %).",
-             "Grow (ring, bottom right): extra pixels around",
-             "each island. Clear (red): forget all chosen ones.")
-
 
 class ShownArcSlider(_Shown, ArcSlider):
     pass
@@ -103,6 +90,5 @@ def build_mask_window(bar):
                                tint, TINT_MASK, round=MASK_BAND_ROUND, short=True, reverse=True)
     dial.add_band([source], *MASK_BAND, *SOURCE_ARC)
     dial.add_band([angle], *MASK_BAND, *ANGLE_ARC)
-    width = 2.0 * MASK_BAND[1]
-    content = Column([dial, help_lines(bar, 'mask', MASK_HELP, width)], gap=ROW_GAP)
+    content = Column([dial])
     return WindowGroup("Mask", content, tint=TINT_MASK, painter=icon_mask_title, title_indent=TITLE_INDENT)

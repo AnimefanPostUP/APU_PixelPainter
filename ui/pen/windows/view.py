@@ -5,16 +5,8 @@
 
 from ...kit import Column, Dial, RingSegment, Row
 from ..metrics import TINT_VIEW
-from .parts import CELL, DIAL_GAP, DIAL_RING, GAP, PAD_GAP, ROW_GAP, TITLE_INDENT, WindowButton, DialCenter, FlexWindowButton, ShownDial, WindowGroup, help_lines
+from .parts import CELL, DIAL_GAP, DIAL_RING, GAP, PAD_GAP, ROW_GAP, TITLE_INDENT, WindowButton, DialCenter, FlexWindowButton, ShownDial, WindowGroup
 from ..icons.windows import icon_arrow, icon_back, icon_center, icon_compact, icon_face, icon_fit, icon_level, icon_perspective, icon_roll, icon_zoom, paint_view_title
-VIEW_HELP = ("Left dial: view from Front (middle), Top,",
-             "Bottom, Left, Right; Back (bottom right) looks",
-             "from behind. Upper diagonals roll 15, Level",
-             "removes roll. Right dial: orbit 15 around the",
-             "object, Fit (middle) zooms until it fills the",
-             "view; zoom, Center, Persp / Ortho diagonally.",
-             "Bottom left: hide / show the right dial.",
-             "Auto Fit: re-fit after every orient / orbit / roll.")
 
 
 def build_view_window(bar):
@@ -77,6 +69,5 @@ def build_view_window(bar):
     auto = FlexWindowButton("Auto Fit", width=lambda: width() - CELL - one_w() - 2 * GAP, height=h, painter=icon_fit,
                     layout=lambda: 'icon' if compact() else 'row', key='VIEW_AUTOFIT', tint=tint, enabled=is3d,
                     selected=a.view_autofit, on_click=a.toggle_view_autofit)
-    content = Column([Row([orient, orbit], gap=PAD_GAP), Row([toggle, auto, one_to_one], gap=GAP),
-                      help_lines(bar, 'view', VIEW_HELP, full)], gap=ROW_GAP)
+    content = Column([Row([orient, orbit], gap=PAD_GAP), Row([toggle, auto, one_to_one], gap=GAP)], gap=ROW_GAP)
     return WindowGroup("View", content, tint=TINT_VIEW, painter=paint_view_title, title_indent=TITLE_INDENT)

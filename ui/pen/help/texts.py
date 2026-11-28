@@ -1,0 +1,495 @@
+"""Help mode texts of the pen UI, by widget key (``kit.help.HelpCatalog``).
+
+Entries are ``(title, description, notes...)`` tuples. Keys are the widgets' ``key``s
+(``'UNDO'``), ``fnmatch`` patterns for numbered / per-window widgets (``'PALETTE_*'``,
+``'*_LOCK'``) or resolvers for keys built from data: the tools (``TOOL_<id>``), blend
+modes, falloff presets and the Settings window's buttons (``SET_<property>[_<item>]``,
+explained by the Blender property's own description).
+
+A control without its own entry is explained by its container: the window's background
+(``<NAME>_PANEL``) explains the whole window. To document a new control, give it a
+``key`` and add an entry here (or pass ``help=`` to the widget).
+"""
+
+from ...kit import HelpCatalog, HelpEntry
+from ....model import blend_modes
+from ....model import falloff as falloff_model
+
+# ---- windows (their background) ----------------------------------------------------------
+
+WINDOWS = {
+    'BAR_PANEL': ("Pen Menu",
+                  "Everything for painting with a pen in one dial: size in the middle, tools, "
+                  "sliders, colors, falloff and the windows around it.",
+                  "Drag the empty background to move the menu; the triangle bottom right resizes it.",
+                  "Turn help mode off with the ? in the top-right corner."),
+    'COLOR_PANEL': ("Color Selector",
+                    "Picks the color the pen paints (the primary, or the secondary while the RMB "
+                    "lock is on).",
+                    "Every part is swiped like a touchpad; a tap jumps to where it lands.",
+                    "The change applies when the pen lifts."),
+    'MASK_PANEL': ("Mask",
+                   "Limits painting to chosen UV islands or mesh parts; everything else is protected.",
+                   "Works for every tool, also the Filling window."),
+    'VIEW_PANEL': ("View",
+                   "Turns the 3D view with taps instead of the mouse wheel / middle button.",
+                   "In the Image Editor only Fit, Center, zoom and 1:1 apply."),
+    'SETTINGS_PANEL': ("Settings",
+                       "The add-on's settings, by category (the icons on top); the same as the "
+                       "settings popup in the N-panel."),
+    'LIBRARY_PANEL': ("Palettes",
+                      "The palette library: palettes stored for every project (palettes.json), "
+                      "copied in and out of the project's 24 palettes.",
+                      "Drag palettes between the library list and the palette band."),
+    'EXTRAS_PANEL': ("Filling",
+                     "Tools that act on a whole UV island or mesh part at once: Fill, Edges and "
+                     "Ambient Occlusion.",
+                     "They use the blend mode, strength, alpha and the mask."),
+    'BRUSHES_PANEL': ("Special Brushes",
+                      "Brushes with their own behavior: Particles, Rust, Noise Blur, Pull and Repair.",
+                      "Size, strength, alpha, M and the falloff stay on the pen menu, per brush."),
+    'BACKUP_PANEL': ("Backup",
+                     "A helper program keeps the unsaved textures in memory and writes them to disk "
+                     "when Blender closes or crashes.",
+                     "Restore lists the saves; a texture comes back undoable."),
+    'CURVE_FALLOFF_PANEL': ("Falloff Curve",
+                            "The active tool's custom falloff: x = distance from the brush center, "
+                            "y = strength.",
+                            "Opening it selects the Custom falloff."),
+    'CURVE_JITTER_PANEL': ("Jitter Distribution",
+                           "How far jittered stamps land from the stroke: x = random number, y = "
+                           "share of the jitter radius."),
+    'CURVE_EXTRAS_PANEL': ("Filling Curve",
+                           "The curve of the tool shown in the Filling window: Fill's fade-out, "
+                           "the Edges falloff or the AO occlusion curve."),
+}
+
+# ---- window frame ------------------------------------------------------------------------
+
+FRAME = {
+    '*_LOCK': ("Lock",
+               "Locks the window in place: no moving, no resizing (the triangle disappears).",
+               "Tap again to unlock."),
+    '*_RESIZE': ("Resize",
+                 "Drag to make the window larger or smaller.",
+                 "ESC / right click while dragging: back to the size before."),
+    '*_CLOSE': ("Close", "Closes the window. Open it again from the Windows ring."),
+    'HIDE': ("Collapse", "Folds the pen menu into a small Pen tab; tap the tab to bring it back."),
+    'PEN_TAB': ("Pen", "Opens the pen menu again."),
+    'HELP_MODE': ("Help Mode",
+                  "On: whatever is under the pointer is explained here.",
+                  "Everything keeps working meanwhile, so you can try a control while reading."),
+    'EXTRAS_LOG': ("Log", "Shows / hides the status line under the circle: the result of the last run."),
+    'BRUSHES_LOG': ("Log", "Shows / hides the status line under the circle: a hint for the shown brush."),
+    'EXTRAS_STATUS': ("Status", "The result of the last Filling run, or what to do next."),
+    'BRUSHES_STATUS': ("Status", "A one-line hint for the shown brush."),
+    'CONFIRM_YES': ("Confirm", "Does what the question above asks."),
+    'CONFIRM_NO': ("Cancel", "Keeps everything as it is (ESC, right click or a tap outside do the same)."),
+}
+
+# ---- the pen menu ------------------------------------------------------------------------
+
+MENU = {
+    'KNOB_size': ("Size",
+                  "The brush size. Press and drag up / down; the change is relative to where you "
+                  "pressed.",
+                  "While dragging, a preview of the brush at the current zoom shows beside the menu."),
+    'SLIDER_strength': ("Strength",
+                        "How strongly a stamp covers: the opacity per stamp. Press sets the value "
+                        "from the distance to the center; drag keeps setting it."),
+    'SLIDER_alpha': ("Alpha", "The alpha the brush writes (transparency of the painted pixels)."),
+    'SLIDER_modifier': ("M (Modifier)",
+                        "The tool's extra value: e.g. the spread of Smooth / Smear or the spray "
+                        "density. What it does depends on the tool."),
+    'UNDO': ("Undo", "Undoes the last stroke (Blender's undo, Ctrl+Z)."),
+    'REDO': ("Redo", "Redoes what Undo took back (Ctrl+Shift+Z)."),
+    'FALLOFF_FIELD': ("Falloff Shape",
+                      "Swipe to shape the brush edge: toward the center = harder, outward = softer; "
+                      "up = linear fade, down = sharp.",
+                      "Touching it selects the Shape falloff for the active tool.",
+                      "A tap jumps; ESC restores the shape from before."),
+    'FALLOFF_CUSTOM': ("Custom Falloff", "Uses the tool's own falloff curve (edit it with Curve)."),
+    'CURVE': ("Curve", "Opens the falloff curve window: draw or edit the active tool's custom falloff."),
+    'ALPHA_LOCK': ("Alphalock", "Protects transparent pixels: only pixels that already have alpha get paint."),
+    'SPACING_CONSTANT': ("Constant",
+                         "Every pixel gets paint once per stroke: no build-up where stamps overlap.",
+                         "Works with both spacing modes."),
+    'SPACING': ("Spacing Mode",
+                "Distance: a stamp every N pixels along the stroke. Time: a stamp every N "
+                "milliseconds while the pen is down. A tap switches."),
+    'SPACING_VALUE': ("Spacing",
+                      "The distance (px) or time (ms) between stamps. Drag to open the radial slider."),
+    'JITTER_VALUE': ("Jitter",
+                     "Moves every stamp randomly up to this radius from the stroke. Drag to open "
+                     "the radial slider."),
+    'JITTER_CURVE': ("Jitter Distribution",
+                     "Opens the curve that shapes how far jittered stamps land (mostly close / "
+                     "evenly / mostly far)."),
+    'GRADIENT': ("Tertiary Color",
+                 "A third color between primary and secondary: press / drag along the bar picks it "
+                 "and the pen paints with it.",
+                 "Tap the primary or secondary color to go back."),
+    'PRIMARY': ("Primary Color",
+                "The color the pen paints. Tap: paint with it (ends the RMB lock).",
+                "With Drag Colors on, drag it onto a palette slot to store it."),
+    'SECONDARY': ("Secondary Color",
+                  "The right-button color. Tap: the pen paints with it (the RMB lock: the pen tip "
+                  "acts as the right button)."),
+    'PICKER_PRIMARY': ("Pick Primary", "Eyedropper: the next tap on the canvas picks the primary color."),
+    'PICKER_SECONDARY': ("Pick Secondary", "Eyedropper: the next tap on the canvas picks the secondary color."),
+    'TERTIARY': ("Tertiary Bubble",
+                 "Shows the tertiary color. Tap: paint with it; tap again: back to the color before."),
+    'SWAP': ("Swap", "Swaps the primary and the secondary color."),
+    'HISTORY_*': ("Color History",
+                  "The last painted colors, newest at the top. Tap one to paint with it."),
+    'PALETTE_*': ("Palette Slot",
+                  "Tap a color to paint with it; tap an empty slot to store the current color.",
+                  "Drag a color onto a slot to store it; drag it off the menu to remove it.",
+                  "In the palette view a slot holds a whole palette."),
+    'PALETTE_DIVIDER': ("Palette", "Left of the line: the color history; right: the active palette."),
+    'PALETTES': ("Palettes",
+                 "Switches the band between the active palette's colors and the project's 24 "
+                 "palettes (tap one to make it active)."),
+    'BLEND': ("Blend Mode",
+              "How paint mixes with the pixels below (Normal, Multiply, ...). Opens the list of "
+              "all modes.",
+              "Star a mode in the list to put it on the menu."),
+    'SAVE_IMAGE': ("Save Image",
+                   "Saves / packs the painted image (Settings > Pen > Save Image decides how).",
+                   "A dot shows while it has unsaved changes."),
+    'GRID': ("Pixel Grid",
+             "Tap: grid on / off. Drag up / down: its opacity.",
+             "The number is the opacity in percent."),
+    'WINDOWS': ("Windows",
+                "Opens the Windows ring: Settings, Mask, View, Color, Palettes, Filling, Special "
+                "and Backup.",
+                "Keep the pen down, slide onto an entry and lift -- or lift and tap one."),
+    'WINDOW_RING': ("Windows Ring", "Tap a window to open / close it; tap outside to close the ring."),
+    'RING_SETTINGS': ("Settings", "Opens the settings window."),
+    'RING_MASK': ("Mask", "Opens the Mask window (paint only on chosen islands / parts). A dot: the mask is on."),
+    'RING_VIEW': ("View", "Opens the View window: turn the 3D view with taps."),
+    'RING_COLOR': ("Color", "Shows / hides the color selector."),
+    'RING_PALETTES': ("Palettes", "Opens the palette library."),
+    'RING_EXTRAS': ("Filling", "Opens the Filling window: Fill, Edges and AO on whole islands / parts."),
+    'RING_BRUSHES': ("Special", "Opens the special brushes: Particles, Rust, Noise Blur, Pull, Repair."),
+    'RING_BACKUP': ("Backup", "Opens the texture backup window."),
+}
+
+# ---- color selector ----------------------------------------------------------------------
+
+COLOR = {
+    'COLOR_PAD': ("Color Selector",
+                  "Swipe any part like a touchpad: the field sets two values, the bars one.",
+                  "A tap jumps to where it lands. The old color stays marked with a cross."),
+    'COLOR_BUBBLE': ("Old / New",
+                     "Left: the color before editing, right: the new one. Tap to accept the new "
+                     "color (with Preview: to apply it)."),
+    'COLOR_SHAPE': ("Layout", "Chooses the selector's shape: Sheet, Square, Triangle or Wheel."),
+    'COLOR_SHAPE_*': ("Layout", "Use this shape for the color selector."),
+    'COLOR_SLIDERS': ("Sliders", "Shows / hides the channel sliders, the hex field and Copy / Paste."),
+    'COLOR_SPACE_*': ("Channels", "Shows / hides the sliders of this color model."),
+    'COLOR_HEX': ("Hex", "The color as #rrggbb; tap to type a new one."),
+    'COLOR_COPY': ("Copy", "Copies the color as hex to the clipboard."),
+    'COLOR_PASTE': ("Paste", "Sets the color from a hex value in the clipboard."),
+    'FIELD_*': ("Value", "Tap to type the channel's value."),
+    'BLEND_STAR_*': ("Favorite",
+                     "Stars the mode: favorites sit on the pen menu below Undo / Redo."),
+}
+
+# ---- Mask --------------------------------------------------------------------------------
+
+MASK = {
+    'MASKWIN_EDIT': ("Edit",
+                     "Choose islands / parts: tap them on the canvas, drag across several.",
+                     "ESC or right click ends choosing."),
+    'MASKWIN_MASK': ("Mask On / Off", "Only the chosen islands / parts get paint while it is on."),
+    'MASKWIN_OPACITY': ("Stripe Opacity",
+                        "How visible the red stripes over protected pixels are.",
+                        "Its first half covers 0 .. 10 % for fine control."),
+    'MASKWIN_SHOW': ("Show", "Red stripes over the protected pixels."),
+    'MASKWIN_INVERT': ("Invert", "Protects the chosen islands / parts instead of the others."),
+    'MASKWIN_GROW': ("Grow", "Extra pixels around each chosen island / part (covers seams)."),
+    'MASKWIN_CLEAR': ("Clear", "Forgets all chosen islands / parts (asks first)."),
+    'MASKWIN_SOURCE': ("Source",
+                       "What you choose: UV islands, connected mesh parts or sharp areas (split at "
+                       "edges sharper than the Sharp angle). A tap steps."),
+    'MASKWIN_SHARP_ANGLE': ("Sharp Angle", "Edges sharper than this split the mesh into sharp areas."),
+}
+
+# ---- View --------------------------------------------------------------------------------
+
+VIEW = {
+    'VIEW_FRONT': ("Front", "View from the front."),
+    'VIEW_TOP': ("Top", "View from above."),
+    'VIEW_BOTTOM': ("Bottom", "View from below."),
+    'VIEW_LEFT': ("Left", "View from the left."),
+    'VIEW_RIGHT': ("Right", "View from the right."),
+    'VIEW_BACK': ("Back", "View from behind (the face behind Front)."),
+    'VIEW_ROLL_LEFT': ("Roll Left", "Rolls the view 15 degrees."),
+    'VIEW_ROLL_RIGHT': ("Roll Right", "Rolls the view 15 degrees the other way."),
+    'VIEW_LEVEL': ("Level", "Removes the roll: world up is up on screen."),
+    'VIEW_FIT': ("Fit", "Zooms until the object fills the view, centered on it."),
+    'VIEW_ORBIT_*': ("Orbit", "Turns the view 15 degrees around the object."),
+    'VIEW_ZOOM_IN': ("Zoom In", "Zooms in one step."),
+    'VIEW_ZOOM_OUT': ("Zoom Out", "Zooms out one step."),
+    'VIEW_CENTER': ("Center", "Centers the view on the object without zooming."),
+    'VIEW_PERSPECTIVE': ("Perspective / Ortho", "Switches between perspective and orthographic view."),
+    'VIEW_COMPACT': ("Compact", "Hides / shows the right dial (orbit and zoom)."),
+    'VIEW_AUTOFIT': ("Auto Fit", "Re-fits the object after every orient, orbit or roll."),
+    'VIEW_ONE_TO_ONE': ("1:1", "Image Editor: one image pixel per screen pixel."),
+}
+
+# ---- Filling -----------------------------------------------------------------------------
+
+FILLING = {
+    'EXTRAS_SOURCE': ("Source",
+                      "What one run covers: a UV island, a connected mesh part or a sharp area. "
+                      "A tap steps."),
+    'EXTRAS_ALL': ("All", "Runs the shown tool on every island / part at once."),
+    'EXTRAS_FILL': ("Fill",
+                    "Arms Fill: tap an island / part on the canvas to fill it with one color.",
+                    "Left button: primary, right: secondary. Tap Fill again to disarm."),
+    'EXTRAS_EDGES': ("Edges",
+                     "Arms Edges: paints primary along the model's edges, fading into secondary.",
+                     "The band is equally wide on both sides of an edge."),
+    'EXTRAS_AO': ("Ambient Occlusion",
+                  "Arms AO: secondary in the open, primary in corners and crevices (ray traced)."),
+    'EXTRAS_FILL_FADE': ("Fade", "The fill color also runs past the island / part into its neighbours, "
+                                 "fading out (Fade width: how far)."),
+    'EXTRAS_EDGE_FADE': ("Fade", "The edge band fades out toward its inner side instead of mixing into "
+                                 "the secondary color."),
+    'EXTRAS_AO_FADE': ("Fade", "Open areas keep their pixels: the opacity follows the AO curve."),
+    'EXTRAS_*_CURVE_OPEN': ("Curve", "Opens the shown tool's curve with presets."),
+    'EXTRAS_EXTRAS_FILL_WIDTH': ("Fade Width", "How far Fill's fade reaches past the island, in pixels."),
+    'EXTRAS_EXTRAS_EDGE_WIDTH': ("Width", "Width of the edge band in pixels."),
+    'EXTRAS_EXTRAS_EDGE_ANGLE': ("Angle", "Only edges sharper than this angle get a band (edge type Angle)."),
+    'EXTRAS_EXTRAS_AO_SAMPLES': ("Rays", "Rays per pixel: more = smoother, slower."),
+    'EXTRAS_EXTRAS_AO_DISTANCE': ("Distance", "How far occluders count, as a share of the mesh's size."),
+    'EXTRAS_EDGE_CENTER': ("Placement",
+                           "Symmetric: the band on both sides of the edge. Pixel line: a 1-texel "
+                           "line right on the edge."),
+    'EXTRAS_EDGE_KIND': ("Edge Type",
+                         "Which edges count: sharper than the Angle, All, or those marked sharp. "
+                         "A tap steps."),
+    'EXTRAS_SHARP_ANGLE': ("Sharp Angle", "Edges sharper than this split the mesh into sharp areas."),
+    'EXTRAS_EMPTY_SECOND_SLIDER': ("Filling", "Fill has only one slider."),
+}
+
+# ---- Special brushes ---------------------------------------------------------------------
+
+SPECIAL = {
+    'BRUSHES_CENTER': ("Shown Brush",
+                       "Tap: use this brush; tap again while it is selected: back to the tool before."),
+    'BRUSHES_RUST_SCALE': ("Scale", "Size of the rust patches."),
+    'BRUSHES_RUST_COVERAGE': ("Coverage", "How much of the area rusts: low = scattered patches."),
+    'BRUSHES_PARTICLE_COUNT': ("Count", "Bodies thrown per stamp."),
+    'BRUSHES_PARTICLE_BOUNCES': ("Bounces", "How often a body may bounce before it slides."),
+    'BRUSHES_PARTICLE_SIZE': ("Size", "Radius of each dent in pixels."),
+    'BRUSHES_PARTICLE_AMOUNT': ("Amount", "How strong the dents are."),
+    'BRUSHES_NOISE_SCATTER': ("Scatter", "How far pixels jump."),
+    'BRUSHES_NOISE_GRAIN': ("Grain", "Fewer samples: a noisier blur."),
+    'BRUSHES_REPAIR_TEXTURE': ("Texture",
+                               "How much of the source's texture comes along; 0 = only a smooth fill."),
+    'BRUSHES_PULL_SMOOTH': ("Pixel / Smooth", "Pixel keeps moved pixels crisp; Smooth resamples them."),
+    'BRUSHES_PULL_MODE': ("Pull Mode",
+                          "Drag moves pixels along; Pinch sucks them into the center, Push away "
+                          "(right button: the opposite). A tap steps."),
+    'BRUSHES_REPAIR_MODE': ("Repair Mode",
+                            "Auto finds a matching patch nearby. Source: right click sets the source, "
+                            "strokes copy from it (aligned)."),
+}
+
+# ---- Curve windows (CURVE_FALLOFF_*, CURVE_JITTER_*, CURVE_EXTRAS_*) and their popups -----
+
+CURVES = {
+    'CURVE_*_EDITOR': ("Curve",
+                       "The curve from left (x = 0) to right (x = 1).",
+                       "Edit: drag the dots. Drag a new dot from the well (top right) onto the "
+                       "curve; drop a dot on the trash (bottom right) to delete it.",
+                       "Draw: draw the curve from left to right; it becomes dots when the pen lifts."),
+    'CURVE_*_EDIT': ("Edit", "Move, add and delete the curve's dots."),
+    'CURVE_*_DRAW': ("Draw", "Draw the curve freehand from left to right."),
+    'CURVE_*_RESET': ("Reset", "Back to the preset chosen last (or linear)."),
+    'CURVE_*_QUICK_*': ("Preset", "Loads this built-in preset."),
+    'CURVE_*_PRESETS': ("Presets", "Every preset of this curve, and Save / Delete your own."),
+    'CURVE_*_PRESET_*': ("Preset", "Loads this preset."),
+    'CURVE_*_MANAGE': ("Save / Delete", "Store the current curve as a preset, or delete your own."),
+    'CURVE_MANAGER': ("Save / Delete Presets",
+                      "Store the current curve under a name, or delete presets you saved before.",
+                      "Presets are shared by every project (curve_presets.json)."),
+    'CURVE_MANAGER_NAME': ("Name", "The name to save the curve under."),
+    'CURVE_MANAGER_SAVE': ("Save", "Saves the curve as a preset (Overwrite: replaces one with this name)."),
+    'CURVE_MANAGER_LOAD_*': ("Preset", "Loads this saved preset."),
+    'CURVE_MANAGER_DELETE_*': ("Delete", "Deletes this preset (tap twice)."),
+}
+
+# ---- Palettes library --------------------------------------------------------------------
+
+LIBRARY = {
+    'LIB_ACTIVE_PREVIEW': ("Active Palette", "The project's active palette."),
+    'LIB_ACTIVE_COPY': ("Copy", "Copies the active palette to the clipboard (JSON with hex colors)."),
+    'LIB_ACTIVE_PASTE': ("Paste", "Replaces the active palette from the clipboard (any #rrggbb list works)."),
+    'LIB_ACTIVE_SAVE': ("Save to Library", "Stores the active palette in the library."),
+    'LIB_PREV': ("Previous Page", "Shows the previous page of the library."),
+    'LIB_NEXT': ("Next Page", "Shows the next page of the library."),
+    'LIB_PASTE_NEW': ("Paste as New", "A new library palette from the clipboard."),
+    'LIB_FROM_IMAGE': ("From Image",
+                       "An image file's colors become a new project palette (more than 24: reduced)."),
+    'LIB_ROW_*': ("Library Palette", "Tap: load it into the active slot. Drag it onto a palette slot."),
+    'LIB_COPY_*': ("Copy", "Copies this library palette to the clipboard."),
+    'LIB_DELETE_*': ("Delete", "Removes this palette from the library (asks first)."),
+}
+
+# ---- Backup ------------------------------------------------------------------------------
+
+BACKUP = {
+    'BACKUP_RUN': ("Backup Program", "Starts / stops the helper program that keeps the backups."),
+    'BACKUP_SYNC': ("Sync Now", "Sends the changed textures to the helper now."),
+    'BACKUP_NOW': ("Backup Now", "Writes a save to disk right away."),
+    'BACKUP_PREV': ("Previous", "The previous page of saves."),
+    'BACKUP_NEXT': ("Next", "The next page of saves."),
+    'BACKUP_AS_COPY': ("Restore as Copy",
+                       "Restored textures become new images instead of replacing the originals."),
+    'BACKUP_CLEAR': ("Clear", "Deletes all saves (asks first)."),
+    'BACKUP_FOLDER': ("Open Folder", "Opens the backup folder."),
+    'BACKUP_SHOW_*': ("Images", "Lists the textures of this save."),
+    'BACKUP_RESTORE_*': ("Restore", "Restores every texture of this save (undoable)."),
+    'BACKUP_IMAGE_*': ("Restore", "Restores this texture (undoable)."),
+    'BACKUP_DELETE_*': ("Delete", "Deletes this save (asks first)."),
+}
+
+# ---- Settings window (fixed ones; the rest comes from the properties) --------------------
+
+SETTINGS = {
+    'SETTINGS_TAB_COLOR': ("Color Selector", "Settings page: the color selector's layout, model and sliders."),
+    'SETTINGS_TAB_TOOLS': ("Tools", "Settings page: per-tool size / strength / alpha / M and spacing."),
+    'SETTINGS_TAB_BLENDING': ("Blending", "Settings page: the favorite blend modes on the pen menu."),
+    'SETTINGS_TAB_FALLOFF': ("Falloff", "Settings page: every tool's falloff."),
+    'SETTINGS_TAB_PEN': ("Pen", "Settings page: pen pressure, the menu's side, Save Image."),
+    'SETTINGS_TAB_DISPLAY': ("Display", "Settings page: the pixel grid."),
+    'SETTINGS_TAB_PERFORMANCE': ("Performance", "Settings page: the C# backend."),
+    'SETTINGS_TAB_SHORTCUTS': ("Shortcuts", "Settings page: the keyboard shortcuts."),
+    'SET_SLIDERS_NONE': ("No Sliders", "Hides every channel slider of the color selector."),
+    'SET_CLEAR_PALETTE': ("Clear Palette", "Empties the active palette."),
+    'SET_GLOBAL_*': ("Global",
+                     "On: this value is shared by every tool. Off: the active tool keeps its own."),
+    'SET_VALUE_SIZE': ("Size", "The active tool's size (or the shared one with Global)."),
+    'SET_VALUE_STRENGTH': ("Strength", "The active tool's strength (or the shared one with Global)."),
+    'SET_VALUE_ALPHA': ("Alpha", "The active tool's alpha (or the shared one with Global)."),
+    'SET_VALUE_MODIFIER': ("M (Modifier)", "The active tool's extra value (or the shared one with Global)."),
+    'SET_VALUE_*': ("Value", "The active tool's value (or the shared one with Global)."),
+    'SET_RESET_TOOLS': ("Reset Tool Settings", "Every tool back to its default size, strength, alpha and M."),
+    'SET_EDIT_CURVE': ("Edit Custom Curve", "Opens the falloff curve window for the active tool."),
+    'SET_RESET_PEN_UI': ("Reset Pen UI", "The pen menu and its windows back to their default size and place."),
+}
+
+
+# ---- resolvers: texts built from data --------------------------------------------------
+
+def _tool(actions, tool_id):
+    return next((t for t in actions.tools() if t.tool_id == tool_id), None)
+
+
+def _tool_entry(actions, tool_id, extra=()):
+    tool = _tool(actions, tool_id)
+    if tool is None:
+        return None
+    return HelpEntry(tool.label, getattr(tool, 'description', "") or "", extra)
+
+
+def _falloff_preset(preset_id):
+    return next((p for p in falloff_model.FALLOFF_PRESETS if p.id == preset_id), None)
+
+
+def build_catalog(actions):
+    """The pen UI's :class:`~.kit.HelpCatalog`; ``actions`` is the ``PenBarTool`` (for the
+    tool list and the Settings properties)."""
+    catalog = HelpCatalog()
+    for table in (WINDOWS, FRAME, MENU, COLOR, MASK, VIEW, FILLING, SPECIAL, CURVES, LIBRARY, BACKUP, SETTINGS):
+        catalog.update(table)
+
+    def tool_key(key):
+        """``TOOL_<id>`` (menu), ``BRUSHES_<id>`` (Special), ``SET_TOOL_<id>`` /
+        ``SET_FALLOFF_TOOL_<id>`` (Settings)."""
+        for prefix, note in (('TOOL_', "Tap to paint with it."),
+                             ('BRUSHES_', "Tap to use it; tap again: back to the tool before."),
+                             ('SET_TOOL_', "Tap to select it."),
+                             ('SET_FALLOFF_TOOL_', "Tap to select it; its falloff choices are on the right.")):
+            if key.startswith(prefix):
+                return _tool_entry(actions, key[len(prefix):], (note,))
+        return None
+
+    def blend_key(key):
+        """``BLEND_<id>`` (the Blend list), ``FAVORITE_<id>`` (the menu's favorites)."""
+        for prefix, note in (('BLEND_', "Tap to paint with this blend mode."),
+                             ('FAVORITE_', "A favorite blend mode: tap to paint with it.")):
+            if key.startswith(prefix):
+                blend = key[len(prefix):]
+                if blend in blend_modes.ids():
+                    return HelpEntry(blend_modes.label(blend), BLEND_DESCRIPTIONS.get(blend, ""), (note,))
+        return None
+
+    def falloff_key(key):
+        """``SET_FALLOFF_<tool>_<preset>`` (tool ids may contain '_')."""
+        if not key.startswith('SET_FALLOFF_'):
+            return None
+        rest = key[len('SET_FALLOFF_'):]
+        for preset in falloff_model.FALLOFF_PRESETS:
+            if rest.endswith('_' + preset.id):
+                tool = _tool(actions, rest[:-len(preset.id) - 1])
+                where = f" for {tool.label}" if tool is not None else ""
+                return HelpEntry(f"{preset.label} Falloff", preset.description, (f"Tap to use it{where}.",))
+        return None
+
+    def property_key(key):
+        """``SET_<property>`` / ``SET_<property>_<enum item>``: the Blender property's own
+        name and description (the Settings window's buttons, toggles and sliders)."""
+        if not key.startswith('SET_'):
+            return None
+        words = key[len('SET_'):].lower().split('_')
+        for n in range(len(words), 0, -1):
+            prop = '_'.join(words[:n])
+            item = '_'.join(words[n:]).upper() or None
+            try:
+                found = actions.prop_help(prop, item)
+            except Exception:
+                found = None
+            if found:
+                title, description = found
+                return HelpEntry(title, description)
+        return None
+
+    def wm_slider_key(key):
+        """A window's slider named after its property (``EXTRAS_<prop>``, ``BRUSHES_<prop>``)
+        without its own text: the property's description."""
+        for prefix in ('EXTRAS_', 'BRUSHES_', 'MASKWIN_'):
+            if key.startswith(prefix):
+                return property_key('SET_' + key[len(prefix):])
+        return None
+
+    for resolver in (tool_key, blend_key, falloff_key, property_key, wm_slider_key):
+        catalog.add_resolver(resolver)
+    return catalog
+
+
+BLEND_DESCRIPTIONS = {
+    'MIX': "Paint covers the pixels below by its strength and alpha.",
+    'ADD': "Adds the color: brightens, never darkens.",
+    'MUL': "Multiplies: darkens; white leaves the pixels as they are.",
+    'DARKEN': "Keeps the darker of paint and pixel per channel.",
+    'LIGHTEN': "Keeps the lighter of paint and pixel per channel.",
+    'COLOR': "Takes the paint's hue and saturation, keeps the pixel's brightness.",
+    'SCREEN': "The inverse of Multiply: brightens; black leaves the pixels as they are.",
+    'OVERLAY': "Multiply in the darks, Screen in the lights: more contrast.",
+    'SOFTLIGHT': "A gentle Overlay: lightens or darkens slightly.",
+    'HARDLIGHT': "Overlay driven by the paint: strong contrast.",
+    'SUB': "Subtracts the color: darkens.",
+    'DIFFERENCE': "The difference of paint and pixel: same colors become black.",
+    'EXCLUSION': "Like Difference, with lower contrast.",
+    'COLORDODGE': "Brightens the pixels toward the paint color, strongly.",
+    'COLORBURN': "Darkens the pixels toward the paint color, strongly.",
+    'HUE': "Takes only the paint's hue.",
+    'SATURATION': "Takes only the paint's saturation.",
+    'VALUE': "Takes only the paint's value (HSV brightness).",
+    'LUMINOSITY': "Takes only the paint's luminosity.",
+}

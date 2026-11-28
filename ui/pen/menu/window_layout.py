@@ -1,4 +1,4 @@
-"""The pen UI's floating windows: building them, lock / help / collapse, moving and
+"""The pen UI's floating windows: building them, lock / log / collapse, moving and
 resizing, clamping to the editor, laying everything out.
 """
 
@@ -11,7 +11,7 @@ from ..windows.frame import CornerButton, MovePanel, ResizeHandle, Window
 class WindowLayout:
     """Part of :class:`.bar.PenBar` (a mixin: uses its state)."""
 
-    def _window(self, name, content, close, tab=None, lock_bottom=False, help=None, shape=None):
+    def _window(self, name, content, close, tab=None, lock_bottom=False, extra=None, shape=None):
         locked = lambda: self._locked(name)
         panel = MovePanel(content, padding=PANEL_PADDING, key=f"{name.upper()}_PANEL", locked=locked,
                            on_move_begin=lambda: self._begin_move(name), on_move=self._move_to,
@@ -20,7 +20,7 @@ class WindowLayout:
                              on_click=lambda: self._toggle_lock(name))
         grip = ResizeHandle(lambda: self._begin_resize(name), self._resize_to, self._end_resize,
                              key=f"{name.upper()}_RESIZE")
-        return Window(panel, lock, grip, locked=locked, close=close, tab=tab, lock_bottom=lock_bottom, help=help)
+        return Window(panel, lock, grip, locked=locked, close=close, tab=tab, lock_bottom=lock_bottom, extra=extra)
 
     def _locked(self, name):
         return bool(self._get(f'pen_{name}_locked', False))
@@ -51,12 +51,12 @@ class WindowLayout:
                 self.color_pad.fit_width = theme.px(COLOR_WIDTH)
         return theme
 
-    def help_shown(self, name):
-        """The window's help text is shown (its '?' corner button)."""
-        return bool(self._get(f'pen_{name}_help', False))
+    def log_shown(self, name):
+        """The window's status / log line is shown (its log corner button: Filling, Special)."""
+        return bool(self._get(f'pen_{name}_log', False))
 
-    def toggle_help(self, name):
-        self.actions.set_state(f'pen_{name}_help', not self.help_shown(name))
+    def toggle_log(self, name):
+        self.actions.set_state(f'pen_{name}_log', not self.log_shown(name))
         self._relayout()
 
     def toggle_window(self, name):

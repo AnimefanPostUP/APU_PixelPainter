@@ -35,7 +35,7 @@ from ..icons.palettes import paint_trash
 from ..icons.settings import icon_reset
 from ..style import DangerButton, PenButton, PenPanel
 from .frame import HintLabel
-from .parts import GAP, HELP_SIZE, WindowGroup, help_lines
+from .parts import GAP, HELP_SIZE, WindowGroup
 
 CURVE_WIDTH = 236.0                   # the window's content width, unscaled px
 CURVE_HEIGHT = 140.0                  # the curve box (with its tray)
@@ -48,15 +48,6 @@ POPUP_COLUMNS = 4
 POPUP_CELL = (54.0, 46.0)
 MANAGER_WIDTH = 236.0
 MODES = (('EDIT', "Edit"), ('DRAW', "Draw"))
-HELP = {
-    'EDIT': ("Edit: drag the dots. Drag a new dot from the",
-             "well (top right) onto the curve; drag a dot",
-             "onto the trash (bottom right) to delete it."),
-    'DRAW': ("Draw: draw the curve from left to right;",
-             "it becomes dots when the pen lifts."),
-}
-COMMON_HELP = ("Reset: back to the chosen preset (or linear).",
-               "Presets: every preset, Save / Delete your own.")
 
 
 class CurveTarget:
@@ -203,9 +194,7 @@ class CurveWindow:
                               on_click=lambda: bar.toggle_flyout(self.popup, self.more))
         bottom = Row([*quick, self.more], gap=GAP)
 
-        help_text = help_lines(bar, t.name, (), CURVE_WIDTH)
-        help_text.lines = lambda: [*HELP[self.mode], *COMMON_HELP]    # follows the mode
-        self.content = WindowGroup(t.title, Column([top, self.editor, bottom, help_text], gap=GAP + 2.0),
+        self.content = WindowGroup(t.title, Column([top, self.editor, bottom], gap=GAP + 2.0),
                                    tint=t.tint, painter=t.painter)
         self.popup = self._build_popup()
         self.popup.visible = False
@@ -245,7 +234,7 @@ class CurveWindow:
 
     def _set_mode(self, mode):
         self.mode = mode
-        self.bar._relayout()     # the help text follows the mode
+        self.bar._relayout()
 
     def _edited(self, points):
         self.target.set_points(points)

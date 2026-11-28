@@ -3,8 +3,7 @@ corner; floating, movable windows like the color selector, see ``PenBar``).
 
 Compact, icon-first layouts in the pen menu's style (tinted fills with a darker
 rim, accent outline on hover, accent band when selected, round shapes; no boxed
-groups); the explanations are hidden behind the window's '?' corner button
-(``PenBar.help_shown``).
+groups); the explanations are in the pen menu's help mode (``ui/pen/help/``).
 
 * Mask (tools/mask/): a circle menu -- Edit (choose islands / parts on the
   canvas) in the middle; around it Mask (on / off), Invert, Show (stripes),
@@ -31,7 +30,7 @@ background but on a control moves it; outside the shapes presses go through. Val
 
 import math
 
-from ...kit import Dial, Group, RadialDrag, Rect, RingSegment, Row, TextBlock, Widget
+from ...kit import Dial, Group, RadialDrag, Rect, RingSegment, Row, Widget
 from ...kit import anim, draw
 from ...kit.form import text_left
 from ...kit.geometry import ring_segment_points, round_strip
@@ -207,16 +206,6 @@ def window_shapes(panel, theme):
         else:
             shapes.append(plate_around(child, pad, theme.px(BUTTON_ROUND) + pad))
     return shapes
-
-
-class _Help(TextBlock):
-    """Help text, shown while ``shown()`` (the window's '?' button)."""
-
-    def __init__(self, shown, lines, **kwargs):
-        self._shown = shown
-        super().__init__(list(lines), **kwargs)
-
-    visible = property(lambda self: bool(self._shown()), lambda self, value: None)
 
 
 _pen_fill = pen_fill
@@ -491,9 +480,3 @@ class ArcSlider(RingSegment):
             return
         draw.text_centered(f"{self.label} {self.value_text()}", x, y, theme.px(FONT * 0.9),
                            with_alpha(theme.text, alpha), theme.font_id)
-
-
-# ---- windows -----------------------------------------------------------------------------
-
-def help_lines(bar, name, lines, width):
-    return _Help(lambda: bar.help_shown(name), lines, size=HELP_SIZE, width=width)

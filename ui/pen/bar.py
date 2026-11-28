@@ -117,6 +117,10 @@ everything here works with press, drag and release only.
   closes the flyout. Columns Common / Contrast / Math / HSL/HSV; a star right of
   each mode marks / unmarks it as a favorite (gold while it is one; the flyout
   stays open).
+* **Help mode** (``ui/pen/help/``): the *?* left of the menu's X switches it on; then
+  the control or window under the pointer is explained in a callout beside its window
+  (a line to the control; title, description, notes). Controls keep working meanwhile.
+  The Filling / Special windows' status line is behind their own log button instead.
 * **Look**: the windows and flyouts share the pen style (``ui/pen/style.py``):
   neutral grays, one accent color, rounded shapes, titles on plates.
 
@@ -151,6 +155,7 @@ from .windows.parts import body_shapes, build_body_window, window_shapes
 from .windows.view import build_view_window
 from .windows.curve import CurvePresetManager, CurveWindow, pen_curve_targets
 from .menu.readouts import Readouts
+from .help.mode import HelpMode
 
 
 def _is_inside(widget, ancestor):
@@ -194,10 +199,13 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.library_menu = PaletteLibrary(self)
         self.backup_menu = BackupMenu(self)
         self.confirm_dialog = ConfirmDialog(self)
+        self.help = HelpMode(self)
         tab = RoundButton("Pen", radius=17.0, key='PEN_TAB', on_click=lambda: self.set_collapsed(False))
         self.menu = self._window('bar', self._build_dial(),
                                  CornerButton('CLOSE', key='HIDE', on_click=lambda: self.set_collapsed(True)),
                                  tab=tab, lock_bottom=True,   # top left: the tertiary bubble
+                                 extra=CornerButton('HELP', key='HELP_MODE', selected=self.help.enabled,
+                                                    on_click=self.help.toggle),
                                  shape=lambda panel, theme: [dial_star(panel.content, theme.px(SHAPE_PAD))])
         popups = [window.popup for window in self.curve_windows.values()]
         self.root = MenuLayer(self.menu, [self.blend_flyout, self.shape_flyout, *popups,
@@ -221,10 +229,11 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
                                          shape=body_shapes)
         self.color_overlay = Overlay(self.color_window, modal=False, animate=False)
 
-        # Mask / View / Settings / Palettes / Extras windows (opened from the Windows ring).
+        # Mask / View / Settings / Palettes / Extras windows (opened from the Windows ring);
+        # the last field: the window has a log button (its status line, left of the X).
         builders = {
-            'mask': (build_mask_window, window_shapes, True),
-            'view': (build_view_window, window_shapes, True),
+            'mask': (build_mask_window, window_shapes, False),
+            'view': (build_view_window, window_shapes, False),
             'settings': (lambda bar: build_body_window("Settings", self.settings_menu.content, paint_gear),
                          body_shapes, False),
             'library': (lambda bar: build_body_window("Palettes", self.library_menu.content, paint_library),
@@ -233,19 +242,19 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             'brushes': (build_brushes_window, window_shapes, True),
             'backup': (lambda bar: build_body_window("Backup", self.backup_menu.content, paint_backup),
                        body_shapes, False),
-            **{name: (lambda bar, w=window: w.content, body_shapes, True)
+            **{name: (lambda bar, w=window: w.content, body_shapes, False)
                for name, window in self.curve_windows.items()},
         }
         self.tool_windows = {}
         for name in TOOL_WINDOWS:
-            build, shape, has_help = builders[name]
+            build, shape, has_log = builders[name]
             close = CornerButton('CLOSE', key=f'{name.upper()}_CLOSE', on_click=lambda n=name: self.toggle_window(n))
-            help_button = None
-            if has_help:
-                help_button = CornerButton('HELP', key=f'{name.upper()}_HELP',
-                                            selected=lambda n=name: self.help_shown(n),
-                                            on_click=lambda n=name: self.toggle_help(n))
-            window = self._window(name, build(self), close, help=help_button, shape=shape)
+            log_button = None
+            if has_log:
+                log_button = CornerButton('LOG', key=f'{name.upper()}_LOG',
+                                          selected=lambda n=name: self.log_shown(n),
+                                          on_click=lambda n=name: self.toggle_log(n))
+            window = self._window(name, build(self), close, extra=log_button, shape=shape)
             window.visible = False
             self.tool_windows[name] = (window, Overlay(window, modal=False, animate=False))
         self.windows = {'bar': (self.menu, self.overlay), 'color': (self.color_window, self.color_overlay),
@@ -283,6 +292,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
 
     def handle(self, event):
         """Forward a :class:`~.kit.UIEvent` (region coords); True when an element used it."""
+        self.help.track(event)
         stack = [ov for ov in self._stack() if ov.root.visible]
         for overlay in stack:
             if overlay.dragging is not None:
@@ -339,4 +349,5 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             self._draw_arm_hint()
             self._draw_spacing_flash()
             self._draw_color_drag()
+            self.help.draw()      # help mode: the hovered control's callout, on top
 

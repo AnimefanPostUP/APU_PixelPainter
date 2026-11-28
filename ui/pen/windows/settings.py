@@ -215,6 +215,8 @@ class SettingsMenu:
             a.wm_set(name(), int(round(v)) if is_int() else v)
 
         kwargs.pop('fill_color', None)     # one accent color for all sliders
+        if 'key' not in kwargs and not callable(prop):
+            kwargs['key'] = f"SET_{prop}".upper()     # help mode: the property's description
         return Slider(label, lambda: a.wm_get(name(), 0.0) or 0.0, set_value,
                       value_range=lambda: a.wm_range(name())[:2], size=size, corner=size[1] * 0.5, **kwargs)
 

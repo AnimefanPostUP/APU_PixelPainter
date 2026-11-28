@@ -118,8 +118,9 @@ class Widget:
                                # flyout the pointer can then be dragged into)
 
     def __init__(self, *, key=None, on_click=None, selected=None, enabled=True,
-                 visible=True, keep_open=False, options=None):
+                 visible=True, keep_open=False, options=None, help=None):
         self.key = key
+        self.help = help             # help mode text (kit/help.py): an entry, a key, or a callable
         self.options = options       # dots: (count, index) of a multi-option toggle, or MENU
         self.parent = None
         self.children = []

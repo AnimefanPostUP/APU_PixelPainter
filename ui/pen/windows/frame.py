@@ -1,5 +1,6 @@
 """Floating windows of the pen UI: :class:`Window` (move by the background, padlock,
-X, resize triangle, help), its corner buttons, the menu layer.
+X, resize triangle, an extra corner button: the pen menu's help mode '?', the Filling /
+Special windows' log), its corner buttons, the menu layer.
 """
 
 import math
@@ -26,8 +27,9 @@ class HintLabel(Label):
 
 
 class CornerButton(Widget):
-    """Small round button in an element's corner: ``glyph`` 'CLOSE' (X), 'HELP' (?) or 'LOCK'
-    (padlock, closed while ``selected``). Its tap area is larger than the drawing (pens)."""
+    """Small round button in an element's corner: ``glyph`` 'CLOSE' (X), 'HELP' (?), 'LOG'
+    (lines of text: a window's status / log) or 'LOCK' (padlock, closed while ``selected``).
+    Its tap area is larger than the drawing (pens)."""
 
     interactive = True
 
@@ -60,6 +62,13 @@ class CornerButton(Widget):
         width = max(1.0, theme.px(1.2))
         if self.glyph == 'HELP':
             draw.text_centered("?", cx, cy, r * 1.35, color, theme.font_id)
+            return
+        if self.glyph == 'LOG':
+            # Three lines of text, the last one shorter.
+            arm = r * 0.5
+            for dy, length in ((arm * 0.75, 1.0), (0.0, 1.0), (-arm * 0.75, 0.55)):
+                x0 = cx - arm
+                draw.polyline([(x0, cy + dy), (x0 + 2.0 * arm * length, cy + dy)], color, width)
             return
         if self.glyph == 'CLOSE':
             arm = r * 0.5
@@ -184,18 +193,19 @@ class MovePanel(Panel):
 
 class Window(Widget):
     """A floating element: a movable panel with a lock (top left, or bottom left with
-    ``lock_bottom``), an optional X (top right) and a resize triangle (bottom right,
-    hidden while locked). ``tab`` (optional) replaces it while ``collapsed``. Placed
-    by its top-left corner."""
+    ``lock_bottom``), an optional X (top right), an optional ``extra`` corner button left
+    of the X (the pen menu's help mode, a window's log) and a resize triangle (bottom
+    right, hidden while locked). ``tab`` (optional) replaces it while ``collapsed``.
+    Placed by its top-left corner."""
 
-    def __init__(self, panel, lock, grip, *, locked, close=None, tab=None, lock_bottom=False, help=None):
+    def __init__(self, panel, lock, grip, *, locked, close=None, tab=None, lock_bottom=False, extra=None):
         super().__init__()
         self.lock_bottom = lock_bottom
         self.panel = self.add(panel)
         self.tab = self.add(tab) if tab is not None else None
         self.lock = self.add(lock)
         self.close = self.add(close) if close is not None else None
-        self.help = self.add(help) if help is not None else None    # '?' left of the X
+        self.extra = self.add(extra) if extra is not None else None    # left of the X
         self.grip = self.add(grip)      # last: picked before the panel under it
         self.locked = locked
         self.collapsed = False
@@ -230,7 +240,7 @@ class Window(Widget):
         self.panel.visible = expanded
         if self.tab is not None:
             self.tab.visible = not expanded
-        for corner in (self.lock, self.close, self.help):
+        for corner in (self.lock, self.close, self.extra):
             if corner is not None:
                 corner.visible = expanded
         self.grip.visible = expanded and not _resolve(self.locked, False)
@@ -246,7 +256,7 @@ class Window(Widget):
         ly = r.y0 + inset if self.lock_bottom else r.y1 - inset - lh
         self.lock.arrange(Rect.from_size(r.x0 + inset, ly, lw, lh), theme)
         right = r.x1 - inset
-        for corner in (self.close, self.help):
+        for corner in (self.close, self.extra):
             if corner is not None:
                 cw, ch = corner.measure(theme)
                 corner.arrange(Rect.from_size(right - cw, r.y1 - inset - ch, cw, ch), theme)
@@ -257,7 +267,8 @@ class Window(Widget):
 
     def _place_on_plate(self, plate, theme):
         """The title plate on top (``content.plate``, see ``ui/pen/windows/``): the lock
-        at its left end, the resize triangle in its bottom-right corner, X and '?' left of it."""
+        at its left end, the resize triangle in its bottom-right corner, X and the extra button
+        left of it."""
         inset = theme.px(CORNER_INSET)
         lw, lh = self.lock.measure(theme)
         self.lock.arrange(Rect.from_size(plate.x0 + inset * 1.5, plate.cy - lh * 0.5, lw, lh), theme)
@@ -265,7 +276,7 @@ class Window(Widget):
         self.grip.corner = getattr(self.panel.content, 'plate_round_px', 0.0)
         self.grip.arrange(Rect.from_size(plate.x1 - g, plate.y0, g, g), theme)
         right = plate.x1 - g - inset
-        for corner in (self.close, self.help):
+        for corner in (self.close, self.extra):
             if corner is not None:
                 cw, ch = corner.measure(theme)
                 corner.arrange(Rect.from_size(right - cw, plate.cy - ch * 0.5, cw, ch), theme)

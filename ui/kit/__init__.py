@@ -25,6 +25,7 @@ curve     CurveEditor: anchors of a 0..1 curve, moved / added / drawn by pen
 radial_slider RadialDrag: the 360 degree radial slider sliders open while dragged
 ring      Dial, RingSegment, RingSlider, CornerSegment, DropSegment: center widget + rings of pie segments
 overlay   Overlay interaction controller         (no bpy)
+help      HelpEntry, HelpCatalog, Callout: help mode texts and their callout
 draw      GPU primitives (the only gpu/blf user)
 icons     IconSet: image icons for layouts and overlays
 modal     OverlayOperator mixin + draw handler/timer session (bpy)
@@ -46,10 +47,11 @@ from .ring import CornerSegment, Dial, DropSegment, RingSegment, RingSlider
 from .color_selector import ColorSelector, ColorShape
 from .color_pad import ColorPad, hsv_for_rgb
 from .overlay import Overlay
+from .help import Callout, HelpCatalog, HelpEntry
 
 __all__ = (
     'Rect', 'Theme', 'UIEvent',
     'Widget', 'DrawContext', 'Row', 'Column', 'Grid',
     'Label', 'Button', 'BubbleButton', 'RoundButton', 'DragBubble', 'ColorBubble', 'Panel',
-    'RadialMenu', 'RadialDrag', 'CurveEditor', 'Group', 'IconButton', 'Slider', 'Spacer', 'TextBlock', 'TextField', 'Dial', 'RingSegment', 'CornerSegment', 'DropSegment', 'RingSlider', 'ColorSelector', 'ColorShape', 'ColorPad', 'hsv_for_rgb', 'Overlay',
+    'RadialMenu', 'RadialDrag', 'CurveEditor', 'Group', 'IconButton', 'Slider', 'Spacer', 'TextBlock', 'TextField', 'Dial', 'RingSegment', 'CornerSegment', 'DropSegment', 'RingSlider', 'ColorSelector', 'ColorShape', 'ColorPad', 'hsv_for_rgb', 'Overlay', 'Callout', 'HelpCatalog', 'HelpEntry',
 )

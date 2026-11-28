@@ -101,19 +101,18 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_library_locked':  False,
         'pen_extras_panel':    False,  # the Extras window is shown
         'pen_extras_locked':   False,
-        'pen_extras_help':     False,
+        'pen_extras_log':      False,  # the Filling window's status line (its log button)
         'pen_brushes_panel':   False,  # the Brushes window (special brushes) is shown
         'pen_brushes_locked':  False,
-        'pen_brushes_help':    False,
+        'pen_brushes_log':     False,  # the Special window's status line (its log button)
         'brushes_last':        None,   # the special brush the Brushes window shows (last selected)
         'brushes_return':      None,   # the main tool to go back to when the special brush is tapped again
-        'pen_mask_help':     False,  # the window's '?' help text is shown
-        'pen_view_help':     False,
+        'pen_help_mode':     False,  # help mode (the pen menu's '?'): the hovered control is explained
         'pen_palette_view':  False,  # the palette band shows the project's palettes (else the active one's colors)
         'pen_backup_panel':    False,  # the Backup window (texture backup, backup/) is shown
         'pen_backup_locked':   False,
-        # The curve windows (ui/pen/windows/curve.py): shown / locked / help ...
-        **{f'pen_{name}_{part}': False for name in CURVE_WINDOWS for part in ('panel', 'locked', 'help')},
+        # The curve windows (ui/pen/windows/curve.py): shown / locked ...
+        **{f'pen_{name}_{part}': False for name in CURVE_WINDOWS for part in ('panel', 'locked')},
         # ... and per curve kind the preset last chosen (its name; Reset goes back to it).
         **{f'pen_curve_preset_{kind}': None for kind in curve_presets.KINDS},
         'pen_backup_save':     None,   # Backup window: the save whose images are listed (None = newest)
@@ -128,25 +127,25 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_bar_collapsed', 'pen_color_panel',
                         *LAYOUT_STATE, 'pen_bar_locked', 'pen_color_locked', 'pen_palette_view',
                         'pen_mask_panel', 'pen_mask_locked', 'pen_view_panel', 'pen_view_locked',
-                        'pen_view_autofit', 'pen_view_compact', 'pen_mask_help', 'pen_view_help',
+                        'pen_view_autofit', 'pen_view_compact', 'pen_help_mode',
                         'pen_settings_panel', 'pen_settings_locked', 'pen_library_panel', 'pen_library_locked',
-                        'pen_extras_panel', 'pen_extras_locked', 'pen_extras_help',
-                        'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_help', 'brushes_last',
+                        'pen_extras_panel', 'pen_extras_locked', 'pen_extras_log',
+                        'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log', 'brushes_last',
                         'pen_backup_panel', 'pen_backup_locked',
-                        *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked', 'help')),
+                        *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')),
                         *(f'pen_curve_preset_{kind}' for kind in curve_presets.KINDS))
     # Saved per project (scene property, tools/pen/layout.py): the windows' open / collapsed
-    # state, position, scale, lock and help.
+    # state, position, scale, lock and log.
     layout_keys = (*LAYOUT_STATE, 'pen_bar_collapsed', 'pen_bar_locked',
                    'pen_color_panel', 'pen_color_locked',
-                   'pen_mask_panel', 'pen_mask_locked', 'pen_mask_help',
-                   'pen_view_panel', 'pen_view_locked', 'pen_view_help', 'pen_view_autofit',
+                   'pen_mask_panel', 'pen_mask_locked',
+                   'pen_view_panel', 'pen_view_locked', 'pen_view_autofit',
                    'pen_view_compact', 'pen_settings_panel', 'pen_settings_locked',
                    'pen_library_panel', 'pen_library_locked',
-                   'pen_extras_panel', 'pen_extras_locked', 'pen_extras_help',
-                   'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_help',
+                   'pen_extras_panel', 'pen_extras_locked', 'pen_extras_log',
+                   'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log',
                    'pen_backup_panel', 'pen_backup_locked',
-                   *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked', 'help')))
+                   *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')))
 
     def __init__(self, registry):
         super().__init__()

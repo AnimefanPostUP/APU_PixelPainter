@@ -61,7 +61,8 @@ ui/
     style.py           the shared pen look (PenButton, DangerButton, PlainGroup, ...)
     menu/              PenBar's concerns: dial, flyouts, drag_drop, window_layout, readouts
     widgets/           the dial's widgets: color, blend, falloff_field, grid_corner, window_ring
-    windows/           frame (Window: move / lock / resize / help), parts, mask, view, settings,
+    help/              help mode: mode (HelpMode: the '?' toggle, hovered control, callout), texts
+    windows/           frame (Window: move / lock / resize / extra corner button), parts, mask, view, settings,
                        palettes, extras, brushes, curve (the curve windows), dialog (ConfirmDialog),
                        shapes (window backgrounds)
     icons/             icon painters: menu, settings, palettes, windows, extras, brushes
@@ -396,11 +397,10 @@ confirms; ESC/RMB cancel; actions run after the close animation.
   3x3 pads -- Orient (Front in the middle, Top / Bottom / Left / Right around it,
   roll in the top corners, Level and a differently styled Back at the bottom) and
   Orbit (arrows around Fit; zoom, Center, Persp / Ortho in the corners). The
-  explanations show only while the window's '?' corner button is on
-  (`Window.help`, state `pen_<name>_help`). Kit hooks used: `Button.outline`,
+  explanations are in help mode (see *Help mode* below). Kit hooks used: `Button.outline`,
   `Group(title_indent=)`.
   Per project: `PenBarTool.layout_keys` (every window's open / collapsed state,
-  position, scale, lock, help, Auto Fit) are stored as JSON in the scene property
+  position, scale, lock, log, Auto Fit) are stored as JSON in the scene property
   `pixel_painter_pen_layout` (`tools/pen/layout.py`, `tests/test_pen_layout.py`).
   `LayoutStore.load_if_needed` (from `_layout`, also in draw callbacks: it only
   updates the Python state) loads it when the file / scene changes;
@@ -413,6 +413,36 @@ confirms; ESC/RMB cancel; actions run after the close animation.
   pen-tip LMB events to RMB for every tool after the bar.
   Each element renders at `BAR_SCALE` x the UI scale x its own scale.
 
+## Help mode (`ui/kit/help.py`, `ui/pen/help/`)
+
+One global switch instead of a '?' per window: the *?* left of the pen menu's X (state
+`pen_help_mode`, persistent) turns it on; then the control or window under the pointer is
+explained in a callout. Controls keep working (it does not touch event handling).
+
+* **Kit** (`ui/kit/help.py`, generic, unit-tested): `HelpEntry` (title -- drawn bold and
+  larger --, description, notes), `HelpCatalog` (texts by widget `key`: exact keys, `fnmatch`
+  patterns such as `'PALETTE_*'` / `'*_LOCK'`, resolver functions for keys built from data;
+  `Widget(help=...)` -- an entry, a tuple, another key or a callable -- overrides the key's
+  text). `lookup(widget)` walks up the parents: a control without a text is explained by its
+  container, a window's background (`<NAME>_PANEL`) by the window's text. `callout_layout`
+  puts the box on the side of the control's *window* nearest to the control that has room
+  (inside the editor bounds, i.e. not too close to the border; other windows are ignored),
+  else the side with the most room; `Callout` draws it with a line to the control (a ring
+  segment's `middle()`, else the nearest point of its rect).
+* **Pen** (`ui/pen/help/`): `mode.HelpMode` (owned by `PenBar` as `bar.help`; `track()` from
+  `PenBar.handle` keeps the pointer, `draw()` runs last in `PenBar.draw`; the window is the
+  overlay root, or in the menu layer the menu / flyout / dialog holding the control);
+  `texts.py` holds every text and the resolvers: tools (`TOOL_<id>`, `BRUSHES_<id>`,
+  `SET_TOOL_<id>`: the tool's label / description), blend modes, falloff presets and the
+  Settings window's controls (`SET_<property>[_<item>]`: the Blender property's name and
+  description via `SettingsActions.prop_help`; window sliders named after their property
+  fall back to it too).
+* **A new control**: give it a `key` and add its text to `texts.py` (or pass `help=`).
+  `tests/test_help.py` fails for any literal `key='...'` in `ui/pen` without a text.
+* **Logs**: the Filling and Special windows' status line has its own corner button left of
+  the X (`CornerButton('LOG')`, `Window(extra=...)`, state `pen_extras_log` /
+  `pen_brushes_log`, `PenBar.log_shown` / `toggle_log`).
+
 ## Curve windows (`ui/pen/windows/curve.py`, `model/curve_presets.py`)
 
 Every curve the pen UI edits uses the same window code; each menu gets its own instance
@@ -421,7 +451,7 @@ sampler, tint). `metrics.CURVE_WINDOWS`: `curve_falloff` (the pen menu's Curve, 
 Edit Custom Curve; title "<tool> Falloff" with the tool's icon; opening selects Custom),
 `curve_jitter` (the jitter capsule's distribution button) and `curve_extras` (the Extras
 window's Curve; follows the shown tool). They are ordinary `TOOL_WINDOWS` (movable,
-lockable, resizable, '?', kept open, saved in the project layout).
+lockable, resizable, kept open, saved in the project layout).
 
 * Top: *Edit* | *Draw* (grouped), a small red *Reset* (back to the preset chosen last --
   state `pen_curve_preset_<kind>` -- or the kind's `linear` without one) and the chosen
