@@ -10,14 +10,18 @@ from ..icons.settings import icon_eye, icon_reset
 from .parts import (DIAL_GAP, ROW_GAP, TITLE_INDENT, ArcSlider, DialCenter, ShownSegment, WindowGroup, _Shown,
                     help_lines)
 from ..icons.windows import icon_mask_title, paint_edit, paint_source_band, source_options
-# Mask circle menu: Edit in the middle, the inner ring around it (Invert, Mask, Show, Grow,
-# Clear); outside it the source arc on top and Sharp Angle on the left (only while editing).
+# Mask circle menu: Edit in the middle, the inner ring around it (Mask, Opacity, Show on
+# top; Invert, Grow, Clear below); outside it the source arc on top and Sharp Angle on the left (only while editing).
 MASK_CENTER = 24.0
 MASK_RING = (MASK_CENTER + 2.5, 66.0)
 MASK_BAND = (MASK_RING[1] + 3.0, MASK_RING[1] + 22.0)
 MASK_BAND_ROUND = (MASK_BAND[1] - MASK_BAND[0]) * 0.5   # capsules
 ANGLE_ARC = (140.0, 220.0)   # Sharp Angle, left side of the band (only with Sharp Areas)
-SHOW_END = 230.0             # inner ring, bottom left: Show 180 .. here, the stripes' Opacity here .. 270
+# Inner ring, top half (right to left, equal thirds): Mask, the stripes' Opacity, Show;
+# bottom half: Invert, Grow, Clear.
+MASK_END = 60.0              # Mask 0 .. here
+OPACITY_END = 120.0          # Opacity MASK_END .. here, Show here .. 180
+INVERT_END = 270.0           # Invert 180 .. here (bottom left)
 OPACITY_KNEE = (0.5, 0.10)   # the first half of the Opacity slider covers 0 .. 10 %
 SOURCE_ARC = (52.0, 128.0)
 GROW_END = 325.0             # inner ring, bottom right: Grow 270 .. here, Clear (smaller) here .. 360
@@ -33,8 +37,8 @@ MASK_HELP = ("Mask: only chosen islands / parts get paint.",
              "islands, connected mesh parts and sharp areas",
              "(split at edges sharper than the S arc, left).",
              "Invert: protect the chosen ones instead.",
-             "Show: red stripes over protected pixels; O (next",
-             "to it): their opacity (first half: 0 .. 10 %).",
+             "Show: red stripes over protected pixels; Opacity",
+             "(top, next to it): theirs (first half: 0 .. 10 %).",
              "Grow (ring, bottom right): extra pixels around",
              "each island. Clear (red): forget all chosen ones.")
 
@@ -69,23 +73,23 @@ def build_mask_window(bar):
                       on_value=lambda v: a.wm_set('mask_grow', int(round(v))),
                       value_range=lambda: a.wm_range('mask_grow')[:2], fill_color=(*TINT_MASK, 1.0),
                       key='MASKWIN_GROW', tint=tint)
-    # The stripes' opacity, beside Show (grayed out while they are hidden); the readout beside
-    # the window gives its full name while dragged.
+    # The stripes' opacity, top center beside Show (grayed out while they are hidden): its
+    # full name with the value under it.
     opacity = ArcSlider("Opacity", value=lambda: a.wm_get('mask_opacity', 0.15),
                         on_value=lambda v: a.wm_set('mask_opacity', round(float(v), 3)),
                         value_range=(0.0, 1.0), knee=OPACITY_KNEE, fill_color=(*TINT_MASK_SHOW, 1.0),
                         fmt=lambda v: f"{v * 100:.0f}%" if v >= 0.1 else f"{v * 100:.1f}%",
-                        short=True, enabled=lambda: bool(a.wm_get('mask_show')), key='MASKWIN_OPACITY',
-                        tint=TINT_MASK_SHOW)
+                        short=True, tag="Opacity", enabled=lambda: bool(a.wm_get('mask_show')),
+                        key='MASKWIN_OPACITY', tint=TINT_MASK_SHOW)
     ring = [   # (segment, a0, a1), counter-clockwise from the right
-        (segment('INVERT', paint_mask_invert, selected=a.mask_inverted, on_click=a.toggle_mask_invert,
-                 tint=TINT_MASK_INVERT), 0.0, 90.0),
-        (segment('MASK', paint_mask, selected=a.mask_enabled, on_click=a.toggle_mask), 90.0, 180.0),
+        (segment('MASK', paint_mask, selected=a.mask_enabled, on_click=a.toggle_mask), 0.0, MASK_END),
+        (opacity, MASK_END, OPACITY_END),
         (segment('SHOW', captioned(icon_eye, "Show"), selected=lambda: bool(a.wm_get('mask_show')),
                  on_click=lambda: a.wm_set('mask_show', not a.wm_get('mask_show')), tint=TINT_MASK_SHOW),
-         180.0, SHOW_END),
-        (opacity, SHOW_END, 270.0),
-        (grow, 270.0, GROW_END),
+         OPACITY_END, 180.0),
+        (segment('INVERT', paint_mask_invert, selected=a.mask_inverted, on_click=a.toggle_mask_invert,
+                 tint=TINT_MASK_INVERT), 180.0, INVERT_END),
+        (grow, INVERT_END, GROW_END),
         (segment('CLEAR', icon_reset, tint=TINT_MASK_CLEAR,
                  on_click=lambda: bar.confirm(["Forget all chosen islands / parts?"], a.clear_mask, "Clear")),
          GROW_END, 360.0),

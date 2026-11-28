@@ -278,7 +278,7 @@
   "pixel_painter_grid_show": true,
   "pixel_painter_mask_grow": 4,
   "pixel_painter_mask_invert": false,
-  "pixel_painter_mask_opacity": 0.02800000086426735,
+  "pixel_painter_mask_opacity": 0.04800000041723251,
   "pixel_painter_mask_show": true,
   "pixel_painter_mask_source": "MESH_PART",
   "pixel_painter_mode": "CIRCLE",
