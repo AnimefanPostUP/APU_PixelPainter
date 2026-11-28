@@ -166,12 +166,12 @@ class DialControls:
         divider_r = HISTORY_RING[1] + PALETTE_DIVIDER * 0.5
         dial.add_band([BandDivider(key='PALETTE_DIVIDER')], divider_r - 0.5, divider_r + 0.5, *HISTORY_BAND_ARC)
         # Bottom right, past the spacing: the spacing's Constant toggle (no build-up, both
-        # modes; in the spacing's color) and above it Alphalock -- one round button each,
+        # modes; gray like Alphalock) and above it Alphalock -- one round button each,
         # the same shape, not connected.
         spacing_constant = SpacingConstantButton(a, key='SPACING_CONSTANT', enabled=a.spacing_uses_value,
                                                  on_changed=lambda: self.flash_spacing('constant'))
         self.spacing_constant_button = spacing_constant
-        _add_capsule(dial, [spacing_constant], *CONSTANT_RING, *CONSTANT_ARC, tint=TINT_SPACING)
+        _add_capsule(dial, [spacing_constant], *CONSTANT_RING, *CONSTANT_ARC, tint=TINT_ALPHA_LOCK)
         _add_capsule(dial, [RingSegment("Alphalock", key='ALPHA_LOCK', painter=paint_alpha_lock,
                                         selected=a.alpha_lock, on_click=a.toggle_alpha_lock)],
                      *ALPHA_LOCK_RING, *ALPHA_LOCK_ARC, tint=TINT_ALPHA_LOCK)
