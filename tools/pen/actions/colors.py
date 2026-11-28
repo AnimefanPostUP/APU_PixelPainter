@@ -82,23 +82,32 @@ class ColorActions:
     # ---- spacing (model/spacing.py): the active tool's, per tool by default ----------------
 
     def spacing(self):
-        """The active tool's spacing mode: 'PIXEL' / 'FREE' / 'TIME'."""
+        """The active tool's spacing mode: 'FREE' (Distance) / 'TIME'."""
         ctx = self._c()
         return ctx.settings.get_tool_spacing(ctx.context, self.active_tool())[0]
 
     def toggle_spacing(self):
-        """Pixel -> Free -> Time -> Pixel."""
+        """Distance <-> Time."""
         ctx = self._c()
         ctx.settings.set_tool_spacing(ctx.context, self.active_tool(), mode=spacing_model.next_mode(self.spacing()))
 
     def spacing_value(self):
-        """The current mode's value: Pixel step / Free spacing (px), Time interval (ms)."""
+        """The current mode's value: Distance (px), Time interval (ms)."""
         ctx = self._c()
         return ctx.settings.get_tool_spacing(ctx.context, self.active_tool())[1]
 
     def set_spacing_value(self, value):
         ctx = self._c()
         ctx.settings.set_tool_spacing(ctx.context, self.active_tool(), value=value)
+
+    def spacing_constant(self):
+        """The active tool's Constant toggle (no build-up, with either mode)."""
+        ctx = self._c()
+        return ctx.settings.get_tool_spacing_constant(ctx.context, self.active_tool())
+
+    def toggle_spacing_constant(self):
+        ctx = self._c()
+        ctx.settings.set_tool_spacing_constant(ctx.context, self.active_tool(), not self.spacing_constant())
 
     def spacing_range(self):
         return spacing_model.RANGES.get(self.spacing(), (1, 64))

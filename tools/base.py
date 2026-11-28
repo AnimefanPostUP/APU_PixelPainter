@@ -49,7 +49,7 @@ class DrawEnvironment:
     alpha_opacity: float
     protect_transparent: bool
     radius: int
-    spacing: str
+    spacing: str              # 'FREE' (Distance) / 'TIME' (model/spacing.py)
     wm: object
     cursor_x: int
     cursor_y: int
@@ -67,6 +67,9 @@ class DrawEnvironment:
     # 3D Viewport, UV mode: core.view3d.islands.IslandClip -- every stamp stays on the
     # UV island under its center (None = no clipping).
     islands: Optional[object] = None
+    # The spacing's Constant toggle: every pixel once per stroke, no build-up (the brushes
+    # keep the stroke's strongest weight per pixel). Works with Distance and Time.
+    constant: bool = False
 
     def expand(self, x, y, pixels, weights=None):
         """Footprint of a stamp at ``(x, y)`` -> ``(pixels, weights)`` lists to write."""
@@ -122,7 +125,7 @@ class ToolBase(ToolFrame):
     falloff_property: Optional[str] = None  # WindowManager enum holding this tool's falloff
     usable_as_line_tip: bool = True         # remembered as the Line tool's tip shape
     line_tip_shape: str = 'CIRCLE'          # tip used by Line: 'SQUARE' | 'CIRCLE' | 'FALLOFF'
-    respects_pixel_spacing: bool = True     # obey 'Pixel' spacing (skip repeated stamps)
+    respects_pixel_spacing: bool = True     # obey the spacing (distance / time; Constant: skip repeated stamps)
     uses_pen_pressure: bool = True          # pen pressure scales the enabled channels
     shows_brush_outline: bool = True
     paints_color: bool = False              # paints with the brush color (recorded in the color history)

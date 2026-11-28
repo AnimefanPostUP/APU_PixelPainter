@@ -262,7 +262,7 @@ confirms; ESC/RMB cancel; actions run after the close animation.
   the editor (`kit.geometry.clamp_box`) and shrunk while it is too small.
   `image.pixel_painter_reset_pen_ui` (settings popup > Pen, N-panel) restores
   the defaults. The menu is the dial (`kit.Dial`): the Size knob in the center,
-  S / A / M radial sliders top right, the tools top left (two rings), the
+  S / A / M radial sliders top right (shortened to `SLIDER_OUTER`), the tools top left (two rings), the
   bottom Undo / Redo (inner ring, `HISTORY_ARC`) with the favorite blend modes
   outside them (outer ring), bottom right
   the falloff controls (the arcs and radii are the `*_ARC` / `*_RING` constants). The
@@ -276,11 +276,14 @@ confirms; ESC/RMB cancel; actions run after the close animation.
   (`TertiaryBubble`: the largest circle in its corner slot, `kit.geometry.best_circle`)
   behind it; these buttons have round
   corners (`RingSegment(round=...)`, `kit.geometry.round_strip`, `COLOR_ROUND`);
-  top right, outside S / A / M, the color history band (`HISTORY_BAND_ARC`,
-  `model/color_history.py`, recorded by `StrokeTool.begin_stroke` for tools with `paints_color`)
-  and past it Alphalock as a capsule (`BRUSH_MODE_RING` / `_ARC`;
-  `_add_capsule`: a band whose two outer ends are half circles, via
-  `RingSegment(round=..., round_ends=...)` and `kit.geometry.round_strip(ends=...)`).
+  top right, outside S / A / M, the color history band (`HISTORY_RING` / `HISTORY_BAND_ARC`,
+  `model/color_history.py`, recorded by `StrokeTool.begin_stroke` for tools with `paints_color`),
+  a thin divider line (`BandDivider`, in the `PALETTE_DIVIDER` gap) and the palette band
+  (24 slots in `PALETTE_ROWS` bands from `PALETTE_INNER` out to the square; each row listed
+  reversed so slot 0 is at the top-left end), with the Palettes drop hanging from it on the
+  top-right diagonal (`PALETTES_DROP_ANGLE`). Capsules (`_add_capsule`: a band whose two outer
+  ends are rounded, via `RingSegment(round=..., round_ends=...)` and
+  `kit.geometry.round_strip(ends=...)`) sit bottom right: jitter, spacing, Alphalock.
   The optional tertiary color (`model/tertiary_color.py`, pure) is a point `t` on
   the primary -> secondary gradient (state `pen_tertiary_t`); while selected
   (`pen_tertiary`, set by the slider / bubble) `StrokeTool` paints left-button
@@ -288,8 +291,6 @@ confirms; ESC/RMB cancel; actions run after the close animation.
   still edit primary / secondary: `PenBarTool._target` (state `pen_color_target`
   while the tertiary color is selected, else the RMB lock); that color gets a dotted
   outline (`kit.draw.ring_segment_dashed_outline`, `kit.geometry.dash_runs`);
-  bottom right the palette band (24 slots in `PALETTE_ROWS` bands) and, a capsule
-  in the gap right of the circle, Palettes (`PALETTE_BUTTON_ARC`);
   bottom left Windows, Save, Grid and Blend as a capsule (`BOTTOM_LEFT_RING` /
   `BOTTOM_LEFT_ARC`; Blend is a `BlendButton`: a `BLEND_GRADIENT` dark-to-light
   gray fill with the mode's name).
@@ -439,34 +440,54 @@ lockable, resizable, '?', kept open, saved in the project layout).
 
 ## Stroke spacing (`model/spacing.py`)
 
-When a stroke stamps, per tool (`pixel_painter_<TOOL>_spacing` + `_spacing_step` /
-`_spacing_distance` / `_spacing_interval`; with `pixel_painter_spacing_per_tool` off the
-global `pixel_painter_spacing` / ... instead). `SettingsService.get_tool_spacing` /
-`set_tool_spacing` / `spacing_props` resolve which properties apply.
+When a stroke stamps, per tool (`pixel_painter_<TOOL>_spacing` + `_spacing_distance` /
+`_spacing_interval` + the `_spacing_constant` toggle; with `pixel_painter_spacing_per_tool`
+off the global `pixel_painter_spacing` / ... instead). `SettingsService.get_tool_spacing` /
+`set_tool_spacing` / `spacing_props` / `get_tool_spacing_constant` /
+`spacing_constant_prop` resolve which properties apply. Two modes and one toggle:
 
-* `PIXEL` (Constant): once per new pixel, no build-up (the brushes' `env.spacing == 'PIXEL'` paths);
-  value = pixels per stamp. `FREE` (Fixed): builds up; value = pixels between stamps. Defaults:
-  Fixed, 1 px (the old behaviour). Values above 1: `StrokeTool.paint` thins the step's
-  path with `spacing.thin` (Pixel: path pixels walked, Free: true distance; the walked
-  rest carries over in state `spacing_carry`); no stamp due: only `mark_painted`.
+* `FREE` (*Distance*): a stamp every N px along the path; default 1 px. Values above 1:
+  `StrokeTool.paint` thins the step's path with `spacing.thin` (the walked rest carries
+  over in state `spacing_carry`); no stamp due: only `mark_painted`.
+* *Constant* (`_spacing_constant`, both modes; `DrawEnvironment.constant`): every pixel
+  once per stroke, no build-up -- the brushes keep the stroke's strongest weight per pixel
+  (`stroke_weight_map` / `stroke_painted`, repainted from `stroke_back_buffer`; the native
+  path's stroke grid). With Distance, `spacing.thin_metric` counts path pixels walked (a
+  diagonal step = 1) and a cursor that stays on its pixel does not stamp; with Time the
+  timed stamps come as usual but do not stack.
+* The old third mode `PIXEL` ("Constant") is gone: `spacing.migrate` (run by
+  `utils/persistence_settings.load_window_manager_settings`) turns a saved `'PIXEL'` into
+  Distance with Constant on, its `_spacing_step` becoming the distance. The enum keeps the
+  numbers 1 / 2 for `FREE` / `TIME`.
 * `TIME`: `continue_stroke` does not paint; `StrokeTool.on_tick` (the session timer,
   ~60 Hz: the operator's TIMER -> `ToolManager.tick` -> `ToolFrame.tick` /
   `on_tick`, forwarded to stand-ins by `TemporaryToolSwitch`) stamps at the cursor
   whenever `spacing.due` (state `spacing_last_time`), no path between stamps.
-* Tools with `respects_pixel_spacing = False` (Line) ignore step / spacing / time.
-* Shown as *Constant* (`PIXEL`), *Fixed* (`FREE`), *Time* (`TIME`): `spacing.MODE_LABELS`; the
-  ids stay (saved settings).
-* Pen menu, bottom right outside the palette bands, one capsule along the circle
-  (`SPACING_RING` -- as deep as the Alphalock capsule --, `SPACING_ARC`, kept inside the
-  square; `SPACING_WEIGHTS`): on the left `ui/pen/widgets/spacing.SpacingModeButton` (the
-  mode's name along the arc, a tap steps), right of it `SpacingSlider` (a *bubble*, `ArcSlider(bubble=True)`: a small ring
-  showing the value, the value "4 px" / "100 ms" beside it along the arc; dragging opens the
+* Tools with `respects_pixel_spacing = False` (Line) ignore distance / time (Constant still
+  applies to their stamps).
+* Shown as *Distance* (`FREE`) and *Time* (`TIME`): `spacing.MODE_LABELS`; the ids stay
+  (saved settings). The N-panel row: Distance | Time | value | Constant.
+* Pen menu, bottom right outside the falloff (where the palette used to be), from the bottom
+  up: the jitter capsule (`JITTER_ARC`), the spacing capsule (`SPACING_ARC`), then two round
+  buttons of the same shape (`TOGGLE_DEG`, `TOGGLE_GAP` apart, not connected): Constant
+  (`CONSTANT_ARC`) and above it Alphalock (`ALPHA_LOCK_ARC`); all from `CORNER_INNER`
+  (`SPACING_RING`, `CONSTANT_RING` = `ALPHA_LOCK_RING`) and inside the square. Sizes are px at the capsules' middle radius turned
+  into degrees (`_deg`): each button `CAPSULE_BUTTON_DEG`, each value `CAPSULE_VALUE_DEG` (the
+  spacing and jitter values equally wide; the arcs include the capsules' group-gap end
+  insets, `_CAPSULE_ENDS`). Spacing, left to right: `ui/pen/widgets/spacing.SpacingModeButton`
+  (Distance / Time as an icon, a tap switches; a readout names the mode), `SpacingSlider` (*plain*, `ArcSlider(plain=True)`: only the value
+  "4 px" / "100 ms", centered along the arc and shrunk to fit, no band fill; dragging opens the
   radial slider; range and scale follow the mode, Time two-part via `spacing.slider_value` /
   `slider_fraction`, through `ArcSlider.apply_fraction`). The jitter capsule's `JitterSlider`
-  is a bubble too.
+  is plain too.
+* The Constant toggle (`SpacingConstantButton`, its own round button below Alphalock):
+  Blender's NOCURVE lookalike, bright while on; a readout says On / Off. Jitter, left to right: the distribution button, the value.
+* Capsule ends: `kit.geometry.round_strip` keeps a sliver (`_KEEP_EDGE`) of straight edge
+  between the fillets, so a radius about as long as a short segment's edge still rounds
+  (before, the corners silently came back sharp).
 * Every small slider -- `kit.Slider` (Settings, Backup) and the pen `ArcSlider`s (Mask,
   Filling, Special, spacing, jitter) -- opens the radial slider (`kit.RadialDrag`) while
-  dragged; a tap still sets the value where it lands (bubbles: nothing). Not the S / A / M
+  dragged; a tap still sets the value where it lands (plain ones: nothing). Not the S / A / M
   `RingSlider`s, the tertiary gradient or the color selector's sliders.
 
 ## Paint mask (`tools/mask/`, `tools/mask/geometry.py`)

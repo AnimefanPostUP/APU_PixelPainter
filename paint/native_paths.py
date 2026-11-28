@@ -155,7 +155,7 @@ def paint_weighted(env, falloff, curve_sampler, spray_density=None):
     r = max(0, int(env.radius))
     kernel = falloff_kernel(r, falloff, curve_sampler)
     steps = centers(env.interpolation_steps())
-    pixel_spacing = env.spacing == 'PIXEL'
+    pixel_spacing = env.constant
     grid = stroke_grid(env) if pixel_spacing else None
     islands = env.island_labels(steps)
     box = before = None

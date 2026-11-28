@@ -23,12 +23,12 @@ class WeightedBrushTool(BrushTool):
         raise NotImplementedError
 
     def uses_stroke_snapshot(self, env):
-        # 'Pixel' spacing repaints the stroke onto the pre-stroke snapshot.
-        return env.spacing == 'PIXEL'
+        # Constant spacing repaints the stroke onto the pre-stroke snapshot.
+        return env.constant
 
     def rewrites_stroke(self, env):
-        # 'Pixel' spacing re-applies the whole stroke's weight map every step.
-        return env.spacing == 'PIXEL'
+        # Constant spacing re-applies the whole stroke's weight map every step.
+        return env.constant
 
     def native_draw(self, env, falloff, curve_sampler):
         """C# version of :meth:`on_draw` (paint/native_paths.py); False = not handled."""
@@ -39,7 +39,7 @@ class WeightedBrushTool(BrushTool):
         if native_paint.usable(env) and self.native_draw(env, falloff, curve_sampler):
             env.mark_painted()
             return
-        pixel_spacing = env.spacing == 'PIXEL'
+        pixel_spacing = env.constant
         weights = env.state['stroke_weight_map'] if pixel_spacing else {}
         for (sx, sy) in env.interpolation_steps():
             px_list, pw_list = env.expand(sx, sy, *self.sample(env, sx, sy, falloff, curve_sampler))

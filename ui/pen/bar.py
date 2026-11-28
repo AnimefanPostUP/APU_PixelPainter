@@ -19,9 +19,11 @@ everything here works with press, drag and release only.
   wider gap with a divider line:
 
   - top right: *S* / *A* / *M* (Strength, Alpha, Modifier) radial sliders,
-    as deep as both rings: press sets the value from the distance to the
-    center, drag keeps setting it; outside them, along the circle, the color
-    history (the last painted colors, newest at the top; tap paints with it);
+    through the inner ring and most of the outer one: press sets the value from
+    the distance to the center, drag keeps setting it; outside them, along the
+    circle, the color history (the last painted colors, newest at the top; tap
+    paints with it), a thin divider line and the palette band (24 slots in two
+    bands, slot 0 at the top-left end);
   - top left: the tools (half in each ring; tap selects);
   - bottom: *Undo* / *Redo* arrows (inner ring); outside them (outer ring)
     the favorite blend modes (tap: paint with it) in rows, names written
@@ -50,8 +52,7 @@ everything here works with press, drag and release only.
   the tertiary color; tap: selects it / back to the color before). With the
   tertiary color selected, the color selector still edits the primary or the
   secondary color: that one has a dotted outline, a tap on the other switches.
-  bottom right the palette band (24 slots in two bands along the circle) and,
-  hanging from its outer edge on the diagonal, *Palettes* (switches the band
+  hanging from the palette band's outer edge on the top-right diagonal, *Palettes* (switches the band
   between the active palette's colors and the project's 24 palettes) -- a drop,
   like a water drop from a ceiling (a sphere joined to it by two concave arches);
   at the bottom, centered below the favorite blend modes, *Blend*, also a drop
@@ -59,13 +60,13 @@ everything here works with press, drag and release only.
   bottom left, a capsule (an arc band with round ends) along the circle: *Windows* (opens the Windows ring on the press), *Save* (saves /
   packs the painted image as set in settings > Pen > Save Image; a green dot
   while it has unsaved changes) and the pixel *Grid* (opacity %; tap: on / off,
-  drag up / down: opacity). Top right, past the color history, from the bottom:
-  the *jitter* capsule (the distribution button -- opens its curve window -- and the
-  radius as a bubble) and the *spacing* capsule (mode button + the value as a bubble;
-  dragging a bubble -- or any window slider -- opens a 360 degree radial slider: the
-  pointer's direction sets the value). Right of the
-  circle, past the falloff and above the palette band, *Alphalock* (protect transparent
-  pixels) as a capsule.
+  drag up / down: opacity). Bottom right, outside the falloff, from the bottom up: the
+  *jitter* capsule (the distribution button -- opens its curve window -- and the radius
+  value), the *spacing* capsule (the Distance / Time button and the value; dragging a value
+  -- or any window slider -- opens a 360 degree radial slider: the pointer's direction sets
+  the value), then two round buttons of the same shape, not connected: the spacing's
+  *Constant* toggle (no build-up, both spacing modes) and above it *Alphalock* (protect
+  transparent pixels).
 * **Palettes** are stored per project (in the .blend); the library window
   (``ui/pen/windows/palettes.py``) imports / exports them to ``palettes.json`` and the
   clipboard -- project and library are not synced. *From image...* turns an

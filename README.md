@@ -22,7 +22,7 @@ Paint in the 3D Viewport (Texture Paint mode) with pixel-exact brushes: every st
 
 ## Tools
 
-Circle, Square, Line, Spray, Eraser, Smooth, Smear, Select (copy / paste) and Mask. Per tool falloff, strength, alpha and blend mode. Constant, Fixed or Time spacing per tool, and Alpha Lock (protects transparent pixels).
+Circle, Square, Line, Spray, Eraser, Smooth, Smear, Select (copy / paste) and Mask. Per tool falloff, strength, alpha and blend mode. Distance or Time spacing per tool (each with an optional *Constant* toggle: every pixel once per stroke, no build-up), and Alpha Lock (protects transparent pixels).
 
 <!-- Screenshot: tools / brush outline on a model -->
 <img width="307" height="231" alt="image" src="https://github.com/user-attachments/assets/78204197-4436-4759-b0dc-7952801d390b" />
@@ -37,7 +37,7 @@ An on-canvas dial for pens and tablets (enable **Pen Bar** in the tool header).
 - **No hover required**: everything works with press, drag and release, because pens often cannot move the pointer without touching.
 - **Dial layout**: the Size knob in the center, with pie segments in two rings around it. Categories are separated by a wider gap and a divider line.
 - **Radial sliders** (Strength, Alpha, Modifier): pressing sets the value from the distance to the center, and dragging keeps setting it.
-- **360° sliders**: dragging any of the smaller sliders (spacing and jitter bubbles, the sliders in the windows and settings) opens a round slider around the pen. The direction you drag in sets the value: straight up is the minimum, going clockwise to the maximum. Move farther out for finer steps. A tap still jumps to where you tapped.
+- **360° sliders**: dragging any of the smaller sliders (the spacing and jitter values, the sliders in the windows and settings) opens a round slider around the pen. The direction you drag in sets the value: straight up is the minimum, going clockwise to the maximum. Move farther out for finer steps. A tap still jumps to where you tapped.
 - **Color section**: primary and secondary color, each with its own eyedropper, plus Swap. A gradient slider between the two picks an optional third (tertiary) color.
 - **Color history**: the last painted colors along the outer ring; tap one to paint with it.
 - **Palette band**: 24 slots. **Palettes** switches the band to the project's 24 palettes.
@@ -113,7 +113,7 @@ In Selection mode:
 
 The N-panel and the settings popup contain:
 
-- **Spacing** (top right, per tool; *Spacing per tool* off in the settings: one for all): the button on the left (an icon) steps *Constant* → *Fixed* → *Time* (a readout beside the menu names the new mode), the slider right of it shows its value. *Constant* paints every pixel once per stroke, no build-up (value: pixels per stamp); *Fixed* builds up with a stamp every N pixels (1 = every pixel); *Time* stamps every N ms while held, also standing still (airbrush; the first 60 % of the slider cover up to 100 ms).
+- **Spacing** (bottom right, per tool; *Spacing per tool* off in the settings: one for all): the mode button (an icon: *Distance* ↔ *Time*; a readout beside the menu names the new mode) and the value (drag it: the 360° slider); the *Constant* toggle is its own round button past it, below *Alpha Lock*. *Distance* stamps every N pixels (1 = every pixel); *Time* stamps every N ms while held, also standing still (airbrush; the first 60 % of the slider cover up to 100 ms). *Constant* (both modes) paints every pixel once per stroke, no build-up. Below it the *Jitter* capsule. The palette and the color history sit top right, outside S / A / M, divided by a thin line.
 - **Jitter** (top right, below the spacing): every stamp lands at random within the radius (the slider; 0 = off) of its place on the stroke. Every tool uses the global radius until its *Global* switch (settings > Tools) is turned off. The button left of the slider opens the distribution curve: left = on the stroke, right = at the radius, up = more stamps there (presets: Even, Center, Edge, Ring).
 - **Shared settings**: whether tools share global Size, Strength, Alpha and Modifier, or keep their own.
 - **Pen UI**: menu side, Reset Pen UI, color preview, Drag Colors, pressure mapping.

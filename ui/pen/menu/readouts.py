@@ -41,9 +41,13 @@ class Readouts:
 
     _spacing_flash_at = None
 
-    def flash_spacing(self):
-        """Show the spacing mode's name beside the menu for a moment (after a tap on the mode)."""
+    _spacing_flash_kind = 'mode'
+
+    def flash_spacing(self, kind='mode'):
+        """Show the spacing mode's name (``kind`` 'mode') or the Constant toggle's state
+        ('constant') beside the menu for a moment, after a tap on that button."""
         self._spacing_flash_at = time.perf_counter()
+        self._spacing_flash_kind = kind
         anim.request_frame()
 
     def _draw_spacing_flash(self):
@@ -57,11 +61,15 @@ class Readouts:
         anim.request_frame()
         alpha = 1.0 if t <= shown else 1.0 - anim.ease_in((t - shown) / fade)
         try:
-            mode = self.actions.spacing()
+            if self._spacing_flash_kind == 'constant':
+                state = "On" if self.actions.spacing_constant() else "Off"
+                text, button = f"{spacing_model.CONSTANT_LABEL}: {state}", self.spacing_constant_button
+            else:
+                mode = self.actions.spacing()
+                text, button = f"Spacing: {spacing_model.MODE_LABELS.get(mode, mode)}", self.spacing_mode_button
         except Exception:
             return
-        text = f"Spacing: {spacing_model.MODE_LABELS.get(mode, mode)}"
-        self._pill(text, self.menu.rect, self.spacing_mode_button.rect.cy, 14.0, (*TINT_SPACING, 1.0), alpha)
+        self._pill(text, self.menu.rect, button.rect.cy, 14.0, (*TINT_SPACING, 1.0), alpha)
 
     def _draw_drag_readout(self):
         theme = self.overlay.theme

@@ -184,6 +184,13 @@ def load_window_manager_settings(wm=None):
         _dbg("Settings file did not contain a dict; skipping")
         return
 
+    try:   # settings from before the spacing's Constant toggle (model/spacing.migrate)
+        from .. import properties
+        from ..model import spacing as spacing_model
+        spacing_model.migrate(data, properties.spacing_prefixes())
+    except Exception as exc:
+        _dbg(f"Spacing migration skipped: {exc}")
+
     _LOADING = True
     applied = 0
     try:

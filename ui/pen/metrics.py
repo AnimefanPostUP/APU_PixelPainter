@@ -2,6 +2,8 @@
 right), sizes in unscaled px, category tints, window and drag constants.
 """
 
+import math
+
 
 
 
@@ -68,18 +70,13 @@ _RING_SCALE = DIAL_RADIUS / 115.0
 SIZE_RADIUS = 30.0 * _RING_SCALE
 INNER_RING = (SIZE_RADIUS + DIAL_GAP, 72.5 * _RING_SCALE)
 OUTER_RING = (INNER_RING[1] + DIAL_GAP, DIAL_RADIUS)
-SLIDER_ARC = (15.0, 90.0)      # S / A / M, through both rings
+SLIDER_ARC = (15.0, 90.0)      # S / A / M: the inner ring and part of the outer one (SLIDER_OUTER)
 TOOL_ARC = (90.0, 210.0)       # tools, half in each ring
 # Bottom: Undo / Redo in the inner ring; outside them (outer ring) the favorite blend
 # modes in rows, the Blend drop hanging below them; right of them the falloff.
 HISTORY_ARC = (210.0, 322.5)   # Undo / Redo (inner ring)
 FAVORITES_ARC = HISTORY_ARC    # the favorite blend modes (outer ring)
 FAVORITE_ROWS = 2              # the favorites split into this many rings (the outer one takes the odd one)
-# Top-right corner, past the color history, two capsules (arc bands with round ends; radii:
-# SPACING_RING, below): from the bottom the jitter and the spacing. The arcs keep the
-# capsules' outer corners inside the menu's square. Alphalock: a capsule right of the
-# circle, past the falloff, between the palette band's end and the color history.
-ALPHA_LOCK_ARC = (356.5, 372.5)
 
 BLEND_GRADIENT = ((0.16, 0.16, 0.16), (0.47, 0.47, 0.47))   # the Blend button: dark gray -> mid gray
 INNER_FILL = (0.26, 0.26, 0.26, 0.95)   # the inner ring is a bit lighter than the outer
@@ -118,13 +115,20 @@ CORNER_CHAMFER = 30.0                # the square's corners are cut: room for th
 # toward the corner; all with round corners). Swap sits by the circle, the tertiary
 # bubble behind it toward the square's corner (not cut: the menu's lock is bottom left).
 COLORS_ARC = (90.0, 180.0)
-HISTORY_BAND_ARC = SLIDER_ARC        # top right: the color history, outside S / A / M
+# Top right, outside S / A / M (shortened for them: SLIDER_OUTER): the color history, a thin
+# divider line, then the palette (PALETTE_ROWS bands) out to the square's edge.
+HISTORY_BAND_ARC = SLIDER_ARC
+PALETTE_DIVIDER = 6.0                # between the history and the palette; a thin line runs through it
+HISTORY_RING = (SQUARE_HALF - PALETTE_DEPTH - PALETTE_DIVIDER - HISTORY_DEPTH,
+                SQUARE_HALF - PALETTE_DEPTH - PALETTE_DIVIDER)
+PALETTE_INNER = HISTORY_RING[1] + PALETTE_DIVIDER
+SLIDER_OUTER = HISTORY_RING[0] - CORNER_GAP   # S / A / M end here
 GRADIENT_MARKER = 3.0                # the gradient slider's marker: half width, unscaled px
 COLORS_WEIGHTS = (2.0, 1.6, 1.4, 1.6, 2.0)
 SWAP_DEPTH = 27.0                    # Swap's radial depth; the Mix bubble sits past it
 COLOR_ROUND = 6.0                    # corner radius of the color section's buttons
 MIX_BUBBLE_MARGIN = 1.5              # the tertiary bubble keeps this far from its slot's edges
-COLOR_WHEEL_ARC = (279.0, 354.0)     # bottom right: the palette (2 bands along the circle)
+COLOR_WHEEL_ARC = HISTORY_BAND_ARC   # top right: the palette (2 bands along the circle, slot 0 on the left)
 # Drops: buttons hanging like water drops from a ceiling (DropSegment): a sphere joined to
 # it by two concave half arches. Blend hangs from the circle, centered under the favorite
 # blend modes; Palettes (switches the palette band to the project's palettes) from the
@@ -136,21 +140,44 @@ BLEND_DROP_RADIUS = 15.0             # room for the mode's name (2 * radius stay
 PALETTES_DROP_RADIUS = 12.0
 COLOR_CORNER_INNER = CORNER_INNER + HISTORY_DEPTH + DIAL_GAP
 BRUSH_MODE_RING = (COLOR_CORNER_INNER, COLOR_CORNER_INNER + 26.0)
+PALETTES_DROP_TOP = PALETTE_INNER + PALETTE_DEPTH + DIAL_GAP   # the palette band's outer edge
+PALETTES_DROP_ANGLE = (COLOR_WHEEL_ARC[0] + COLOR_WHEEL_ARC[1]) * 0.5   # the top-right diagonal
+# Bottom right, outside the falloff (where the palette was), from the bottom up: the jitter
+# capsule (distribution button | radius), the spacing capsule (Constant | Distance / Time |
+# value) and Alphalock (one round button). The buttons sit on each capsule's left (lower)
+# end, the values on the right; both values are drawn equally wide. Sizes are in px at the
+# capsules' middle radius (turned into degrees below).
+SPACING_RING = (CORNER_INNER, CORNER_INNER + 32.5)
+_CAPSULE_MID = (SPACING_RING[0] + SPACING_RING[1]) * 0.5
+
+
+def _deg(px):
+    """Degrees along the capsules' middle radius for ``px``."""
+    return math.degrees(px / _CAPSULE_MID)
+
+
+CAPSULE_BUTTON_DEG = _deg(25.0)      # each capsule button (Constant, Distance / Time, distribution)
+CAPSULE_VALUE_DEG = _deg(52.0)       # each value (spacing and jitter alike)
+# A capsule of several segments loses half the group gap at each outer end (Dial._split):
+# its arc includes that, so the segments are drawn exactly as wide as above.
+_CAPSULE_ENDS = 2.0 * _deg((GROUP_GAP - DIAL_GAP) * 0.5)
+# Between the capsules: their own end insets make a group gap already; the single round
+# buttons (Constant, Alphalock: no end insets) keep TOGGLE_GAP from their neighbours.
+CAPSULE_GAP_DEG = 0.0
+TOGGLE_GAP = _deg(6.0)
+TOGGLE_DEG = _deg(36.0)              # Constant and Alphalock: one round button each, alike
+BOTTOM_RIGHT_START = 278.0           # right of the Blend drop (the group keeps about as far from the palette)
+JITTER_ARC = (BOTTOM_RIGHT_START, BOTTOM_RIGHT_START + CAPSULE_BUTTON_DEG + CAPSULE_VALUE_DEG + _CAPSULE_ENDS)
+JITTER_WEIGHTS = (CAPSULE_BUTTON_DEG, CAPSULE_VALUE_DEG)                        # button : value
+SPACING_ARC = (JITTER_ARC[1] + CAPSULE_GAP_DEG,
+               JITTER_ARC[1] + CAPSULE_GAP_DEG + CAPSULE_BUTTON_DEG + CAPSULE_VALUE_DEG + _CAPSULE_ENDS)
+SPACING_WEIGHTS = (CAPSULE_BUTTON_DEG, CAPSULE_VALUE_DEG)   # mode : value
+# Past the spacing, two round buttons of the same shape, not connected: the spacing's Constant
+# toggle, then (above it) Alphalock -- below the palette's start (15 degrees).
 ALPHA_LOCK_RING = (CORNER_INNER, CORNER_INNER + (BRUSH_MODE_RING[1] - BRUSH_MODE_RING[0]))
-PALETTES_DROP_TOP = CORNER_INNER + PALETTE_DEPTH + DIAL_GAP   # the palette band's outer edge
-PALETTES_DROP_ANGLE = (COLOR_WHEEL_ARC[0] + COLOR_WHEEL_ARC[1]) * 0.5
-# Top right, above the jitter: the spacing as one capsule (a group like Windows / Save / Grid)
-# -- on the left the mode button (Constant / Fixed / Time), right of it the mode's value slider
-# (px / ms; grows left to right).
-# The spacing and jitter capsules are 25 % deeper than BRUSH_MODE_RING (larger text); that
-# depth keeps them between about 21 and 69 degrees inside the square.
-SPACING_RING = (BRUSH_MODE_RING[0], BRUSH_MODE_RING[0] + (BRUSH_MODE_RING[1] - BRUSH_MODE_RING[0]) * 1.25)
-SPACING_ARC = (47.0, 68.5)
-SPACING_WEIGHTS = (1.6, 1.0)         # slider : mode button (listed counter-clockwise)
-# Below the spacing, the jitter capsule alike: on the left the distribution button (opens its
-# curve), right of it the radius slider (grows left to right).
-JITTER_ARC = (21.5, 45.5)
-JITTER_WEIGHTS = (1.7, 1.0)          # slider : distribution button
+CONSTANT_RING = ALPHA_LOCK_RING
+CONSTANT_ARC = (SPACING_ARC[1] + TOGGLE_GAP, SPACING_ARC[1] + TOGGLE_GAP + TOGGLE_DEG)
+ALPHA_LOCK_ARC = (CONSTANT_ARC[1] + TOGGLE_GAP, CONSTANT_ARC[1] + TOGGLE_GAP + TOGGLE_DEG)
 CAPSULE_ROUND = 11.0                 # their ends' corner radius (half the depth is too round for the buttons)
 SLIDER_TEXT_SIZE = 10.5              # the spacing / jitter values written along the arc (unscaled px)
 CAPSULE_ICON_SIZE = 24.0             # the spacing mode / jitter button icons: at most this big

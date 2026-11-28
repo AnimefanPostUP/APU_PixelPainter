@@ -143,10 +143,9 @@ def _factor(name, default, **kwargs):
     return bpy.props.FloatProperty(name=name, min=0.0, max=1.0, default=default, subtype='FACTOR', **kwargs)
 
 
+# Numbers 1 / 2 as before ('PIXEL' = 0 is gone: Distance with Constant on, model/spacing.migrate).
 SPACING_ITEMS = [
-    ('PIXEL', "Constant", "Every pixel once per stroke, no build-up; the value = pixels per stamp", 'NOCURVE', 0),
-    ('FREE', "Fixed", "A stamp every fixed number of pixels, building up; the value = pixels between stamps",
-     'SNAP_INCREMENT', 1),
+    ('FREE', "Distance", "A stamp every Distance pixels along the stroke", 'SNAP_INCREMENT', 1),
     ('TIME', "Time", "A stamp every Interval milliseconds while held, also standing still (airbrush)", 'TEMP', 2),
 ]
 
@@ -163,8 +162,12 @@ def _jitter_property(name):
 
 
 def _spacing_value_properties(prefix, name):
-    """``{prefix}spacing_step`` / ``_distance`` / ``_interval`` (model/spacing.py)."""
-    out = {}
+    """``{prefix}spacing_distance`` / ``_interval`` and the ``_spacing_constant`` toggle
+    (model/spacing.py)."""
+    out = {f'{prefix}{spacing_model.CONSTANT_PROP}': bpy.props.BoolProperty(
+        name=f"{name} {spacing_model.CONSTANT_LABEL}",
+        description="Every pixel once per stroke, no build-up (Distance and Time)",
+        default=spacing_model.CONSTANT_DEFAULT, update=_persist)}
     for mode, suffix in spacing_model.VALUE_PROP.items():
         lo, hi = spacing_model.RANGES[mode]
         out[f'{prefix}{suffix}'] = bpy.props.IntProperty(
@@ -231,7 +234,7 @@ def _static_properties():
             default=jitter_model.DEFAULT_TEXT, update=_persist),
         'spacing_per_tool': bpy.props.BoolProperty(
             name="Spacing per Tool",
-            description="Every tool keeps its own spacing mode and values (off: all tools share one)",
+            description="Every tool keeps its own spacing mode, values and Constant toggle (off: all tools share one)",
             default=True, update=_persist),
         'modifier': _factor("Modifier", 0.5, description="Generic modifier value (currently used as Spread)",
                             update=_persist),
@@ -580,6 +583,11 @@ NON_PERSISTED = {
 }
 
 
+def spacing_prefixes():
+    """Property prefixes holding a spacing: the global one and every tool's."""
+    return [PREFIX] + [f'{PREFIX}{tool.tool_id}_' for tool in TOOLS]
+
+
 def persisted_property_names():
     return [PREFIX + name for name in all_properties() if name not in NON_PERSISTED]
 
@@ -670,5 +678,6 @@ def reset_tool_settings(wm):
             setattr(wm, name, default)
     for prefix in [''] + [f'{tool.tool_id}_' for tool in TOOLS]:
         setattr(wm, f'pixel_painter_{prefix}spacing', spacing_model.DEFAULT_MODE)
+        setattr(wm, f'pixel_painter_{prefix}{spacing_model.CONSTANT_PROP}', spacing_model.CONSTANT_DEFAULT)
         for mode, suffix in spacing_model.VALUE_PROP.items():
             setattr(wm, f'pixel_painter_{prefix}{suffix}', spacing_model.DEFAULTS[mode])

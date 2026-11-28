@@ -25,12 +25,16 @@ def _spacing_props(wm):
 
 
 def _draw_spacing_row(layout, wm, value_text=None):
+    from ...core.state import SETTINGS
     mode_prop, value_prop = _spacing_props(wm)
     row = layout.row(align=True)
     for mode in spacing_model.MODES:
         row.prop_enum(wm, mode_prop, mode, text=spacing_model.MODE_LABELS[mode],
                       icon=spacing_model.MODE_ICONS[mode])
     row.prop(wm, value_prop, text=value_text)
+    # Constant (no build-up) works with both modes: a toggle of its own.
+    row.prop(wm, SETTINGS.spacing_constant_prop(wm, wm.pixel_painter_mode), text=spacing_model.CONSTANT_LABEL,
+             icon=spacing_model.CONSTANT_ICON, toggle=True)
 
 
 def _draw_spacing_buttons(layout, wm):

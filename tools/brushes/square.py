@@ -16,10 +16,10 @@ class SquareBrushTool(BrushTool):
     line_tip_shape = 'SQUARE'
 
     def on_draw(self, env):
-        if native_paint.usable(env) and native_paint.paint_shape(env, 'SQUARE', env.spacing == 'PIXEL'):
+        if native_paint.usable(env) and native_paint.paint_shape(env, 'SQUARE', env.constant):
             env.mark_painted()
             return
-        if env.spacing == 'PIXEL':
+        if env.constant:
             # Remember painted pixels for the whole stroke so interpolation
             # never double-stamps a coordinate.
             painted = env.state['stroke_painted']

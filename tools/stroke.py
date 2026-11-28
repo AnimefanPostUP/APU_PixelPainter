@@ -63,13 +63,13 @@ class StrokeTool(ToolBase):
         'last_paint_cx':      None,
         'last_paint_cy':      None,
         'last_paint_mouse':   None,  # region mouse at the last paint (3D: screen-space interpolation)
-        'stroke_painted':     None,  # set of (px,py) painted this stroke (SQUARE / Pixel-mode guard)
-        'stroke_weight_map':  None,  # dict (px,py)->max_weight for CIRCLE/SPRAY Pixel mode
+        'stroke_painted':     None,  # set of (px,py) painted this stroke (SQUARE, Constant spacing)
+        'stroke_weight_map':  None,  # dict (px,py)->max_weight for CIRCLE/SPRAY, Constant spacing
         'stroke_back_buffer': None,  # pre-stroke snapshot (tools whose uses_stroke_snapshot() is True)
         'native_stroke_grid':   None,  # C# path: w*h max-weight grid of the stroke (paint/native_paths.py)
         'use_secondary':      False,  # True while painting with the secondary color (RMB)
         'outline_immediate':  False,  # outline follows the cursor without tweening
-        'spacing_carry':      0.0,    # px walked since the last stamp (Pixel step / Free spacing > 1)
+        'spacing_carry':      0.0,    # px walked since the last stamp (Distance > 1)
         'spacing_last_time':  None,   # Time spacing: perf_counter() of the last stamp
         color_history.HISTORY_KEY: (),  # recently painted colors, newest first
     }
@@ -293,6 +293,7 @@ class StrokeTool(ToolBase):
         alpha_opacity = settings.get_tool_alpha(context, mode, force_global=force_global, button=button)
         radius = settings.get_tool_size(context, mode, force_global=force_global)
         spacing, spacing_value = settings.get_tool_spacing(context, mode)
+        constant = settings.get_tool_spacing_constant(context, mode)
         if not self.respects_pixel_spacing and spacing == 'TIME':
             spacing = 'FREE'     # tools that stamp on release (Line) ignore the timing
         # Apply the button-specific modifier so tools reading wm.pixel_painter_modifier see it.
@@ -312,6 +313,7 @@ class StrokeTool(ToolBase):
             protect_transparent=getattr(wm, 'pixel_painter_protect_transparent', False),
             radius=radius,
             spacing=spacing,
+            constant=constant,
             wm=wm,
             cursor_x=cx,
             cursor_y=cy,
@@ -341,8 +343,8 @@ class StrokeTool(ToolBase):
             self._stroke_region = None
             self.on_stroke_begin(env)
 
-        # Pixel spacing: skip if the cursor hasn't moved to a new pixel.
-        if (spacing == 'PIXEL'
+        # Constant Distance spacing: skip if the cursor hasn't moved to a new pixel.
+        if (constant and spacing == 'FREE'
                 and self.respects_pixel_spacing
                 and cx == state['last_paint_cx']
                 and cy == state['last_paint_cy']):
@@ -361,10 +363,10 @@ class StrokeTool(ToolBase):
                 path = spacing_model.time_path(start, (cx, cy), count)
                 env.interpolation_steps = lambda: list(path)
             elif spacing_value > 1:
-                # Pixel step / Free spacing: only every N px along the path stamps.
+                # Distance > 1: only every N px along the path stamps (Constant: path pixels walked).
                 start = None if state['last_paint_cx'] is None else (state['last_paint_cx'], state['last_paint_cy'])
                 stamps, state['spacing_carry'] = spacing_model.thin(
-                    spacing, env.interpolation_steps(), start, state.get('spacing_carry', 0.0), spacing_value)
+                    spacing_model.thin_metric(constant), env.interpolation_steps(), start, state.get('spacing_carry', 0.0), spacing_value)
                 if not stamps:
                     env.mark_painted()      # nothing due yet: the path goes on from here
                     return

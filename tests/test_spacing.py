@@ -1,4 +1,5 @@
-"""Unit tests for stroke spacing (model/spacing.py): Pixel step, Free spacing, Time.
+"""Unit tests for stroke spacing (model/spacing.py): Distance (true / path-pixel metric), Time,
+the Constant toggle and the migration of the old Constant mode.
 
     python -m unittest discover -s tests -v
 """
@@ -60,20 +61,28 @@ class ThinTest(unittest.TestCase):
 
 
 class ModeTest(unittest.TestCase):
-    def test_cycle(self):
-        self.assertEqual(spacing.next_mode('PIXEL'), 'FREE')
+    def test_two_modes_switch(self):
+        self.assertEqual(spacing.MODES, ('FREE', 'TIME'))
+        self.assertEqual(spacing.MODE_LABELS, {'FREE': "Distance", 'TIME': "Time"})
         self.assertEqual(spacing.next_mode('FREE'), 'TIME')
-        self.assertEqual(spacing.next_mode('TIME'), 'PIXEL')
+        self.assertEqual(spacing.next_mode('TIME'), 'FREE')
+        self.assertEqual(spacing.next_mode('PIXEL'), spacing.DEFAULT_MODE)
         self.assertEqual(spacing.next_mode('???'), spacing.DEFAULT_MODE)
 
     def test_defaults_are_one_pixel(self):
         self.assertEqual(spacing.DEFAULT_MODE, 'FREE')
-        self.assertEqual(spacing.DEFAULTS['PIXEL'], 1)
         self.assertEqual(spacing.DEFAULTS['FREE'], 1)
+        self.assertFalse(spacing.CONSTANT_DEFAULT)
+
+    def test_constant_measures_path_pixels(self):
+        self.assertEqual(spacing.thin_metric(True), 'PIXEL')
+        self.assertEqual(spacing.thin_metric(False), 'FREE')
 
     def test_clamp(self):
-        self.assertEqual(spacing.clamp_value('PIXEL', 0), 1)
-        self.assertEqual(spacing.clamp_value('TIME', 5), spacing.RANGES['TIME'][0])
+        self.assertEqual(spacing.clamp_value('FREE', 0), 1)
+        self.assertEqual(spacing.RANGES['TIME'][0], 5)
+        self.assertEqual(spacing.clamp_value('TIME', 2), 5)
+        self.assertEqual(spacing.clamp_value('TIME', 5), 5)
         self.assertEqual(spacing.clamp_value('FREE', 3.6), 4)
         self.assertEqual(spacing.value_text('TIME', 120), "120 ms")
 
@@ -125,6 +134,34 @@ class TimeTest(unittest.TestCase):
     def test_time_path(self):
         self.assertEqual(spacing.time_path(None, (5, 5), 3), [(5, 5)] * 3)
         self.assertEqual(spacing.time_path((0, 0), (6, 0), 3), [(2, 0), (4, 0), (6, 0)])
+
+
+class MigrateTest(unittest.TestCase):
+    PREFIXES = ['pixel_painter_', 'pixel_painter_CIRCLE_', 'pixel_painter_SQUARE_']
+
+    def test_old_constant_becomes_distance_with_the_toggle(self):
+        data = {'pixel_painter_CIRCLE_spacing': 'PIXEL', 'pixel_painter_CIRCLE_spacing_step': 3,
+                'pixel_painter_CIRCLE_spacing_distance': 9}
+        spacing.migrate(data, self.PREFIXES)
+        self.assertEqual(data['pixel_painter_CIRCLE_spacing'], 'FREE')
+        self.assertTrue(data['pixel_painter_CIRCLE_spacing_constant'])
+        self.assertEqual(data['pixel_painter_CIRCLE_spacing_distance'], 3)   # the old step
+
+    def test_other_modes_untouched(self):
+        data = {'pixel_painter_spacing': 'TIME', 'pixel_painter_SQUARE_spacing': 'FREE'}
+        spacing.migrate(data, self.PREFIXES)
+        self.assertEqual(data, {'pixel_painter_spacing': 'TIME', 'pixel_painter_SQUARE_spacing': 'FREE'})
+
+    def test_without_a_step_keeps_the_distance(self):
+        data = {'pixel_painter_spacing': 'PIXEL', 'pixel_painter_spacing_distance': 5}
+        spacing.migrate(data, self.PREFIXES)
+        self.assertEqual(data['pixel_painter_spacing_distance'], 5)
+        self.assertTrue(data['pixel_painter_spacing_constant'])
+
+    def test_a_saved_toggle_wins(self):
+        data = {'pixel_painter_spacing': 'PIXEL', 'pixel_painter_spacing_constant': False}
+        spacing.migrate(data, self.PREFIXES)
+        self.assertFalse(data['pixel_painter_spacing_constant'])
 
 
 if __name__ == '__main__':

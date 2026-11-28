@@ -461,7 +461,7 @@ class ToolParityTest(NativeTestCase):
         self.brushes = BRUSHES
         self.filters = FILTERS
 
-    def run_tool(self, tool, base, w, h, step_lists, spacing='FREE', protect=False, **env_kw):
+    def run_tool(self, tool, base, w, h, step_lists, spacing='FREE', protect=False, constant=False, **env_kw):
         results = []
         for use_native in (False, True):
             native.set_override(use_native)
@@ -475,7 +475,7 @@ class ToolParityTest(NativeTestCase):
                     context=None, state=state, img=img, mode=tool.tool_id, color=(0.9, 0.2, 0.4),
                     blend=env_kw.get('blend', 'MIX'), opacity=env_kw.get('opacity', 0.6),
                     alpha_opacity=0.8, protect_transparent=protect, radius=env_kw.get('radius', 3),
-                    spacing=spacing, wm=wm, cursor_x=steps[-1][0], cursor_y=steps[-1][1],
+                    spacing=spacing, constant=constant, wm=wm, cursor_x=steps[-1][0], cursor_y=steps[-1][1],
                     interpolation_steps=(lambda s=steps: list(s)), curve_sampler_factory=lambda ctx: None,
                     modifier=0.5)
                 if i == 0:
@@ -493,12 +493,25 @@ class ToolParityTest(NativeTestCase):
         w, h = 40, 30
         base = random_image(w, h, 19, transparent=0.25)
         for tool_cls in (self.brushes.SquareBrushTool, self.brushes.CircleBrushTool, self.brushes.EraserTool):
-            for spacing in ('FREE', 'PIXEL'):
+            for spacing, constant in (('FREE', False), ('FREE', True), ('TIME', True)):
                 for protect in (False, True):
                     py, cs = self.run_tool(tool_cls(), base, w, h, self.STEPS, spacing=spacing, protect=protect,
-                                           blend='SCREEN')
-                    self.assertClose(py, cs, msg=f"{tool_cls.__name__} {spacing} protect={protect}")
+                                           constant=constant, blend='SCREEN')
+                    self.assertClose(py, cs, msg=f"{tool_cls.__name__} {spacing} constant={constant} "
+                                                 f"protect={protect}")
                     self.assertFalse(np.allclose(cs, base), "tool painted nothing")
+
+    def test_constant_does_not_build_up(self):
+        """Constant: stamping the same spot again changes nothing; without it, it builds up."""
+        w, h = 20, 20
+        base = random_image(w, h, 23)
+        again = [[(10, 10)], [(10, 10)], [(10, 10)]]
+        for tool_cls in (self.brushes.SquareBrushTool, self.brushes.CircleBrushTool):
+            once = self.run_tool(tool_cls(), base, w, h, again[:1], constant=True, opacity=0.4)[1]
+            thrice = self.run_tool(tool_cls(), base, w, h, again, constant=True, opacity=0.4)[1]
+            built = self.run_tool(tool_cls(), base, w, h, again, constant=False, opacity=0.4)[1]
+            self.assertClose(once, thrice, msg=f"{tool_cls.__name__} constant")
+            self.assertFalse(np.allclose(once, built), f"{tool_cls.__name__}: no build-up without Constant")
 
     def test_filter_tools(self):
         w, h = 40, 30

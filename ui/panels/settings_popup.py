@@ -113,9 +113,10 @@ def _draw_tools(layout, context):
     row = box.row(align=True)
     row.prop(wm, mode_prop, expand=True)
     box.prop(wm, value_prop)
-    _hints(layout, ("Constant: every pixel once, no build-up; px per stamp.",
-                    "Fixed: builds up, a stamp every N px.",
+    box.prop(wm, SETTINGS.spacing_constant_prop(wm, mode), toggle=True, icon='NOCURVE')
+    _hints(layout, ("Distance: a stamp every N px along the stroke.",
                     "Time: a stamp every Interval ms while held.",
+                    "Constant (both modes): every pixel once, no build-up.",
                     "Per tool: every tool keeps its own spacing."))
 
     layout.separator()

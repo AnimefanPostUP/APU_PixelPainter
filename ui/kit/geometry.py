@@ -365,6 +365,9 @@ def _fillet(p0, corner, p1, steps):
     return out
 
 
+_KEEP_EDGE = 0.92   # round_strip: the fillets take at most this share of an edge
+
+
 def round_strip(inner, outer, radius, steps=6, ends=(True, True)):
     """``(inner, outer)`` strip outline (as from :func:`ring_segment_points` /
     :func:`corner_segment_points`) with its corners rounded by ``radius`` px (less
@@ -377,7 +380,10 @@ def round_strip(inner, outer, radius, steps=6, ends=(True, True)):
     if radius <= 0.0 or not (head or tail) or len(inner) < 2 or len(inner) != len(outer):
         return inner, outer
     li, lo = _length(inner), _length(outer)
-    limits = [radius, 0.5 * li if head and tail else li, 0.5 * lo if head and tail else lo]
+    # A sliver of straight edge must stay between the fillets (a radius as long as a short
+    # segment's edge left nothing to round -- the corners came back sharp).
+    share = (0.5 if head and tail else 1.0) * _KEEP_EDGE
+    limits = [radius, share * li, share * lo]
     if head:
         limits.append(0.5 * math.dist(inner[0], outer[0]))
     if tail:

@@ -598,6 +598,20 @@ class SliderRadialTests(unittest.TestCase):
         self.assertEqual(self.value, 2)
 
 
+class RoundStripTests(unittest.TestCase):
+    def test_short_segment_still_rounds(self):
+        """A radius about as long as the segment's edge used to leave nothing to round:
+        the corners came back sharp."""
+        import ui.kit.geometry as geo
+        for a0, a1 in ((math.radians(0), math.radians(4.7)), (math.radians(68.5), math.radians(74.0))):
+            inner, outer = geo.ring_segment_points(0, 0, 141.5, 167.5, a0, a1, 1.25, inset1=7.0)
+            self.assertLess(geo._length(inner), 13.5)
+            for ends in ((True, False), (False, True), (True, True)):
+                ri, ro = geo.round_strip(inner, outer, 13.0, ends=ends)
+                self.assertNotEqual(ri, inner, ends)
+                self.assertEqual(len(ri), len(ro))
+
+
 class AntiAliasTests(unittest.TestCase):
     SQUARE = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
 

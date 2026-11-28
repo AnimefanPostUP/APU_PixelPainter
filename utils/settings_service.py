@@ -350,8 +350,29 @@ class PixelPainterSettingsService:
         mode = getattr(wm, f'{prefix}spacing', spacing_model.DEFAULT_MODE)
         return f'{prefix}spacing', f'{prefix}{spacing_model.VALUE_PROP.get(mode, "spacing_distance")}'
 
+    def spacing_constant_prop(self, wm, tool_mode):
+        """Name of the tool's Constant toggle property (its own or the global one)."""
+        from ..model import spacing as spacing_model
+        return f'{self.spacing_prefix(wm, tool_mode)}{spacing_model.CONSTANT_PROP}'
+
+    def get_tool_spacing_constant(self, context, tool_mode):
+        """The tool's Constant toggle (no build-up; with either mode)."""
+        from ..model import spacing as spacing_model
+        try:
+            wm = context.window_manager
+            return bool(getattr(wm, self.spacing_constant_prop(wm, tool_mode), spacing_model.CONSTANT_DEFAULT))
+        except Exception:
+            return spacing_model.CONSTANT_DEFAULT
+
+    def set_tool_spacing_constant(self, context, tool_mode, constant):
+        try:
+            wm = context.window_manager
+            set_if_changed(wm, self.spacing_constant_prop(wm, tool_mode), bool(constant))
+        except Exception:
+            pass
+
     def get_tool_spacing(self, context, tool_mode):
-        """``(mode, value)``: 'PIXEL' / 'FREE' / 'TIME' and its step / distance / interval."""
+        """``(mode, value)``: 'FREE' (Distance) / 'TIME' and its distance / interval."""
         from ..model import spacing as spacing_model
         try:
             wm = context.window_manager

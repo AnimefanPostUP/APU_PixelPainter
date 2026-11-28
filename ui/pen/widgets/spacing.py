@@ -1,10 +1,11 @@
-"""The pen menu's spacing (model/spacing.py), one capsule along the circle at the top
-right: on the left the mode button (Constant -> Fixed -> Time, shown as an icon like
-Blender's NOCURVE / SNAP_INCREMENT / TEMP; a tap steps and a readout beside the menu names
-the new mode), right of it the mode's value as an arc slider showing just the number and
-unit (Constant: pixels per stamp, Fixed: pixels between stamps, Time: ms between stamps; Time's
-scale is two-part, model/spacing.slider_value). While dragged, a readout beside the
-menu gives the value's full name.
+"""The pen menu's spacing (model/spacing.py), one capsule along the circle at the bottom
+right, left to right: the mode button (Distance <-> Time, an icon like Blender's
+SNAP_INCREMENT / TEMP; a tap switches and a readout beside the menu names the new mode) and
+the mode's value as plain text (Distance: pixels between stamps, Time: ms between stamps;
+Time's scale is two-part, model/spacing.slider_value). Dragging the value opens the radial
+slider. Below it the jitter capsule (distribution button, radius value); past it the Constant
+toggle (:class:`SpacingConstantButton`: no build-up, with both modes; like Blender's NOCURVE,
+bright while on), its own round button below Alphalock.
 """
 
 import math
@@ -59,7 +60,7 @@ def paint_stopwatch(dc, x, y, size, alpha):
     draw.polyline([(x, cy), (x + r * 0.5, cy - r * 0.18)], ink, width)
 
 
-MODE_PAINTERS = {'PIXEL': paint_constant, 'FREE': paint_increment, 'TIME': paint_stopwatch}
+MODE_PAINTERS = {'FREE': paint_increment, 'TIME': paint_stopwatch}
 
 
 def paint_jitter(dc, x, y, size, alpha):
@@ -77,13 +78,12 @@ def paint_jitter(dc, x, y, size, alpha):
 
 
 class JitterSlider(ArcSlider):
-    """The jitter radius (``actions.jitter`` / ``set_jitter``) as a bubble with just the value
-    ("3 px" / "Off") beside it; dragging opens the radial slider, the readout beside the menu
-    names it."""
+    """The jitter radius (``actions.jitter`` / ``set_jitter``) shown as just the value
+    ("3 px" / "Off"); dragging opens the radial slider, which names it."""
 
     def __init__(self, actions, **kwargs):
         self.actions = actions
-        kwargs.setdefault('bubble', True)
+        kwargs.setdefault('plain', True)
         kwargs.setdefault('text_size', SLIDER_TEXT_SIZE)
         super().__init__("Jitter", value=actions.jitter, on_value=actions.set_jitter,
                          value_range=actions.jitter_range, fmt=actions.jitter_text, **kwargs)
@@ -94,8 +94,8 @@ class JitterSlider(ArcSlider):
 
 
 class SpacingModeButton(RingSegment):
-    """Constant / Fixed / Time, as an icon: a tap steps to the next (``actions.toggle_spacing``),
-    then ``on_changed()`` (e.g. the readout naming the new mode)."""
+    """Distance / Time, as an icon: a tap switches (``actions.toggle_spacing``), then
+    ``on_changed()`` (e.g. the readout naming the new mode)."""
 
     def __init__(self, actions, on_changed=None, **kwargs):
         self.actions = actions
@@ -118,13 +118,33 @@ class SpacingModeButton(RingSegment):
             painter(dc, x, y, size, alpha)
 
 
+class SpacingConstantButton(RingSegment):
+    """The Constant toggle (every pixel once per stroke, no build-up; with Distance and Time):
+    the flat-line icon, selected while on; a tap toggles it, then ``on_changed()``."""
+
+    def __init__(self, actions, on_changed=None, **kwargs):
+        self.actions = actions
+
+        def toggle():
+            actions.toggle_spacing_constant()
+            if on_changed is not None:
+                on_changed()
+        super().__init__("", on_click=toggle, selected=actions.spacing_constant, **kwargs)
+
+    def draw_content(self, dc, alpha):
+        x, y = self.middle()
+        size = min(self.content_size(), dc.theme.px(CAPSULE_ICON_SIZE))
+        if size > 2.0:
+            paint_constant(dc, x, y, size, alpha if self.is_selected else 0.5 * alpha)
+
+
 class SpacingSlider(ArcSlider):
     """``actions``: the pen menu's actions (``spacing`` / ``spacing_label`` /
     ``spacing_value`` / ``set_spacing_value`` / ``spacing_range`` / ``spacing_text``)."""
 
     def __init__(self, actions, **kwargs):
         self.actions = actions
-        kwargs.setdefault('bubble', True)
+        kwargs.setdefault('plain', True)
         kwargs.setdefault('text_size', SLIDER_TEXT_SIZE)
         super().__init__("Spacing", value=actions.spacing_value, on_value=actions.set_spacing_value,
                          value_range=actions.spacing_range, fmt=actions.spacing_text, **kwargs)

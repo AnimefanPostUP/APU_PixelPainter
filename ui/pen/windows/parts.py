@@ -338,16 +338,16 @@ class ArcSlider(RingSegment):
 
     A tap sets the value from the angle where it lands; dragging opens the 360 degree
     radial slider around the press point (``kit.RadialDrag``: the pointer's direction sets
-    the value, farther out = finer). ``bubble``: drawn as a round bubble (a small ring
-    showing the value) instead of a filled band; a tap on it does nothing."""
+    the value, farther out = finer). ``plain``: only the value text across the whole slot
+    (no band fill; :meth:`draw_plain`); a tap on it does nothing."""
 
     draggable = True
 
     def __init__(self, label="", *, value, on_value, value_range=(0.0, 1.0), fill_color=None, fmt=None,
-                 short=False, reverse=False, tag=None, knee=None, bubble=False, text_size=FONT, **kwargs):
+                 short=False, reverse=False, tag=None, knee=None, plain=False, text_size=FONT, **kwargs):
         super().__init__(label, **kwargs)
-        self.bubble = bubble
-        self.text_size = text_size     # the bubble's value text, unscaled px
+        self.plain = plain
+        self.text_size = text_size     # the plain look's value text, unscaled px
         self.radial = RadialDrag()
         self._ui_scale = 1.0
         self.tag = tag
@@ -414,7 +414,7 @@ class ArcSlider(RingSegment):
     def drag_end(self, x, y, cancelled=False):
         if cancelled and self._original is not None:
             self.on_value(self._original)
-        elif self._original is not None and not self.radial.moved and not self.bubble:
+        elif self._original is not None and not self.radial.moved and not self.plain:
             self.apply_fraction(self.fraction_at(x, y))     # a tap: the value where it landed
         self.radial.end()
         self._original = None
@@ -423,55 +423,38 @@ class ArcSlider(RingSegment):
         if self._original is not None:
             self.radial.draw(dc, self._fraction(), self.value_text(), self.label, self.fill_color)
 
-    def draw_bubble(self, dc, alpha, text=None):
-        """The bubble look: a round bubble at the slot's far end with a ring showing the value
-        (from the top, clockwise -- like the radial slider) and ``text`` (default: the value)
-        along the arc in the rest of the slot."""
-        theme = dc.theme
-        s0, s1 = self._span()
-        rmid = (self.pr0 + self.pr1) * 0.5
-        radius = max(2.0, (self.pr1 - self.pr0) * 0.5 - theme.px(2.5))
-        span = radius * 2.0 / max(1.0, rmid)
-        # The bubble at the end away from the neighbour the band grows from (reverse: a1).
-        a = s0 + span * 0.5 + theme.px(1.0) / max(1.0, rmid) if self.reverse else s1 - span * 0.5
-        bx, by = self.cx + math.cos(a) * rmid, self.cy + math.sin(a) * rmid
-        active = self._original is not None
-        base = theme.surface_dark
-        fill = self.fill_color or theme.accent
-        draw.circle(bx, by, radius, with_alpha(mix(base, fill, 0.25 if active else 0.08), alpha),
-                    rim=theme.edge_for(base, alpha))
-        ring = radius - theme.px(2.5)
-        width = max(1.0, theme.px(2.0))
-        draw.circle_outline(bx, by, ring, with_alpha(theme.border, 0.6 * alpha), width=width)
-        f = self._fraction()
-        if f > 0.0:
-            draw.arc(bx, by, ring, math.pi * 0.5 - f * math.tau, math.pi * 0.5, with_alpha(fill, alpha),
-                     width=width, segments=32)
-        ka = math.pi * 0.5 - f * math.tau
-        draw.circle(bx + math.cos(ka) * ring, by + math.sin(ka) * ring, width * 1.1, with_alpha(theme.text, alpha))
-        draw.circle(bx, by, radius * 0.22, with_alpha(theme.text, 0.85 * alpha))
+    def draw_plain(self, dc, alpha, text=None):
+        """The plain look: only ``text`` (default: the value), centered in the slot along the
+        circle, kept upright -- no band fill (the value shows in the radial slider while
+        dragged). The text shrinks to fit the slot."""
         text = self.value_text() if text is None else text
         if not text:
             return
-        # The text centered in the rest of the slot, along the circle, kept upright.
-        rest = (s0 + span, s1) if self.reverse else (s0, s1 - span)
-        ta = (rest[0] + rest[1]) * 0.5
+        theme = dc.theme
+        s0, s1 = self._span()
+        rmid = (self.pr0 + self.pr1) * 0.5
+        ta = (s0 + s1) * 0.5
         size = theme.px(self.text_size)
+        room = max(1.0, (s1 - s0) * rmid - theme.px(6.0))
+        w = draw.text_size(text, size, theme.font_id)[0]
+        if w > room:
+            size *= room / w
+            w = room
         angle = ta - math.pi * 0.5
         if math.cos(angle) < 0.0:
             angle += math.pi
         ux, uy = math.cos(angle), math.sin(angle)
         mx, my = self.cx + math.cos(ta) * rmid, self.cy + math.sin(ta) * rmid
-        w = draw.text_size(text, size, theme.font_id)[0]
-        draw.text_along(text, mx - ux * w * 0.5, my - uy * w * 0.5, size, with_alpha(theme.text, alpha), angle,
+        color = mix(theme.text, self.fill_color or theme.accent, 0.35) if self._original is not None else theme.text
+        draw.text_along(text, mx - ux * w * 0.5, my - uy * w * 0.5, size, with_alpha(color, alpha), angle,
                         theme.font_id)
 
     def draw_self(self, dc):
         theme = dc.theme
         self._ui_scale = theme.scale
         alpha = self.draw_frame(dc, active=1.0 if self._original is not None else None)
-        if self.bubble:
-            self.draw_bubble(dc, alpha)
+        if self.plain:
+            self.draw_plain(dc, alpha)
             return
         f = self._fraction()
         if f > 0.0:
