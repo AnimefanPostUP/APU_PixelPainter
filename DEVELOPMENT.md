@@ -599,6 +599,8 @@ to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, def
   Blender also runs on a normal exit) marks the save `closed`, otherwise `crash`; after
   `detach` / end of the pipe with Blender still alive for `GRACE` s (Reload Scripts,
   add-on disabled) it quits without saving. `quit` (backup switched off): no save.
+  `save` (*Backup now*, `image.pixel_painter_backup_now` after a forced sync) writes a
+  `manual` save at once and keeps running; on exit no new save when nothing changed since.
 * **Protocol** (`backup/protocol.py`): a JSON header line + `nbytes` raw bytes; ops
   `config`, `image`, `forget`, `detach`, `quit`.
 * **Store** (`backup/store.py`): `<Blender config>/apu_pixel_painter/backup/` with
@@ -614,6 +616,9 @@ to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, def
   read (`pixel_io.read`) and queued; every `RECHECK_EVERY`-th sync compares the crc of
   the rest (Blender's own brushes). Saved / removed images are `forget`-ed. A `_Sender`
   thread writes the pipe (latest message per image wins); no sync during a stroke.
+  A second timer (`pixel_painter_backup_active_interval`, default 5 s, 0 = off) runs
+  `sync_active`: only `active_images()` (Image Editor images, Texture Paint canvases),
+  always checksummed, never forgets.
   Keep / days changes prune after `PRUNE_DELAY` (a dragged slider passes smaller values).
 * **Restore** (`backup/restore.py`): same name + size (and not *as copy*): pixels
   replaced through `history.begin` / `commit` (undoable); otherwise a new image (the

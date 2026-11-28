@@ -42,6 +42,9 @@ class BackupActions:
     def backup_sync(self):
         self._run_deferred(lambda: bpy.ops.image.pixel_painter_backup_sync())
 
+    def backup_now(self):
+        self._run_deferred(lambda: bpy.ops.image.pixel_painter_backup_now())
+
     def toggle_backup(self):
         self.wm_set('backup_enabled', not self.wm_get('backup_enabled', False))
         self._c().state['pen_backup_status'] = ("Backup program starting..." if self.wm_get('backup_enabled')

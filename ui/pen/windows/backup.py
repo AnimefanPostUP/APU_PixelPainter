@@ -2,13 +2,15 @@
 (``backup/``).
 
 * *Backup program*: switch the helper process on / off (``pixel_painter_backup_enabled``),
-  its status (textures and MB held in RAM, last sync) and *Back up now*.
+  its status (textures and MB held in RAM, last sync), *Sync now* (send changed textures
+  to its RAM) and *Backup now* (also write a ``manual`` save to disk).
 * *Backups*: the saves in the cache (newest first, up to ``pixel_painter_backup_keep``,
   1..5), each written when a Blender session with unsaved textures closed or crashed:
   *Images* lists its textures below, *Restore* restores all of them, the bin deletes it.
 * *Images*: the chosen save's textures, each with its own *Restore*; *As copy*
   (``pixel_painter_backup_restore_copy``) always restores into new images.
-* *Options*: backups kept, delete after (days, 0 = never), sync interval; *Clear
+* *Options*: backups kept, delete after (days, 0 = never), the sync interval of all
+  textures and the faster one of the image being worked on (0 = off); *Clear
   cache* (after a confirmation), *Open folder*.
 """
 
@@ -26,10 +28,10 @@ PAGE_WIDTH = 300.0
 IMAGES_PER_PAGE = 4
 ROW_H = 22.0
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
-REASONS = {'crash': "crashed", 'closed': "closed"}
+REASONS = {'crash': "crashed", 'closed': "closed", 'manual': "manual"}
 DEFAULT_STATUS = "Backups are written when Blender closes or crashes."
-HELP = ("Keeps unsaved textures in RAM; writes them to disk only",
-        "when Blender closes / crashes. Restore after a restart.")
+HELP = ("Keeps unsaved textures in RAM; writes them to disk when",
+        "Blender closes / crashes. Sync: to RAM now; Backup: to disk.")
 
 
 def _fit(text, chars):
@@ -56,13 +58,18 @@ class BackupMenu:
         self.a = a = bar.actions
 
         # ---- the program ----
-        run = PenButton("Run backup program", painter=paint_backup, layout='row', size=(176.0, 28.0),
+        run = PenButton("Run backup program", painter=paint_backup, layout='row', size=(PAGE_WIDTH - 20.0, 28.0),
                         key='BACKUP_RUN', selected=lambda: bool(a.wm_get('backup_enabled', False)),
                         on_click=a.toggle_backup)
-        sync = PenButton("Back up now", layout='row', size=(104.0, 28.0), key='BACKUP_SYNC',
-                         enabled=lambda: a.backup_status()['running'], on_click=a.backup_sync)
+        running = lambda: a.backup_status()['running']
+        half = (PAGE_WIDTH - 26.0) * 0.5
+        sync = PenButton("Sync now", layout='row', size=(half, 28.0), key='BACKUP_SYNC',
+                         enabled=running, on_click=a.backup_sync)          # into the program's RAM
+        now = PenButton("Backup now", layout='row', size=(half, 28.0), key='BACKUP_NOW',
+                        enabled=running, on_click=a.backup_now)            # a 'manual' save on disk
         program = PlainGroup("Backup program", Column([
-            Row([run, sync], gap=6.0),
+            run,
+            Row([sync, now], gap=6.0),
             TextBlock(self._program_lines, size=9.0, width=PAGE_WIDTH - 20.0, color=TEXT_COLOR),
             TextBlock(list(HELP), size=8.5, width=PAGE_WIDTH - 20.0),
         ], gap=6.0), painter=paint_backup, width=PAGE_WIDTH)
@@ -97,12 +104,14 @@ class BackupMenu:
                           lambda v: f"{int(round(v))}", 3)
         days = int_slider('backup_days', "Delete after", 0, 60,
                           lambda v: "never" if v < 0.5 else f"{int(round(v))} days", 7)
-        interval = int_slider('backup_interval', "Sync every", 5, 300, lambda v: f"{int(round(v))} s", 30)
+        interval = int_slider('backup_interval', "Sync all every", 5, 300, lambda v: f"{int(round(v))} s", 30)
+        active = int_slider('backup_active_interval', "Sync active image every", 0, 60,
+                            lambda v: "off" if v < 0.5 else f"{int(round(v))} s", 5)
         clear = DangerButton("Clear cache", painter=paint_trash, layout='row', size=(130.0, 28.0),
                              key='BACKUP_CLEAR', on_click=self.clear)
         folder = PenButton("Open folder", layout='row', size=(130.0, 28.0), key='BACKUP_FOLDER',
                            on_click=self.open_folder)
-        options = PlainGroup("Options", Column([keep, days, interval, Row([clear, folder], gap=6.0)], gap=6.0),
+        options = PlainGroup("Options", Column([keep, days, interval, active, Row([clear, folder], gap=6.0)], gap=6.0),
                              width=PAGE_WIDTH)
 
         status = TextBlock(lambda: [_fit(a.get_state('pen_backup_status') or DEFAULT_STATUS, 58)],
@@ -115,9 +124,9 @@ class BackupMenu:
         a = self.a
         st = a.backup_status()
         if st['running']:
-            last = (time.strftime("%H:%M:%S", time.localtime(st['last_sync'])) if st['last_sync'] else "pending")
+            clock = lambda t: time.strftime("%H:%M:%S", time.localtime(t)) if t else "pending"
             return [f"Running (pid {st['pid']}): {st['images']} texture(s), {_megabytes(st['bytes'])}",
-                    f"Last sync: {last}"]
+                    f"Last sync: all {clock(st['last_sync'])}, active {clock(st['last_active'])}"]
         if a.wm_get('backup_enabled', False):
             return [_fit(st['error'] or "Starting...", 58), ""]
         return ["Off: textures are not backed up.", _fit(st['error'], 58) if st['error'] else ""]

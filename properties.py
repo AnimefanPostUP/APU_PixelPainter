@@ -345,6 +345,11 @@ def _static_properties():
         'backup_interval': bpy.props.IntProperty(
             name="Sync Every (s)", description="Seconds between sending changed textures to the backup program",
             min=5, max=600, soft_max=300, default=30, update=_persist),
+        'backup_active_interval': bpy.props.IntProperty(
+            name="Active Image Every (s)",
+            description="Seconds between sending the image being worked on (shown in an Image Editor, or the "
+                        "texture paint canvas) to the backup program; 0 = only with the regular sync",
+            min=0, max=300, soft_max=60, default=5, update=_persist),
         'backup_restore_copy': bpy.props.BoolProperty(
             name="Restore As Copy",
             description="Restore into new images instead of replacing the pixels of the image with the same name",

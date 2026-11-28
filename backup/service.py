@@ -10,7 +10,11 @@ while ``pixel_painter_backup_enabled`` is on and keeps its RAM cache up to date.
   size changed; every ``RECHECK_EVERY``-th sync also compares the checksum of the
   others (edits by Blender's own brushes). Images that are saved / gone are
   forgotten, so a project closed with everything saved leaves no backup. No sync
-  runs during a stroke.
+  runs during a stroke (it waits for the next tick).
+* A second, faster timer (``pixel_painter_backup_active_interval``, 0 = off) runs
+  :meth:`BackupService.sync_active`: only the images being worked on
+  (:func:`active_images`: shown in an Image Editor, or the canvas of an object in
+  Texture Paint mode), always checksummed.
 * Writing to the pipe happens on a thread (:class:`_Sender`; the latest message per
   image wins), so Blender only pays for reading the pixels.
 * ``unregister`` (also on a normal exit: Blender disables its add-ons) sends
@@ -92,6 +96,46 @@ def wants(img, blend_dirty):
         return False
 
 
+def _canvas(scene, obj):
+    """The texture paint canvas of ``obj`` (single-image mode or its active paint slot)."""
+    try:
+        ip = scene.tool_settings.image_paint
+        if ip.mode == 'IMAGE':
+            return ip.canvas
+        mat = obj.active_material
+        if mat is not None and 0 <= mat.paint_active_slot < len(mat.texture_paint_images):
+            return mat.texture_paint_images[mat.paint_active_slot]
+    except Exception:
+        pass
+    return None
+
+
+def active_images():
+    """The images being worked on: shown in an Image Editor (any window), or the
+    paint canvas of an object in Texture Paint mode with a 3D Viewport open."""
+    found = {}
+    wm = _wm()
+    for window in getattr(wm, 'windows', ()):
+        try:
+            areas = window.screen.areas
+        except Exception:
+            continue
+        for area in areas:
+            img = None
+            try:
+                if area.type == 'IMAGE_EDITOR':
+                    img = area.spaces.active.image
+                elif area.type == 'VIEW_3D':
+                    obj = window.view_layer.objects.active
+                    if obj is not None and obj.mode == 'TEXTURE_PAINT':
+                        img = _canvas(window.scene, obj)
+            except Exception:
+                img = None
+            if img is not None:
+                found[img.name_full] = img
+    return list(found.values())
+
+
 def image_meta(img, nbytes, crc, blend):
     meta = {'op': 'image', 'name': img.name, 'width': int(img.size[0]), 'height': int(img.size[1]),
             'channels': 4, 'dtype': 'float32', 'nbytes': int(nbytes), 'crc': int(crc), 'blend': blend}
@@ -163,6 +207,8 @@ class BackupService:
         self.syncs = 0
         self.last_sync = 0.0
         self.last_sync_wall = None
+        self.last_active = 0.0    # the active-image timer (sync_active)
+        self.last_active_wall = None
         self.last_start_try = 0.0
         self.error = ""
         self.pruned = False
@@ -248,6 +294,7 @@ class BackupService:
         self.sent.clear()
         self.syncs = 0
         self.last_sync = 0.0          # first sync on the next tick
+        self.last_active = time.monotonic()
         self.error = ""
         self._send_config()
         return True
@@ -270,20 +317,47 @@ class BackupService:
 
     # ---- syncing -------------------------------------------------------------------
 
+    @staticmethod
+    def _stroke_running():
+        try:
+            from ..utils import pixel_io
+            return getattr(pixel_io, '_session', None) is not None
+        except Exception:
+            return False
+
+    def _send(self, img, key, blend, recheck):
+        """Queue ``img`` when its pixels changed since it was sent (``recheck``: compare the
+        checksum even when the history stamp is the same). True when queued."""
+        from ..utils import pixel_io
+        try:
+            token = (img.get(STAMP_KEY), tuple(img.size))
+        except Exception:
+            token = (None, tuple(img.size))
+        prev = self.sent.get(key)
+        if prev is not None and prev['token'] == token and not recheck:
+            return False
+        try:
+            arr = pixel_io.read(img)
+        except Exception:
+            traceback.print_exc()
+            return False
+        crc = zlib.crc32(memoryview(arr).cast('B'))
+        if prev is not None and prev['crc'] == crc and prev['token'][1] == token[1]:
+            prev['token'] = token
+            return False
+        header = image_meta(img, arr.nbytes, crc, blend)
+        header['key'] = key
+        self.sender.put(key, header, arr)
+        self.sent[key] = {'token': token, 'crc': crc, 'nbytes': int(arr.nbytes), 'name': img.name}
+        return True
+
     def sync(self, force=False):
-        """Send changed images, forget saved / removed ones. Returns the number sent."""
+        """Send every changed image, forget saved / removed ones. Returns the number sent,
+        None when it has to wait (a stroke runs / the last batch is still on its way)."""
         if not self.running():
             return 0
-        if not force:
-            try:
-                from ..utils import pixel_io
-                if getattr(pixel_io, '_session', None) is not None:
-                    return 0              # a stroke runs: next tick
-            except Exception:
-                pass
-            if self.sender.busy():
-                return 0                  # the last batch is still on its way
-        from ..utils import pixel_io
+        if not force and (self._stroke_running() or self.sender.busy()):
+            return None
         self.syncs += 1
         recheck = force or self.syncs % RECHECK_EVERY == 1
         blend = bpy.data.filepath
@@ -294,32 +368,39 @@ class BackupService:
                 continue
             key = f"{blend}|{img.name_full}"
             current.add(key)
-            try:
-                token = (img.get(STAMP_KEY), tuple(img.size))
-            except Exception:
-                token = (None, tuple(img.size))
-            prev = self.sent.get(key)
-            if prev is not None and prev['token'] == token and not recheck:
-                continue
-            try:
-                arr = pixel_io.read(img)
-            except Exception:
-                traceback.print_exc()
-                continue
-            crc = zlib.crc32(memoryview(arr).cast('B'))
-            if prev is not None and prev['crc'] == crc and prev['token'][1] == token[1]:
-                prev['token'] = token
-                continue
-            header = image_meta(img, arr.nbytes, crc, blend)
-            header['key'] = key
-            self.sender.put(key, header, arr)
-            self.sent[key] = {'token': token, 'crc': crc, 'nbytes': int(arr.nbytes), 'name': img.name}
-            sent += 1
+            sent += self._send(img, key, blend, recheck)
         for key in [k for k in self.sent if k not in current]:
             self.sender.put(key, {'op': 'forget', 'key': key})
             del self.sent[key]
         self.last_sync_wall = time.time()
         return sent
+
+    def sync_active(self):
+        """The second, faster timer: only the images being worked on (:func:`active_images`),
+        always checksummed (catches Blender's own brushes too). Never forgets anything.
+        Returns the number sent, None when it has to wait (a stroke runs)."""
+        if not self.running():
+            return 0
+        if self._stroke_running():
+            return None
+        blend = bpy.data.filepath
+        blend_dirty = bool(bpy.data.is_dirty)
+        sent = 0
+        for img in active_images():
+            if wants(img, blend_dirty):
+                sent += self._send(img, f"{blend}|{img.name_full}", blend, True)
+        self.last_active_wall = time.time()
+        return sent
+
+    def backup_now(self):
+        """Sync, then have the helper write a 'manual' save to disk (it keeps running).
+        Returns the number of textures the backup holds (0: nothing written)."""
+        if not self.running():
+            return 0
+        self.sync(force=True)
+        if self.sent:
+            self.sender.put('__save__', {'op': 'save'})   # queued after the images
+        return len(self.sent)
 
     def tick(self):
         if _wm() is None:
@@ -347,8 +428,13 @@ class BackupService:
                     self.last_start_try = now
                     self.start()
             elif now - self.last_sync >= max(1, int(_setting('interval', 30))):
-                self.last_sync = now
-                self.sync()
+                if self.sync() is not None:      # deferred (stroke): retry next tick
+                    self.last_sync = self.last_active = now
+            else:
+                active = int(_setting('active_interval', 5))
+                if active > 0 and now - self.last_active >= active:
+                    if self.sync_active() is not None:
+                        self.last_active = now
         elif self.proc is not None:
             self.stop('quit')
 
@@ -362,6 +448,7 @@ class BackupService:
             'images': len(self.sent),
             'bytes': sum(v['nbytes'] for v in self.sent.values()),
             'last_sync': self.last_sync_wall,
+            'last_active': self.last_active_wall,
             'error': self.error,
             'root': self._root or "",
         }

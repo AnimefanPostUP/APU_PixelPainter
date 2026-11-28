@@ -105,9 +105,9 @@ class PixelPainterBackupClearOperator(Operator):
 
 
 class PixelPainterBackupSyncOperator(Operator):
-    """Send the changed textures to the backup program now"""
+    """Send the changed textures to the backup program now (kept in its RAM; nothing is written to disk)"""
     bl_idname = "image.pixel_painter_backup_sync"
-    bl_label = "Back Up Now"
+    bl_label = "Sync Now"
     bl_options = {'REGISTER'}
 
     def execute(self, context):
@@ -119,5 +119,24 @@ class PixelPainterBackupSyncOperator(Operator):
         return {'FINISHED'}
 
 
+class PixelPainterBackupNowOperator(Operator):
+    """Write a backup of the unsaved textures to disk now (a 'manual' backup; it counts
+    toward the kept backups)"""
+    bl_idname = "image.pixel_painter_backup_now"
+    bl_label = "Backup Now"
+    bl_options = {'REGISTER'}
+
+    def execute(self, context):
+        if not SERVICE.running():
+            _status(self, context, 'WARNING', "The backup program is not running.")
+            return {'CANCELLED'}
+        n = SERVICE.backup_now()
+        if n == 0:
+            _status(self, context, 'INFO', "No unsaved textures: nothing to back up.")
+            return {'CANCELLED'}
+        _status(self, context, 'INFO', f"Writing a backup of {n} texture(s) to disk...")
+        return {'FINISHED'}
+
+
 classes = (PixelPainterBackupRestoreOperator, PixelPainterBackupDeleteOperator, PixelPainterBackupClearOperator,
-           PixelPainterBackupSyncOperator)
+           PixelPainterBackupSyncOperator, PixelPainterBackupNowOperator)

@@ -10,6 +10,7 @@ Operations (``header['op']``):
 * ``image``   -- ``key`` + metadata (``name``, ``width``, ``height``, ``channels``,
   ``dtype``, ...); the payload is the raw pixel buffer
 * ``forget``  -- ``key``: the image is saved / gone, drop it from the cache
+* ``save``    -- write a save to disk now (reason ``manual``), keep running
 * ``detach``  -- the add-on unloads: if Blender exits soon this is a normal close
   (save), if it keeps running (reload / disable) the helper quits without saving
 * ``quit``    -- quit now, without saving (backup switched off)

@@ -159,6 +159,9 @@ class HelperTest(unittest.TestCase):
                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         try:
             for header, payload in messages:
+                if header.get('op') == 'sleep':      # let the helper act on what came before
+                    time.sleep(header['seconds'])
+                    continue
                 protocol.write_message(proc.stdin, header, payload)
             if end == 'detach':
                 protocol.write_message(proc.stdin, {'op': 'detach'})
@@ -200,6 +203,25 @@ class HelperTest(unittest.TestCase):
         log = self._run_with_parent([(_meta('Body'), _pixels(4, 0.25))], 'detach')
         saves = store.Store(self.root).saves()
         self.assertEqual([s['reason'] for s in saves], ['closed'], log)
+
+    def test_backup_now_then_quit(self):
+        stream = io.BytesIO()
+        protocol.write_message(stream, _meta('A'), _pixels(4, 1.0))
+        protocol.write_message(stream, {'op': 'save'})
+        protocol.write_message(stream, {'op': 'quit'})
+        stream.seek(0)
+        helper.run(self.root, os.getpid(), stream=stream, grace=30.0)
+        self.assertEqual([s['reason'] for s in store.Store(self.root).saves()], ['manual'])
+
+    def test_backup_now_unchanged_then_crash_adds_nothing(self):
+        log = self._run_with_parent([(_meta('Body'), _pixels(4, 0.25)), ({'op': 'save'}, None)], 'kill')
+        self.assertEqual([s['reason'] for s in store.Store(self.root).saves()], ['manual'], log)
+
+    def test_backup_now_changed_then_crash_adds_crash_save(self):
+        log = self._run_with_parent([(_meta('Body'), _pixels(4, 0.25)), ({'op': 'save'}, None),
+                                     ({'op': 'sleep', 'seconds': 1.0}, None),
+                                     (_meta('Body'), _pixels(4, 0.5))], 'kill')
+        self.assertEqual([s['reason'] for s in store.Store(self.root).saves()], ['crash', 'manual'], log)
 
     def test_no_textures_no_save(self):
         self._run_with_parent([], 'kill')

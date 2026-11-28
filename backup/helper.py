@@ -12,6 +12,9 @@ How it notices that Blender is gone:
 * Blender's process (``--pid``) has ended (checked every ``POLL`` seconds, in case
   the pipe stays open somehow).
 
+``save`` (*Backup now*) writes what it holds as a ``manual`` save at once and keeps
+running; on exit nothing new is written when nothing changed since then.
+
 The reason recorded is ``closed`` when the add-on said ``detach`` first (it unloads
 on a normal exit), else ``crash``. After ``detach`` / the end of the pipe while
 Blender keeps running for ``GRACE`` seconds (Reload Scripts, add-on disabled), it
@@ -96,6 +99,9 @@ class Cache:
         self.detached_at = None
         self.ended_at = None      # the pipe reached its end
         self.quit = False
+        self.save_requested = False   # 'save': write a manual save now, keep running
+        self.changed = False          # images / forgets since the last manual save
+        self.manual_saves = 0
         self.wake = threading.Event()
 
     def handle(self, header, payload):
@@ -112,21 +118,43 @@ class Cache:
             data = store.compress(payload)
             with self.lock:
                 self.images[key] = (meta, data)
+                self.changed = True
             if header.get('blend'):
                 self.blend = header['blend']
         elif op == 'forget':
             with self.lock:
-                self.images.pop(header.get('key'), None)
+                if self.images.pop(header.get('key'), None) is not None:
+                    self.changed = True
+        elif op == 'save':
+            self.save_requested = True
         elif op == 'detach':
             self.detached_at = time.time()
         elif op == 'quit':
             self.quit = True
         self.wake.set()
 
-    def snapshot(self):
+    def snapshot(self, mark_saved=False):
         with self.lock:
             items = sorted(self.images.values(), key=lambda item: str(item[0].get('name', '')))
+            if mark_saved:
+                self.changed = False
         return list(items)
+
+
+def any_manual(cache):
+    return cache.manual_saves > 0
+
+
+def manual_save(root, cache):
+    """'save' (Backup now): write what the cache holds as a 'manual' save."""
+    images = cache.snapshot(mark_saved=True)
+    if not images:
+        log("backup now: no unsaved textures")
+        return None
+    save = store.Store(root).write_save(images, 'manual', blend=cache.blend, keep=cache.keep, days=cache.days)
+    cache.manual_saves += 1
+    log(f"backup now: saved {len(images)} texture(s) as {save['id']}")
+    return save
 
 
 def read_loop(stream, cache):
@@ -156,6 +184,12 @@ def run(root, pid, keep=3, days=0, stream=None, grace=GRACE):
     while True:
         cache.wake.wait(POLL)
         cache.wake.clear()
+        if cache.save_requested:      # before quit: a 'save' sent just before it still counts
+            cache.save_requested = False
+            try:
+                manual_save(root, cache)
+            except Exception:
+                log("backup now failed: " + traceback.format_exc())
         if cache.quit:
             log("quit (backup switched off): nothing saved")
             return None
@@ -168,7 +202,12 @@ def run(root, pid, keep=3, days=0, stream=None, grace=GRACE):
 
     reason = 'closed' if cache.detached_at is not None else 'crash'
     reader.join(2.0)               # whatever is still in the pipe
+    if cache.save_requested:
+        manual_save(root, cache)
     images = cache.snapshot()
+    if images and not cache.changed and any_manual(cache):
+        log(f"Blender {reason}: nothing changed since Backup now: no new save")
+        return None
     if not images:
         log(f"Blender {reason}: no unsaved textures")
         store.Store(root).prune(cache.keep, cache.days)
@@ -195,4 +234,9 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    code = main()
+    try:
+        sys.stderr.flush()
+    except Exception:
+        pass
+    os._exit(code)   # the reader thread may still block on stdin: no interpreter shutdown

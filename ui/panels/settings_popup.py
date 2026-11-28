@@ -292,7 +292,9 @@ def _draw_backup(layout, context):
         row = box.row()
         row.label(text=f"Running (pid {st['pid']}): {st['images']} texture(s), "
                        f"{st['bytes'] / 1048576.0:.1f} MB in RAM", icon='CHECKMARK')
-        row.operator("image.pixel_painter_backup_sync", text="", icon='FILE_REFRESH')
+        row = box.row(align=True)
+        row.operator("image.pixel_painter_backup_sync", text="Sync Now", icon='FILE_REFRESH')
+        row.operator("image.pixel_painter_backup_now", text="Backup Now", icon='FILE_TICK')
     elif wm.pixel_painter_backup_enabled:
         box.label(text=st['error'] or "Starting...", icon='TIME')
     else:
@@ -303,6 +305,7 @@ def _draw_backup(layout, context):
     col.prop(wm, "pixel_painter_backup_keep")
     col.prop(wm, "pixel_painter_backup_days")
     col.prop(wm, "pixel_painter_backup_interval")
+    col.prop(wm, "pixel_painter_backup_active_interval")
     layout.prop(wm, "pixel_painter_backup_restore_copy")
     saves = SERVICE.saves()
     box = layout.box()
@@ -310,7 +313,7 @@ def _draw_backup(layout, context):
         box.label(text="No backups in the cache.")
     for save in saves:
         when = time.strftime("%b %d %H:%M", time.localtime(float(save.get('timestamp', 0.0))))
-        reason = {'crash': "crashed", 'closed': "closed"}.get(save.get('reason'), save.get('reason', ""))
+        reason = {'crash': "crashed", 'closed': "closed", 'manual': "manual"}.get(save.get('reason'), save.get('reason', ""))
         blend = bpy.path.basename(save.get('blend') or "") or "(unsaved file)"
         row = box.row(align=True)
         row.label(text=f"{when}  {reason}  {blend}  ({len(save.get('images', []))} textures)")
