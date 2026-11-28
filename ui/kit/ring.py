@@ -28,14 +28,22 @@ from .theme import mix, with_alpha
 from .widget import Widget, _resolve, draw_dots
 
 
+def highlight_color(theme, tint=None):
+    """The selected color of a tinted button: a brighter version of ``tint`` (the theme
+    accent without one)."""
+    if tint is None:
+        return theme.accent
+    return (*(c + (1.0 - c) * 0.3 for c in tint[:3]), 1.0)
+
+
 class RingSegment(Widget):
     """One pie segment. Content: ``icon`` (from ``icons``), ``label`` text, or
     ``painter(dc, x, y, size, alpha)`` drawing custom content at the segment's
     middle (``size`` = room available there, screen px).
 
     ``fill``: base color (theme surface when None); ``tint`` (RGB) is mixed into
-    it by ``tint_amount``. Selected segments get an accent tint and an accent
-    band along the outer edge. ``round`` (unscaled px): corner radius of the
+    it by ``tint_amount``. Selected segments get a highlight tint and a highlight
+    band along the outer edge (a brighter ``tint``; the theme accent without one). ``round`` (unscaled px): corner radius of the
     drawn shape (0: sharp corners; hit-testing is unaffected).
 
     ``suspended`` (bool or ``() -> bool``): a selected segment that is set aside for
@@ -123,8 +131,11 @@ class RingSegment(Widget):
         pressed = dc.pressed is self and dc.hot is self
         fill = mix(base, theme.surface_pressed if pressed else theme.surface_hover, t * 0.8)
         if self.is_selected:
-            fill = mix(fill, theme.accent, 0.4)
+            fill = mix(fill, self.highlight(theme), 0.4)
         return fill, t
+
+    def highlight(self, theme):
+        return highlight_color(theme, self.tint)
 
     def _alpha(self, dc):
         return dc.alpha * (1.0 if self.is_enabled else dc.theme.disabled_alpha)
@@ -152,7 +163,7 @@ class RingSegment(Widget):
                                              width=theme.px(2.0), dash=theme.px(3.0), gap=theme.px(3.0))
             return
         band = dc.theme.px(3.0)
-        draw.ring_segment(*self.points(self.pr1 - band, self.pr1), with_alpha(dc.theme.accent, alpha))
+        draw.ring_segment(*self.points(self.pr1 - band, self.pr1), with_alpha(self.highlight(theme), alpha))
 
     def draw_self(self, dc):
         alpha = self.draw_frame(dc)

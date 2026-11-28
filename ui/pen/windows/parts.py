@@ -35,6 +35,7 @@ from ...kit import Dial, Group, Rect, RingSegment, Row, TextBlock, Widget
 from ...kit import anim, draw
 from ...kit.form import text_left
 from ...kit.geometry import ring_segment_points, round_strip
+from ...kit.ring import highlight_color
 from ...kit.theme import mix, with_alpha
 from ...kit.widget import _resolve
 from ..style import BUTTON_ROUND, PenButton, pen_fill
@@ -254,8 +255,8 @@ class DialCenter(Widget):
         fill, t = _pen_fill(dc, self, self.tint, base=theme.surface_dark, tint_amount=0.22)
         draw.circle(cx, cy, r, with_alpha(fill, alpha), rim=theme.edge_for(fill, alpha))
         if self.is_selected:
-            draw.circle_outline(cx, cy, r - theme.px(1.5), with_alpha(theme.accent_light, alpha),
-                                width=theme.px(2.0))
+            draw.circle_outline(cx, cy, r - theme.px(1.5),
+                                with_alpha(highlight_color(theme, self.tint), alpha), width=theme.px(2.0))
         elif t > 0.01:
             draw.circle_outline(cx, cy, r, with_alpha(theme.accent, t * alpha), width=theme.px(1.5))
         self.painter(dc, cx, cy, r * 1.6, alpha)

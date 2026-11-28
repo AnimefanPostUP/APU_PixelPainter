@@ -16,6 +16,7 @@ selected (like the pen menu's segments). Category tints are optional and light.
 from ..kit import Group, IconButton, Panel, Rect
 from ..kit import anim, draw
 from ..kit.form import text_left
+from ..kit.ring import highlight_color
 from ..kit.theme import mix, with_alpha
 from ..kit.widget import _resolve
 
@@ -29,7 +30,7 @@ DANGER = (0.85, 0.22, 0.22, 1.0)
 
 def pen_fill(dc, widget, tint=None, base=None, tint_amount=TINT_AMOUNT):
     """A pen-menu fill: the surface (``tint`` mixed in lightly), lighter while hovered /
-    pressed, accent-tinted while selected (see ``RingSegment._fill``). ``(fill, hover)``."""
+    pressed, highlight-tinted while selected (a brighter ``tint``) (see ``RingSegment._fill``). ``(fill, hover)``."""
     theme = dc.theme
     base = base or theme.surface
     if tint is not None:
@@ -38,7 +39,7 @@ def pen_fill(dc, widget, tint=None, base=None, tint_amount=TINT_AMOUNT):
     t = anim.ease_in_out(widget.hover_t)
     fill = mix(base, theme.surface_pressed if pressed else theme.surface_hover, t * 0.8)
     if widget.is_selected:
-        fill = mix(fill, theme.accent, 0.4)
+        fill = mix(fill, highlight_color(theme, tint), 0.4)
     return fill, t
 
 
