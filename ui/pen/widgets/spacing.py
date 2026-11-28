@@ -1,14 +1,15 @@
-"""The pen menu's spacing (model/spacing.py), one capsule along the circle at the bottom
-right: on the left the mode button (Once -> Fixed -> Time, its name written along the
-arc), right of it the mode's value as an arc slider showing just the number and unit
-(Once: pixels per stamp, Fixed: pixels between stamps, Time: ms between stamps; Time's
+"""The pen menu's spacing (model/spacing.py), one capsule along the circle at the top
+right: on the left the mode button (Constant -> Fixed -> Time, shown as an icon like
+Blender's NOCURVE / SNAP_INCREMENT / TEMP; a tap steps and a readout beside the menu names
+the new mode), right of it the mode's value as an arc slider showing just the number and
+unit (Constant: pixels per stamp, Fixed: pixels between stamps, Time: ms between stamps; Time's
 scale is two-part, model/spacing.slider_value). While dragged, a readout beside the
 menu gives the value's full name.
 """
 
 import math
 
-from ...kit import RingSegment, draw
+from ...kit import Rect, RingSegment, draw
 from ...kit.theme import with_alpha
 from ....model import spacing as spacing_model
 from ..windows.parts import FONT, ArcSlider
@@ -28,19 +29,75 @@ def _text_along_arc(segment, dc, text, alpha, size=FONT * 0.85):
                     theme.font_id)
 
 
-class SpacingModeButton(RingSegment):
-    """Once / Fixed / Time: a tap steps to the next (``actions.toggle_spacing``)."""
+def paint_constant(dc, x, y, size, alpha):
+    """Like Blender's NOCURVE: a flat line over a baseline (the same every pixel)."""
+    theme = dc.theme
+    s = size * 0.5
+    ink = with_alpha(theme.text, 0.92 * alpha)
+    width = max(1.0, theme.px(1.6))
+    draw.polyline([(x - s, y + s * 0.15), (x + s, y + s * 0.15)], ink, width)
+    for px in (x - s, x + s):
+        draw.circle(px, y + s * 0.15, width * 1.3, ink, segments=10)
+    draw.polyline([(x - s, y - s * 0.55), (x + s, y - s * 0.55)], with_alpha(theme.text_muted, 0.6 * alpha),
+                  max(1.0, theme.px(1.0)))
 
-    def __init__(self, actions, **kwargs):
+
+def paint_increment(dc, x, y, size, alpha):
+    """Like Blender's SNAP_INCREMENT: a grid of cells, the steps along it filled."""
+    theme = dc.theme
+    cell = size * 0.3
+    gap = cell * 0.22
+    ink = with_alpha(theme.text, 0.92 * alpha)
+    rim = with_alpha(theme.text_muted, 0.7 * alpha)
+    for i in range(3):
+        for j in range(3):
+            r = Rect.from_center(x + (i - 1) * cell, y + (j - 1) * cell, cell - gap, cell - gap)
+            if i == j:
+                draw.rect(r, ink)
+            else:
+                draw.rect_outline(r, rim, width=max(1.0, theme.px(1.0)))
+
+
+def paint_stopwatch(dc, x, y, size, alpha):
+    """Like Blender's TEMP: a stopwatch."""
+    theme = dc.theme
+    r = size * 0.4
+    cy = y - r * 0.12
+    ink = with_alpha(theme.text, 0.92 * alpha)
+    width = max(1.0, theme.px(1.5))
+    draw.circle_outline(x, cy, r, ink, width=width)
+    draw.rect(Rect.from_center(x, cy + r * 1.22, r * 0.5, r * 0.22), ink)          # the button on top
+    draw.polyline([(x, cy + r), (x, cy + r * 1.12)], ink, width)
+    draw.polyline([(x, cy), (x, cy + r * 0.68)], ink, width)                      # the hands
+    draw.polyline([(x, cy), (x + r * 0.5, cy - r * 0.18)], ink, width)
+
+
+MODE_PAINTERS = {'PIXEL': paint_constant, 'FREE': paint_increment, 'TIME': paint_stopwatch}
+
+
+class SpacingModeButton(RingSegment):
+    """Constant / Fixed / Time, as an icon: a tap steps to the next (``actions.toggle_spacing``),
+    then ``on_changed()`` (e.g. the readout naming the new mode)."""
+
+    def __init__(self, actions, on_changed=None, **kwargs):
         self.actions = actions
-        super().__init__("", on_click=actions.toggle_spacing, **kwargs)
+
+        def step():
+            actions.toggle_spacing()
+            if on_changed is not None:
+                on_changed()
+        super().__init__("", on_click=step, **kwargs)
 
     def draw_content(self, dc, alpha):
         try:
-            text = spacing_model.MODE_LABELS.get(self.actions.spacing(), "Fixed")
+            mode = self.actions.spacing()
         except Exception:
-            text = "Fixed"
-        _text_along_arc(self, dc, text, alpha)
+            mode = spacing_model.DEFAULT_MODE
+        painter = MODE_PAINTERS.get(mode, paint_increment)
+        x, y = self.middle()
+        size = min(self.content_size(), dc.theme.px(20.0))
+        if size > 2.0:
+            painter(dc, x, y, size, alpha)
 
 
 class SpacingSlider(ArcSlider):

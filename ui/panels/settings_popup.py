@@ -113,7 +113,7 @@ def _draw_tools(layout, context):
     row = box.row(align=True)
     row.prop(wm, mode_prop, expand=True)
     box.prop(wm, value_prop)
-    _hints(layout, ("Once: every pixel once, no build-up; px per stamp.",
+    _hints(layout, ("Constant: every pixel once, no build-up; px per stamp.",
                     "Fixed: builds up, a stamp every N px.",
                     "Time: a stamp every Interval ms while held.",
                     "Per tool: every tool keeps its own spacing."))

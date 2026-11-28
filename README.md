@@ -22,7 +22,7 @@ Paint in the 3D Viewport (Texture Paint mode) with pixel-exact brushes: every st
 
 ## Tools
 
-Circle, Square, Line, Spray, Eraser, Smooth, Smear, Select (copy / paste) and Mask. Per tool falloff, strength, alpha and blend mode. Once, Fixed or Time spacing per tool, and Alpha Lock (protects transparent pixels).
+Circle, Square, Line, Spray, Eraser, Smooth, Smear, Select (copy / paste) and Mask. Per tool falloff, strength, alpha and blend mode. Constant, Fixed or Time spacing per tool, and Alpha Lock (protects transparent pixels).
 
 <!-- Screenshot: tools / brush outline on a model -->
 <img width="307" height="231" alt="image" src="https://github.com/user-attachments/assets/78204197-4436-4759-b0dc-7952801d390b" />
@@ -112,7 +112,7 @@ In Selection mode:
 
 The N-panel and the settings popup contain:
 
-- **Spacing** (bottom right, per tool; *Spacing per tool* off in the settings: one for all): the button on the left steps *Once* → *Fixed* → *Time*, the slider right of it shows its value. *Once* paints every pixel once per stroke, no build-up (value: pixels per stamp); *Fixed* builds up with a stamp every N pixels (1 = every pixel); *Time* stamps every N ms while held, also standing still (airbrush; the first 60 % of the slider cover up to 100 ms).
+- **Spacing** (top right, per tool; *Spacing per tool* off in the settings: one for all): the button on the left (an icon) steps *Constant* → *Fixed* → *Time* (a readout beside the menu names the new mode), the slider right of it shows its value. *Constant* paints every pixel once per stroke, no build-up (value: pixels per stamp); *Fixed* builds up with a stamp every N pixels (1 = every pixel); *Time* stamps every N ms while held, also standing still (airbrush; the first 60 % of the slider cover up to 100 ms).
 - **Shared settings**: whether tools share global Size, Strength, Alpha and Modifier, or keep their own.
 - **Pen UI**: menu side, Reset Pen UI, color preview, Drag Colors, pressure mapping.
 - **Saving**: Auto / Pack / File, optionally saving the .blend afterwards.

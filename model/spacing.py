@@ -1,4 +1,4 @@
-"""Stroke spacing (pure, no Blender): when a stroke stamps. Shown as "Once" (PIXEL),
+"""Stroke spacing (pure, no Blender): when a stroke stamps. Shown as "Constant" (PIXEL),
 "Fixed" (FREE) and "Time" (TIME); the ids stay as they were (saved settings).
 
 * ``PIXEL``: once per new pixel, no build-up within a stroke (the brushes keep the
@@ -23,11 +23,13 @@ DEFAULTS = {'PIXEL': 1, 'FREE': 1, 'TIME': 100}
 RANGES = {'PIXEL': (1, 32), 'FREE': (1, 64), 'TIME': (16, 1000)}
 LABELS = {'PIXEL': "Step", 'FREE': "Spacing", 'TIME': "Interval"}
 UNITS = {'PIXEL': "px", 'FREE': "px", 'TIME': "ms"}
-MODE_LABELS = {'PIXEL': "Once", 'FREE': "Fixed", 'TIME': "Time"}
+MODE_LABELS = {'PIXEL': "Constant", 'FREE': "Fixed", 'TIME': "Time"}
+# Blender's icons for the modes (the panels; the pen menu paints lookalikes).
+MODE_ICONS = {'PIXEL': 'NOCURVE', 'FREE': 'SNAP_INCREMENT', 'TIME': 'TEMP'}
 
 
 def next_mode(mode):
-    """Once -> Fixed -> Time -> Once."""
+    """Constant -> Fixed -> Time -> Constant."""
     return MODES[(MODES.index(mode) + 1) % len(MODES)] if mode in MODES else DEFAULT_MODE
 
 

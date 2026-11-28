@@ -324,5 +324,6 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         with draw.blend_mode('ALPHA'):
             self._draw_drag_readout()
             self._draw_arm_hint()
+            self._draw_spacing_flash()
             self._draw_color_drag()
 

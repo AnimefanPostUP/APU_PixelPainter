@@ -147,12 +147,13 @@ class DialControls:
                         selected=a.alpha_lock, on_click=a.toggle_alpha_lock),
         ], *BRUSH_MODE_RING, *BRUSH_MODE_ARC, tint=TINT_ALPHA_LOCK)
 
-        # Top right, below Alphalock: the spacing as one capsule -- the mode button (Once /
-        # Fixed / Time, a tap steps) on the left, the value slider (just "4 px" / "100 ms";
+        # Top right, below Alphalock: the spacing as one capsule -- the mode button (Constant /
+        # Fixed / Time as an icon; a tap steps, a readout names the new mode) on the left, the value slider (just "4 px" / "100 ms";
         # grows left to right) right of it.
         self.spacing_slider = SpacingSlider(a, key='SPACING_VALUE', fill_color=(*TINT_SPACING, 1.0),
                                             enabled=a.spacing_uses_value, reverse=True)
-        spacing_mode = SpacingModeButton(a, key='SPACING')
+        spacing_mode = SpacingModeButton(a, key='SPACING', on_changed=self.flash_spacing)
+        self.spacing_mode_button = spacing_mode
         _add_capsule(dial, [self.spacing_slider, spacing_mode], *SPACING_RING, *SPACING_ARC,
                      weights=SPACING_WEIGHTS, tint=TINT_SPACING)
         for seg in (spacing_mode, self.spacing_slider):

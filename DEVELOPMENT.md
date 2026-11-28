@@ -418,7 +418,7 @@ When a stroke stamps, per tool (`pixel_painter_<TOOL>_spacing` + `_spacing_step`
 global `pixel_painter_spacing` / ... instead). `SettingsService.get_tool_spacing` /
 `set_tool_spacing` / `spacing_props` resolve which properties apply.
 
-* `PIXEL` (Once): once per new pixel, no build-up (the brushes' `env.spacing == 'PIXEL'` paths);
+* `PIXEL` (Constant): once per new pixel, no build-up (the brushes' `env.spacing == 'PIXEL'` paths);
   value = pixels per stamp. `FREE` (Fixed): builds up; value = pixels between stamps. Defaults:
   Fixed, 1 px (the old behaviour). Values above 1: `StrokeTool.paint` thins the step's
   path with `spacing.thin` (Pixel: path pixels walked, Free: true distance; the walked
@@ -428,7 +428,7 @@ global `pixel_painter_spacing` / ... instead). `SettingsService.get_tool_spacing
   `on_tick`, forwarded to stand-ins by `TemporaryToolSwitch`) stamps at the cursor
   whenever `spacing.due` (state `spacing_last_time`), no path between stamps.
 * Tools with `respects_pixel_spacing = False` (Line) ignore step / spacing / time.
-* Shown as *Once* (`PIXEL`), *Fixed* (`FREE`), *Time* (`TIME`): `spacing.MODE_LABELS`; the
+* Shown as *Constant* (`PIXEL`), *Fixed* (`FREE`), *Time* (`TIME`): `spacing.MODE_LABELS`; the
   ids stay (saved settings).
 * Pen menu, bottom right outside the palette bands, one capsule along the circle
   (`SPACING_RING` -- as deep as the Alphalock capsule --, `SPACING_ARC`, kept inside the

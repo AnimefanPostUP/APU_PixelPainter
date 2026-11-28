@@ -3,6 +3,7 @@
 from bpy.types import Panel
 
 from ...model import falloff
+from ...model import spacing as spacing_model
 from ...tools.catalog import TOOLS, falloff_property_for
 
 
@@ -26,8 +27,9 @@ def _spacing_props(wm):
 def _draw_spacing_row(layout, wm, value_text=None):
     mode_prop, value_prop = _spacing_props(wm)
     row = layout.row(align=True)
-    for mode, label in (('PIXEL', "Once"), ('FREE', "Fixed"), ('TIME', "Time")):
-        row.prop_enum(wm, mode_prop, mode, text=label)
+    for mode in spacing_model.MODES:
+        row.prop_enum(wm, mode_prop, mode, text=spacing_model.MODE_LABELS[mode],
+                      icon=spacing_model.MODE_ICONS[mode])
     row.prop(wm, value_prop, text=value_text)
 
 

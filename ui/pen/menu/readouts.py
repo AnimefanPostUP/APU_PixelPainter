@@ -3,10 +3,14 @@ and size previews, the dragged color, the picker hint.
 """
 
 
+import time
+
 from ...kit import Rect
-from ...kit import draw
+from ...kit import anim, draw
+from ...kit.theme import with_alpha
 from ....model import falloff
-from ..metrics import ARM_HINTS, CHANNEL_LABELS, FALLOFF_PREVIEW_SIZE, FLYOUT_GAP, MASK_PICK_HINT, TINT_MASK
+from ....model import spacing as spacing_model
+from ..metrics import SPACING_FLASH, TINT_SPACING, ARM_HINTS, CHANNEL_LABELS, FALLOFF_PREVIEW_SIZE, FLYOUT_GAP, MASK_PICK_HINT, TINT_MASK
 from ..windows.palettes import draw_palette_cells
 
 
@@ -19,7 +23,7 @@ class Readouts:
         region_width = self._args[0] if self._args else 0.0
         return rect.x1 + gap if rect.cx < region_width * 0.5 else rect.x0 - gap - width
 
-    def _pill(self, text, rect, cy, font_size, border):
+    def _pill(self, text, rect, cy, font_size, border, alpha=1.0):
         """Readout box beside ``rect`` (toward the editor's middle), centered at ``cy``."""
         theme = self.overlay.theme
         size = theme.px(font_size)
@@ -27,10 +31,37 @@ class Readouts:
         pad = theme.px(8.0)
         w, h = tw + pad * 2.0, size + pad * 2.0
         box = Rect.from_size(self._beside(rect, w), cy - h * 0.5, w, h)
-        draw.rect(box, theme.surface_dark)
-        draw.rect_outline(box, border, width=theme.px(1.0))
-        draw.text_centered(text, box.cx, box.cy, size, theme.text, theme.font_id)
+
+        def faded(color):
+            return with_alpha(color, (color[3] if len(color) > 3 else 1.0) * alpha)
+        draw.rect(box, faded(theme.surface_dark))
+        draw.rect_outline(box, faded(border), width=theme.px(1.0))
+        draw.text_centered(text, box.cx, box.cy, size, faded(theme.text), theme.font_id)
         return box
+
+    _spacing_flash_at = None
+
+    def flash_spacing(self):
+        """Show the spacing mode's name beside the menu for a moment (after a tap on the mode)."""
+        self._spacing_flash_at = time.perf_counter()
+        anim.request_frame()
+
+    def _draw_spacing_flash(self):
+        if self._spacing_flash_at is None or self.menu.collapsed:
+            return
+        shown, fade = SPACING_FLASH
+        t = time.perf_counter() - self._spacing_flash_at
+        if t >= shown + fade:
+            self._spacing_flash_at = None
+            return
+        anim.request_frame()
+        alpha = 1.0 if t <= shown else 1.0 - anim.ease_in((t - shown) / fade)
+        try:
+            mode = self.actions.spacing()
+        except Exception:
+            return
+        text = f"Spacing: {spacing_model.MODE_LABELS.get(mode, mode)}"
+        self._pill(text, self.menu.rect, self.spacing_mode_button.rect.cy, 14.0, (*TINT_SPACING, 1.0), alpha)
 
     def _draw_drag_readout(self):
         theme = self.overlay.theme

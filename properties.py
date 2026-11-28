@@ -143,9 +143,10 @@ def _factor(name, default, **kwargs):
 
 
 SPACING_ITEMS = [
-    ('PIXEL', "Once", "Every pixel once per stroke, no build-up; the value = pixels per stamp"),
-    ('FREE', "Fixed", "A stamp every fixed number of pixels, building up; the value = pixels between stamps"),
-    ('TIME', "Time", "A stamp every Interval milliseconds while held, also standing still (airbrush)"),
+    ('PIXEL', "Constant", "Every pixel once per stroke, no build-up; the value = pixels per stamp", 'NOCURVE', 0),
+    ('FREE', "Fixed", "A stamp every fixed number of pixels, building up; the value = pixels between stamps",
+     'SNAP_INCREMENT', 1),
+    ('TIME', "Time", "A stamp every Interval milliseconds while held, also standing still (airbrush)", 'TEMP', 2),
 ]
 
 

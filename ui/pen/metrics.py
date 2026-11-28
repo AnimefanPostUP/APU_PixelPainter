@@ -42,6 +42,7 @@ CHANNEL_LABELS = {'size': "Size", 'strength': "Strength", 'alpha': "Alpha", 'mod
 SLIDERS = (('modifier', "M", (0.84, 0.95, 0.36, 1.0)),
            ('alpha', "A", (0.80, 0.83, 0.90, 1.0)),
            ('strength', "S", (0.96, 0.38, 0.47, 1.0)))
+SPACING_FLASH = (1.0, 0.4)            # the mode readout after a tap: seconds shown, then fading
 ARM_HINTS = {'EYEDROPPER_PRIMARY': "Tap canvas: pick the primary color",
              'EYEDROPPER_SECONDARY': "Tap canvas: pick the secondary color"}
 # Blend flyout columns after Favorites (titles as in the Shift+W pie).
@@ -131,7 +132,7 @@ BRUSH_MODE_RING = (COLOR_CORNER_INNER, COLOR_CORNER_INNER + 26.0)
 PALETTES_DROP_TOP = CORNER_INNER + PALETTE_DEPTH + DIAL_GAP   # the palette band's outer edge
 PALETTES_DROP_ANGLE = (COLOR_WHEEL_ARC[0] + COLOR_WHEEL_ARC[1]) * 0.5
 # Top right, below Alphalock: the spacing as one capsule (a group like Windows / Save / Grid)
-# -- on the left the mode button (Once / Fixed / Time), right of it the mode's value slider
+# -- on the left the mode button (Constant / Fixed / Time), right of it the mode's value slider
 # (px / ms; grows left to right).
 SPACING_RING = BRUSH_MODE_RING
 SPACING_ARC = (22.0, 48.0)
