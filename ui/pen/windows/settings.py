@@ -37,6 +37,7 @@ TINT_KEYS = (0.85, 0.80, 0.45)
 TINT_PERFORMANCE = (0.45, 0.85, 0.55)
 
 CHANNELS = (('size', "Size"), ('strength', "Strength"), ('alpha', "Alpha"), ('modifier', "Modifier"))
+TOOL_CHANNELS = CHANNELS + (('jitter', "Jitter"),)   # per tool, or the global value
 FAVORITE_GROUPS = (("Common", 'COMMON'), ("Contrast", 'CONTRAST'), ("Math", 'MATH'), ("HSL / HSV", 'HSL'))
 SHORTCUTS = (
     ("Painting", (("LMB", "Paint with the primary color"), ("RMB", "Paint with the secondary color"),
@@ -269,7 +270,7 @@ class SettingsMenu:
                              on_click=lambda t=tool.tool_id: a.select_tool(t))
                       for tool in a.tools()], columns=4, gap=6.0)
         rows = []
-        for channel, label in CHANNELS:
+        for channel, label in TOOL_CHANNELS:
             use_global = lambda c=channel: f"{a.active_tool()}_use_global_{c}"
             value = lambda c=channel: f"{a.active_tool()}_{c}"
             toggle = PenButton("Global", layout='row', size=(62.0, 24.0), key=f"SET_GLOBAL_{channel}".upper(),
@@ -277,7 +278,7 @@ class SettingsMenu:
                                 on_click=lambda g=use_global: a.wm_set(g(), not a.wm_get(g())))
             slider = self._slider(value, label, size=(PAGE_WIDTH - 90.0, 24.0), fill_color=(*TINT_TOOLS, 1.0),
                                   enabled=lambda g=use_global: not a.wm_get(g(), True),
-                                  step=1 if channel == 'size' else None, key=f"SET_VALUE_{channel}".upper())
+                                  step=1 if channel in ('size', 'jitter') else None, key=f"SET_VALUE_{channel}".upper())
             rows.append(Row([toggle, slider], gap=6.0))
         rows.append(self._hint(("Global: the tool uses the shared value.",)))
         rows.append(self._toggle('spacing_per_tool', "Spacing per tool", size=(140.0, 26.0)))

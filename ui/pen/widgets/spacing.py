@@ -75,6 +75,44 @@ def paint_stopwatch(dc, x, y, size, alpha):
 MODE_PAINTERS = {'PIXEL': paint_constant, 'FREE': paint_increment, 'TIME': paint_stopwatch}
 
 
+def paint_jitter(dc, x, y, size, alpha):
+    """Scattered dots around a center dot (the jitter's distribution)."""
+    theme = dc.theme
+    r = size * 0.42
+    ink = with_alpha(theme.text, 0.92 * alpha)
+    dot = max(1.0, size * 0.07)
+    draw.circle(x, y, dot * 1.3, ink, segments=10)
+    for angle, d in ((20, 0.55), (95, 0.9), (150, 0.45), (215, 0.85), (290, 0.6), (340, 1.0), (60, 0.3)):
+        a = math.radians(angle)
+        draw.circle(x + math.cos(a) * r * d, y + math.sin(a) * r * d, dot, with_alpha(theme.text, 0.75 * alpha),
+                    segments=8)
+    draw.circle_outline(x, y, r + dot, with_alpha(theme.text_muted, 0.5 * alpha), width=max(1.0, theme.px(1.0)))
+
+
+class JitterSlider(ArcSlider):
+    """The jitter radius (``actions.jitter`` / ``set_jitter``): the band, then just the value
+    ("3 px" / "Off") along the arc; the readout beside the menu names it while dragged."""
+
+    def __init__(self, actions, **kwargs):
+        self.actions = actions
+        super().__init__("Jitter", value=actions.jitter, on_value=actions.set_jitter,
+                         value_range=actions.jitter_range, fmt=actions.jitter_text, **kwargs)
+
+    def drag_update(self, x, y):
+        lo, hi = self._range()
+        self.on_value(int(round(lo + self.fraction_at(x, y) * (hi - lo))))
+
+    def draw_self(self, dc):
+        label, self.label = self.label, ""
+        fmt, self.fmt = self.fmt, (lambda _v: "")
+        try:
+            super().draw_self(dc)
+        finally:
+            self.label, self.fmt = label, fmt
+        alpha = dc.alpha * (1.0 if self.is_enabled else dc.theme.disabled_alpha)
+        _text_along_arc(self, dc, self.value_text(), alpha)
+
+
 class SpacingModeButton(RingSegment):
     """Constant / Fixed / Time, as an icon: a tap steps to the next (``actions.toggle_spacing``),
     then ``on_changed()`` (e.g. the readout naming the new mode)."""

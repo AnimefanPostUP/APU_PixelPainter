@@ -113,6 +113,7 @@ In Selection mode:
 The N-panel and the settings popup contain:
 
 - **Spacing** (top right, per tool; *Spacing per tool* off in the settings: one for all): the button on the left (an icon) steps *Constant* → *Fixed* → *Time* (a readout beside the menu names the new mode), the slider right of it shows its value. *Constant* paints every pixel once per stroke, no build-up (value: pixels per stamp); *Fixed* builds up with a stamp every N pixels (1 = every pixel); *Time* stamps every N ms while held, also standing still (airbrush; the first 60 % of the slider cover up to 100 ms).
+- **Jitter** (top right, below the spacing): every stamp lands at random within the radius (the slider; 0 = off) of its place on the stroke. Every tool uses the global radius until its *Global* switch (settings > Tools) is turned off. The button left of the slider opens the distribution curve: left = on the stroke, right = at the radius, up = more stamps there (presets: Even, Center, Edge, Ring).
 - **Shared settings**: whether tools share global Size, Strength, Alpha and Modifier, or keep their own.
 - **Pen UI**: menu side, Reset Pen UI, color preview, Drag Colors, pressure mapping.
 - **Saving**: Auto / Pack / File, optionally saving the .blend afterwards.

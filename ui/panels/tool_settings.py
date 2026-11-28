@@ -36,6 +36,20 @@ def _draw_spacing_row(layout, wm, value_text=None):
 def _draw_spacing_buttons(layout, wm):
     layout.label(text="Spacing" + (" (this tool)" if getattr(wm, 'pixel_painter_spacing_per_tool', True) else ""))
     _draw_spacing_row(layout, wm, value_text="")
+    _draw_jitter_row(layout, wm)
+
+
+def _draw_jitter_row(layout, wm):
+    """Jitter (model/jitter.py): Global (the shared radius) or the tool's own."""
+    tool = wm.pixel_painter_mode
+    use_global = f'pixel_painter_{tool}_use_global_jitter'
+    if not hasattr(wm, use_global):
+        layout.prop(wm, 'pixel_painter_jitter')
+        return
+    row = layout.row(align=True)
+    row.prop(wm, use_global, text="Global", toggle=True)
+    row.prop(wm, 'pixel_painter_jitter' if getattr(wm, use_global) else f'pixel_painter_{tool}_jitter',
+             text="Jitter")
 
 
 def _is_view3d(context):

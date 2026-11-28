@@ -8,10 +8,10 @@ from ...kit import clipboard
 from ...kit.color_models import parse_color, to_hex
 from ..icons.settings import icon_layout
 from ..style import PenButton, PenFlyoutButton, PenPanel
-from ....model import blend_modes, falloff
+from ....model import blend_modes, falloff, jitter as jitter_model
 from ..widgets.blend import StarButton
 from ..icons.menu import paint_sliders
-from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS, BLEND_STAR_GAP, BLEND_STAR_SIZE, COLOR_SHAPES, CURVE_EDITOR_SIZE, CURVE_HINTS, CURVE_MODES, CURVE_PRESET_COLUMNS, CURVE_PRESET_SIZE, TINT_CUSTOM
+from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS, BLEND_STAR_GAP, BLEND_STAR_SIZE, COLOR_SHAPES, CURVE_EDITOR_SIZE, CURVE_HINTS, CURVE_MODES, CURVE_PRESET_COLUMNS, CURVE_PRESET_SIZE, JITTER_CURVE_SIZE, TINT_CUSTOM, TINT_JITTER
 from ..windows.frame import HintLabel
 
 
@@ -122,6 +122,28 @@ class Flyouts:
                                 Label("Load a preset", size=9.0),
                                 Grid(presets, columns=CURVE_PRESET_COLUMNS, gap=4.0)], gap=6.0),
                         title="Custom Falloff", padding=8.0)
+
+    def _build_jitter_flyout(self):
+        """The jitter's distribution: where around the path the stamps land (x = distance,
+        y = how likely), Move / Add / Draw like the falloff curve, and presets."""
+        a = self.actions
+        editor = CurveEditor(a.jitter_curve_points, a.set_jitter_curve_points,
+                             mode=lambda: self.curve_mode, size=JITTER_CURVE_SIZE,
+                             curve_color=(*TINT_JITTER, 1.0), key='JITTER_EDITOR')
+
+        def mode_button(mode, label):
+            return PenButton(label, key=f"JITTER_{mode}", size=(52.0, 26.0),
+                             selected=lambda: self.curve_mode == mode,
+                             on_click=lambda: setattr(self, 'curve_mode', mode))
+
+        buttons = [mode_button(mode, label) for mode, label in CURVE_MODES]
+        buttons.append(PenButton("Reset", key='JITTER_RESET', size=(52.0, 26.0), on_click=a.reset_jitter_curve))
+        presets = [PenButton(label, key=f"JITTER_PRESET_{pid}", size=(52.0, 24.0), font_size=9.0,
+                             on_click=lambda p=pid: a.load_jitter_preset(p))
+                   for pid, label, _points in jitter_model.PRESETS]
+        hint = HintLabel(lambda: "Left: on the path, right: at the radius; up: more stamps", size=9.0)
+        return PenPanel(Column([editor, Row(buttons, gap=4.0), hint, Row(presets, gap=4.0)], gap=6.0),
+                        title="Jitter Distribution", padding=8.0)
 
     def _flyout_action(self, fn):
         def _run():

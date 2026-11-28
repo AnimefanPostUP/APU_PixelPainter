@@ -9,6 +9,7 @@ import bpy
 
 from .model import blend_modes
 from .model import falloff
+from .model import jitter as jitter_model
 from .model import spacing as spacing_model
 from .tools.catalog import TOOLS
 from .tools.registry import SETTING_CHANNELS
@@ -155,6 +156,12 @@ def _spacing_mode_property(name):
                                   default=spacing_model.DEFAULT_MODE, update=_persist)
 
 
+def _jitter_property(name):
+    return bpy.props.IntProperty(
+        name=name, description="Stamps land at random within this many pixels of the stroke (0 = off)",
+        min=0, max=jitter_model.MAX_RADIUS, soft_max=jitter_model.SLIDER_MAX, default=0, update=_persist)
+
+
 def _spacing_value_properties(prefix, name):
     """``{prefix}spacing_step`` / ``_distance`` / ``_interval`` (model/spacing.py)."""
     out = {}
@@ -217,6 +224,11 @@ def _static_properties():
             min=0.01, max=1.0, default=0.1, subtype='FACTOR', update=_persist),
         'spacing': _spacing_mode_property("Spacing"),
         **_spacing_value_properties('', "Spacing"),
+        'jitter': _jitter_property("Jitter"),
+        'jitter_curve': bpy.props.StringProperty(
+            name="Jitter Distribution",
+            description="Where jittered stamps land: x = distance from the path, y = how likely (\"x,y;x,y\")",
+            default=jitter_model.DEFAULT_TEXT, update=_persist),
         'spacing_per_tool': bpy.props.BoolProperty(
             name="Spacing per Tool",
             description="Every tool keeps its own spacing mode and values (off: all tools share one)",
@@ -515,6 +527,7 @@ def tool_property_names(tool_id):
         for suffix in suffixes:
             names.append(f'{PREFIX}{tool_id}_{channel}{suffix}')
             names.append(f'{PREFIX}{tool_id}_use_global_{channel}{suffix}')
+    names += [f'{PREFIX}{tool_id}_jitter', f'{PREFIX}{tool_id}_use_global_jitter']
     return names
 
 
@@ -527,6 +540,9 @@ def tool_property_defaults(tool_id):
         for suffix in suffixes:
             defaults[f'{PREFIX}{tool_id}_{channel}{suffix}'] = CHANNEL_VALUE_DEFAULTS[channel]
             defaults[f'{PREFIX}{tool_id}_use_global_{channel}{suffix}'] = use_global
+    # Jitter: every tool uses the global radius until its own is switched on.
+    defaults[f'{PREFIX}{tool_id}_jitter'] = 0
+    defaults[f'{PREFIX}{tool_id}_use_global_jitter'] = True
     return defaults
 
 
@@ -539,6 +555,8 @@ def _tool_properties(tool):
             props[short] = bpy.props.BoolProperty(name=nice, default=default, update=_persist)
         elif name.endswith('_size'):
             props[short] = bpy.props.IntProperty(name=nice, min=0, max=64, default=default, update=_persist)
+        elif name.endswith('_jitter'):
+            props[short] = _jitter_property(nice)
         else:
             props[short] = _factor(nice, default, update=_persist)
     # Spacing: its own mode and values per tool (unless 'spacing_per_tool' is off).
@@ -630,6 +648,8 @@ def reset_tool_settings(wm):
     wm.pixel_painter_spray_strength = 0.1
     wm.pixel_painter_spacing = spacing_model.DEFAULT_MODE
     wm.pixel_painter_spacing_per_tool = True
+    wm.pixel_painter_jitter = 0
+    wm.pixel_painter_jitter_curve = jitter_model.DEFAULT_TEXT
     wm.pixel_painter_modifier = 0.5
     wm.pixel_painter_global_modifier = 0.5
     wm.pixel_painter_global_strength = 1.0

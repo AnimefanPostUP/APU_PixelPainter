@@ -7,7 +7,7 @@ from ..core.view3d import footprint, islands as v3d_islands, patch, stroke_path
 from ..core.framework import Shortcut
 from ..utils import blender_utils, math_utils, pixel_io
 from ..utils.settings_service import set_if_changed
-from ..model import color_history, spacing as spacing_model, tertiary_color
+from ..model import color_history, jitter as jitter_model, spacing as spacing_model, tertiary_color
 from .mask import data as mask_data
 from .mask import guard as mask_guard
 from .pen import pressure as pen_pressure
@@ -354,6 +354,12 @@ class StrokeTool(ToolBase):
                     env.mark_painted()      # nothing due yet: the path goes on from here
                     return
                 env.interpolation_steps = lambda: list(stamps)
+            # Jitter: every stamp lands at random near its place on the path (model/jitter.py).
+            jitter = settings.get_tool_jitter(context, mode)
+            if jitter > 0:
+                jittered = jitter_model.jitter_steps(env.interpolation_steps(), jitter,
+                                                     settings.get_jitter_curve(context), w, h)
+                env.interpolation_steps = lambda: list(jittered)
 
         # Paint mask: protected pixels are put back after the draw step (every tool alike),
         # only inside the region the step can have written (tools/mask/guard.py).

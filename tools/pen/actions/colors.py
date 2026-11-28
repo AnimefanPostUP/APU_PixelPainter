@@ -4,7 +4,7 @@ gradient) and the color history.
 
 
 
-from ....model import color_history, spacing as spacing_model, tertiary_color
+from ....model import color_history, jitter as jitter_model, spacing as spacing_model, tertiary_color
 
 
 class ColorActions:
@@ -116,6 +116,40 @@ class ColorActions:
             return bool(getattr(self.registry.get(self.active_tool()), 'respects_pixel_spacing', True))
         except Exception:
             return True
+
+    # ---- jitter (model/jitter.py): the global radius unless the tool uses its own ----------
+
+    def jitter(self):
+        ctx = self._c()
+        return ctx.settings.get_tool_jitter(ctx.context, self.active_tool())
+
+    def set_jitter(self, value):
+        ctx = self._c()
+        ctx.settings.set_tool_jitter(ctx.context, self.active_tool(), value)
+
+    def jitter_range(self):
+        return 0, jitter_model.SLIDER_MAX
+
+    def jitter_text(self, value=None):
+        return jitter_model.value_text(int(round(self.jitter() if value is None else value)))
+
+    def jitter_curve_points(self):
+        ctx = self._c()
+        return ctx.settings.get_jitter_curve(ctx.context)
+
+    def set_jitter_curve_points(self, points):
+        if len(points) < 2:
+            return
+        ctx = self._c()
+        ctx.settings.set_jitter_curve(ctx.context, [tuple(p[:2]) for p in points])
+
+    def load_jitter_preset(self, preset_id):
+        for pid, _label, points in jitter_model.PRESETS:
+            if pid == preset_id:
+                self.set_jitter_curve_points(points)
+
+    def reset_jitter_curve(self):
+        self.set_jitter_curve_points(jitter_model.DEFAULT_CURVE)
 
     def alpha_lock(self):
         return bool(getattr(self._c().wm, 'pixel_painter_protect_transparent', False))

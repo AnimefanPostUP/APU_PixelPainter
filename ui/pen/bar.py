@@ -59,9 +59,10 @@ everything here works with press, drag and release only.
   bottom left, a capsule (an arc band with round ends) along the circle: *Windows* (opens the Windows ring on the press), *Save* (saves /
   packs the painted image as set in settings > Pen > Save Image; a green dot
   while it has unsaved changes) and the pixel *Grid* (opacity %; tap: on / off,
-  drag up / down: opacity). Top right, past the color history, a
-  capsule with the *spacing* (mode button + value slider) and above it one with
-  *Alphalock* (protect transparent pixels).
+  drag up / down: opacity). Top right, past the color history, from the bottom:
+  the *jitter* capsule (the distribution button -- opens its curve flyout -- and the
+  radius slider), the *spacing* capsule (mode button + value slider) and *Alphalock*
+  (protect transparent pixels).
 * **Palettes** are stored per project (in the .blend); the library window
   (``ui/pen/windows/palettes.py``) imports / exports them to ``palettes.json`` and the
   clipboard -- project and library are not synced. *From image...* turns an
@@ -183,6 +184,8 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.curve_flyout.visible = False
         self.shape_flyout = self._build_shape_flyout()
         self.shape_flyout.visible = False
+        self.jitter_flyout = self._build_jitter_flyout()
+        self.jitter_flyout.visible = False
         self.settings_menu = SettingsMenu(self)
         self.library_menu = PaletteLibrary(self)
         self.backup_menu = BackupMenu(self)
@@ -192,7 +195,8 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
                                  CornerButton('CLOSE', key='HIDE', on_click=lambda: self.set_collapsed(True)),
                                  tab=tab, lock_bottom=True,   # top left: the tertiary bubble
                                  shape=lambda panel, theme: [dial_star(panel.content, theme.px(SHAPE_PAD))])
-        self.root = MenuLayer(self.menu, [self.blend_flyout, self.curve_flyout, self.shape_flyout],
+        self.root = MenuLayer(self.menu, [self.blend_flyout, self.curve_flyout, self.shape_flyout,
+                                           self.jitter_flyout],
                                self.confirm_dialog.panel)
         self.overlay = Overlay(self.root, modal=False, animate=False)
 

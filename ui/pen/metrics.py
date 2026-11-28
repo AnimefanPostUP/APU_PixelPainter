@@ -70,10 +70,10 @@ TOOL_ARC = (90.0, 210.0)       # tools, half in each ring
 HISTORY_ARC = (210.0, 322.5)   # Undo / Redo (inner ring)
 FAVORITES_ARC = HISTORY_ARC    # the favorite blend modes (outer ring)
 FAVORITE_ROWS = 2              # the favorites split into this many rings (the outer one takes the odd one)
-# Top-right corner, past the color history, two capsules (arc bands with round ends; radii:
-# BRUSH_MODE_RING, below): the spacing (lower, toward the right) and Alphalock above it. The
+# Top-right corner, past the color history, three capsules (arc bands with round ends; radii:
+# BRUSH_MODE_RING, below): from the bottom the jitter, the spacing and Alphalock. The
 # arcs keep the capsules' outer corners inside the menu's square.
-BRUSH_MODE_ARC = (50.0, 66.0)          # Alphalock
+BRUSH_MODE_ARC = (60.0, 71.0)          # Alphalock
 BLEND_GRADIENT = ((0.16, 0.16, 0.16), (0.47, 0.47, 0.47))   # the Blend button: dark gray -> mid gray
 INNER_FILL = (0.26, 0.26, 0.26, 0.95)   # the inner ring is a bit lighter than the outer
 # Category tints (mixed lightly into the segment fills).
@@ -135,8 +135,14 @@ PALETTES_DROP_ANGLE = (COLOR_WHEEL_ARC[0] + COLOR_WHEEL_ARC[1]) * 0.5
 # -- on the left the mode button (Constant / Fixed / Time), right of it the mode's value slider
 # (px / ms; grows left to right).
 SPACING_RING = BRUSH_MODE_RING
-SPACING_ARC = (22.0, 48.0)
+SPACING_ARC = (39.5, 58.5)
 SPACING_WEIGHTS = (1.6, 1.0)         # slider : mode button (listed counter-clockwise)
+# Below the spacing, the jitter capsule alike: on the left the distribution button (opens its
+# curve), right of it the radius slider (grows left to right).
+JITTER_ARC = (17.5, 38.0)
+JITTER_WEIGHTS = (1.3, 1.0)          # slider : distribution button
+TINT_JITTER = (0.95, 0.60, 0.80)     # pink
+JITTER_CURVE_SIZE = (200.0, 120.0)
 # Bottom left, a capsule along the circle: Windows, Save, Grid (ending before the Blend drop).
 BOTTOM_LEFT_INNER = CORNER_INNER
 BOTTOM_LEFT_RING = (BOTTOM_LEFT_INNER, SQUARE_HALF - 2.0)

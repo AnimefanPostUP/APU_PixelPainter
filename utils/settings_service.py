@@ -374,6 +374,48 @@ class PixelPainterSettingsService:
         except Exception:
             pass
 
+    # ---- jitter (model/jitter.py): the global radius unless the tool uses its own ----
+
+    @staticmethod
+    def jitter_property(wm, tool_mode):
+        """Name (without the prefix) of the property holding ``tool_mode``'s jitter radius."""
+        if tool_mode and not getattr(wm, f'pixel_painter_{tool_mode}_use_global_jitter', True) \
+                and hasattr(wm, f'pixel_painter_{tool_mode}_jitter'):
+            return f'{tool_mode}_jitter'
+        return 'jitter'
+
+    def get_tool_jitter(self, context, tool_mode):
+        """The tool's jitter radius in pixels (0 = off)."""
+        try:
+            wm = context.window_manager
+            return max(0, int(getattr(wm, 'pixel_painter_' + self.jitter_property(wm, tool_mode), 0)))
+        except Exception:
+            return 0
+
+    def set_tool_jitter(self, context, tool_mode, value):
+        from ..model import jitter as jitter_model
+        try:
+            wm = context.window_manager
+            value = max(0, min(jitter_model.MAX_RADIUS, int(round(float(value)))))
+            set_if_changed(wm, 'pixel_painter_' + self.jitter_property(wm, tool_mode), value)
+        except Exception:
+            pass
+
+    def get_jitter_curve(self, context):
+        """The shared distribution curve's anchors (model/jitter.py)."""
+        from ..model import jitter as jitter_model
+        try:
+            return jitter_model.parse(getattr(context.window_manager, 'pixel_painter_jitter_curve', ''))
+        except Exception:
+            return list(jitter_model.DEFAULT_CURVE)
+
+    def set_jitter_curve(self, context, points):
+        from ..model import jitter as jitter_model
+        try:
+            set_if_changed(context.window_manager, 'pixel_painter_jitter_curve', jitter_model.format_points(points))
+        except Exception:
+            pass
+
     def apply_tool_runtime_settings(self, context, tool_mode, force_global=False):
         """Load effective tool settings into runtime globals used by drawing paths."""
         try:
