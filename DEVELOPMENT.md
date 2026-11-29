@@ -663,6 +663,40 @@ Tools that act on a whole *element* -- a UV island or a connected mesh part
   (`TINT_EXTRAS_*` in `ui/pen/metrics.py`).
 * Tests: `tests/test_extras.py` (curve, edge math, texel blending, AO placement).
 
+## Stroke modifiers and the gradient (`model/modifiers.py`, `ui/pen/windows/modifiers.py`)
+
+What changes from stamp to stamp, shared by every tool (WindowManager properties
+`pixel_painter_mod_*`, persisted), scaled by the tool's Modifier value M -- the *amount*
+(`Settings.amount`; the general spacing is not scaled). `settings_service.get_modifiers`
+reads them per draw step; `StrokeTool.paint` (tools with `supports_modifiers`: the stamp
+brushes, not Line / filters / special brushes) computes each stamp's stroke distance
+(`stamp_distances`, state `modifier_distance` / `modifier_last`, before jitter) and, while
+`Settings.active`, calls `on_draw` once per stamp with `Settings.stamp(...)`'s color,
+strength, alpha and M (`dataclasses.replace(env, ...)`). The jitter radius is scaled by M
+too. Constant spacing still never builds up: each pixel keeps the stamp that reached it
+strongest -- with its color (the Python weighted path repaints only the pixels whose weight
+rose, from the snapshot: `_restore`, like the native kernel). `uses_value('modifier')` is
+on for those tools (M is their amount).
+
+* **Spacing pattern**: a curve (`curve_pattern`, kind `pattern`) over `mod_pattern_length` px,
+  repeating; scales Strength / Alpha / M (`pattern_factor`).
+* **Jitter**: place (`model/jitter.py`) and color -- Hue / Saturation / Value up to their
+  ranges, the shift's size drawn from `curve_color` (kind `colorjit`; `color_shift`, `shift_rgb`).
+* **Bi-Color**: the gradient along the stroke over `mod_bicolor_length` px (Once / Repeat /
+  Ping-Pong, `bicolor_position`); the right button runs it the other way.
+* **Gradient** (`pixel_painter_gradient_curve`, curve window `curve_gradient`, kind `gradient`):
+  Bi-Color's gradient from the primary to the secondary color, shaped by a distribution curve
+  (`gradient_factor`: x = along it, y = the mix). The tertiary color and the pen menu's
+  gradient slider stay the even mix.
+* UI: the Modifiers window -- an icon per modifier on the left (Spacing, Pattern, Jitter,
+  Color, Bi-Color; a green dot while it is on), the tapped one's settings on the right
+  (`pen_modifiers_page`) -- and the Gradient window. Their round buttons are the pen menu's
+  `extra` with the '?' (`PenBar._build_corner_buttons`, `frame.AnchorCluster`): Modifiers above
+  the top-right corner (for now), Gradient right above the Windows button
+  (`GRADIENT_BUTTON_*`); the jitter capsule's button opens the Modifiers window.
+* Tests: `tests/test_modifiers.py` (model), `tests/test_native.py` (`StrokeModifierTest`:
+  a stroke through `StrokeTool.paint`; per-stamp colors with Constant, native = Python).
+
 ## Tool slots (`tools/pen/actions/tool_slots.py`, `ui/pen/widgets/tool_slots.py`)
 
 The pen menu's tool rings are slots (`ToolSlot`), each holding an *item*: a tool id, a
@@ -786,8 +820,9 @@ tools' saved values (`Library.builtin`), the active custom brush and its `stash`
   written, the image before shown again) -- in the Icon page and as a banner in both windows.
   Clear / From Tool Icon reach the image through `icon_mode.load`.
 * **Windows** (`TOOL_WINDOWS` `brushlib` / `brushedit`; Windows ring, outer ring outside Color):
-  Brushes -- the tools (`FoldoutGroup`: the title strip folds it, state `pen_brushlib_tools_open`)
-  and the custom brushes (`SLOTS` per page), Edit, Save as Preset; Brush
+  Brushes -- the tools and the custom brushes (`SLOTS` per page), each a `FoldoutGroup` (the
+  title strip folds it; `pen_brushlib_tools_open` / `pen_brushlib_custom_open`, in `layout_keys`:
+  kept with the project), Edit, Save as Preset; Brush
   Edit -- icon / name, Reset, Save, move, Delete, the pages Values / Stroke / Color / Tool / Icon,
   per row Global / Own, the value, the reset toggle (`ignore`, a dot while changed). Popups
   (flyouts of the menu layer): falloff types, blend modes, Blender icons.

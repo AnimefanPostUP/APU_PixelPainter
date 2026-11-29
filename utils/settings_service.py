@@ -424,6 +424,30 @@ class PixelPainterSettingsService:
         except Exception:
             pass
 
+    def get_gradient_curve(self, context):
+        """The gradient's distribution curve (model/modifiers.py)."""
+        from ..model import jitter as jitter_model
+        from ..model import modifiers
+        return jitter_model.parse(getattr(context.window_manager, 'pixel_painter_gradient_curve',
+                                          modifiers.DEFAULT_GRADIENT_TEXT))
+
+    def get_modifiers(self, context, amount, primary, secondary, tertiary_t):
+        """The stroke modifiers for one step (:class:`model.modifiers.Settings`); ``amount``:
+        the tool's Modifier value."""
+        from ..model import jitter as jitter_model
+        from ..model import modifiers
+        wm = context.window_manager
+        g = lambda name, default: getattr(wm, f'pixel_painter_{name}', default)
+        pattern = jitter_model.parse(g('mod_pattern_curve', modifiers.DEFAULT_PATTERN_TEXT))             if g('mod_pattern', False) else None
+        targets = [t for t in modifiers.PATTERN_TARGETS if g(f'mod_pattern_{t}', t == 'strength')]
+        return modifiers.Settings(
+            amount=amount, pattern=pattern, pattern_length=g('mod_pattern_length', 16), pattern_targets=targets,
+            hue=g('mod_hue', 0.0), saturation=g('mod_saturation', 0.0), value=g('mod_value', 0.0),
+            color_curve=jitter_model.parse(g('mod_color_curve', '')),
+            bicolor=g('mod_bicolor', False), bicolor_length=g('mod_bicolor_length', 32),
+            bicolor_mode=g('mod_bicolor_mode', 'PINGPONG'),
+            gradient=(tuple(primary)[:3], tuple(secondary)[:3], self.get_gradient_curve(context)))
+
     def get_jitter_curve(self, context):
         """The shared distribution curve's anchors (model/jitter.py)."""
         from ..model import jitter as jitter_model

@@ -11,6 +11,7 @@ from .common import paint_pixels
 
 
 class LineBrushTool(BrushTool):
+    supports_modifiers = False     # one line on release: no stamps to vary
     """Straight line using the last non-line tool as the tip shape."""
 
     tool_id = 'LINE'

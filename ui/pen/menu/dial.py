@@ -191,13 +191,13 @@ class DialControls:
                      round=CAPSULE_ROUND, weights=SPACING_WEIGHTS, tint=TINT_SPACING)
         for seg in (spacing_mode, self.spacing_slider):
             seg.half = BRUSH_MODE_RING[1]   # the dial's measure: no larger than before
-        # Bottom right, below the spacing: the jitter -- the distribution button (its curve
-        # window) on the left, the radius value on the right.
+        # Bottom right, below the spacing: the jitter -- on the left the button opening the
+        # Modifiers window (Jitter, its distribution, color jitter ...), the radius on the right.
         self.jitter_slider = JitterSlider(a, key='JITTER_VALUE', fill_color=(*TINT_JITTER, 1.0),
                                           enabled=a.spacing_uses_value, reverse=True)
         jitter_curve = RingSegment("Jitter", key='JITTER_CURVE', painter=paint_jitter,
-                                   selected=lambda: a.panel_open('curve_jitter'),
-                                   on_click=lambda: self.toggle_window('curve_jitter'))
+                                   selected=lambda: a.panel_open('modifiers'),
+                                   on_click=lambda: self.toggle_window('modifiers'))   # the Jitter lives there
         _add_capsule(dial, [jitter_curve, self.jitter_slider], *SPACING_RING, *JITTER_ARC, round=CAPSULE_ROUND,
                      weights=JITTER_WEIGHTS, tint=TINT_JITTER)
         for seg in (jitter_curve, self.jitter_slider):

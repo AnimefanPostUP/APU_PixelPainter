@@ -436,7 +436,7 @@ def pen_curve_targets(bar):
     """``{window name: CurveTarget}`` of the pen UI (``metrics.CURVE_WINDOWS``)."""
     from ..icons.extras import paint_ao, paint_edges, paint_fill
     from ..icons.menu import paint_curve
-    from ..metrics import TINT_CUSTOM, TINT_EXTRAS, TINT_JITTER
+    from ..metrics import TINT_CUSTOM, TINT_EXTRAS, TINT_JITTER, TINT_SPACING
     from ..widgets.spacing import paint_jitter
     a = bar.actions
 
@@ -455,7 +455,18 @@ def pen_curve_targets(bar):
     def extras_icon(dc, x, y, size, alpha):
         extras_icons[a.extras_curve_kind()](dc, x, y, size * 1.3, alpha)
 
+    from .modifiers import paint_gradient_icon, paint_modifiers
+
     return {
+        'curve_pattern': CurveTarget(
+            'curve_pattern', kind='pattern', title="Spacing Pattern", painter=paint_modifiers,
+            points=a.pattern_curve_points, set_points=a.set_pattern_curve_points, tint=TINT_SPACING),
+        'curve_gradient': CurveTarget(
+            'curve_gradient', kind='gradient', title="Gradient Distribution", painter=paint_gradient_icon,
+            points=a.gradient_curve_points, set_points=a.set_gradient_curve_points, tint=TINT_CUSTOM),
+        'curve_color': CurveTarget(
+            'curve_color', kind='colorjit', title="Color Jitter Shifts", painter=paint_jitter,
+            points=a.color_curve_points, set_points=a.set_color_curve_points, tint=TINT_JITTER),
         'curve_falloff': CurveTarget(
             'curve_falloff', kind='falloff', title=falloff_title, painter=falloff_icon,
             points=a.custom_curve_points, set_points=a.set_custom_curve_points,

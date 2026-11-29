@@ -1,9 +1,26 @@
 """WeightedBrushTool: base of brushes whose footprint has per-pixel weights (falloff).
 """
 
+import numpy as np
+
 from ...paint import native_paths as native_paint
+from ...utils import pixel_io
 from ..stroke import BrushTool
 from .common import paint_pixels
+
+
+def _restore(img, pixels, snapshot):
+    """``pixels`` of the image's (working) buffer back to the snapshot's values."""
+    if snapshot is None:
+        return
+    w, h = img.size
+    xy = np.asarray(list(pixels), dtype=np.int64).reshape(-1, 2)
+    inside = (xy[:, 0] >= 0) & (xy[:, 0] < w) & (xy[:, 1] >= 0) & (xy[:, 1] < h)
+    base = ((xy[inside, 1] * w + xy[inside, 0]) * 4)[:, None] + np.arange(4)
+    arr = pixel_io.buffer(img)
+    arr[base] = snapshot.reshape(-1)[base]
+    if not pixel_io.in_stroke(img):
+        pixel_io.write(img, arr)
 
 
 class WeightedBrushTool(BrushTool):
@@ -41,16 +58,18 @@ class WeightedBrushTool(BrushTool):
             return
         pixel_spacing = env.constant
         weights = env.state['stroke_weight_map'] if pixel_spacing else {}
+        rose = {}     # the pixels whose (stroke) weight rose in this step
         for (sx, sy) in env.interpolation_steps():
             px_list, pw_list = env.expand(sx, sy, *self.sample(env, sx, sy, falloff, curve_sampler))
             for px, w in zip(px_list, pw_list):
                 if w > weights.get(px, 0.0):
                     weights[px] = w
-        if weights:
-            paint_pixels(
-                env,
-                list(weights.keys()),
-                base_buffer=env.state['stroke_back_buffer'] if pixel_spacing else None,
-                weights=list(weights.values()),
-            )
+                    rose[px] = w
+        if rose:
+            if pixel_spacing:
+                # Constant: those pixels start from the pre-stroke snapshot again (the others
+                # already show their final weight -- and keep the color of the stamp that gave
+                # it: the stroke modifiers vary it per stamp), like the native path.
+                _restore(env.img, rose.keys(), env.state['stroke_back_buffer'])
+            paint_pixels(env, list(rose.keys()), weights=list(rose.values()))
         env.mark_painted()

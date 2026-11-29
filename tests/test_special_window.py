@@ -21,6 +21,7 @@ win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.brushes')
 knob = importlib.import_module(f'{_PACKAGE}.ui.pen.widgets.knob')
 mask_win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.mask')
 settings_win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.tool_settings')
+modifiers_win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.modifiers')
 parts = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.parts')
 kit = importlib.import_module(f'{_PACKAGE}.ui.kit')
 brush_actions = importlib.import_module(f'{_PACKAGE}.tools.pen.actions.brushes')
@@ -275,6 +276,93 @@ class MaskWindowTest(unittest.TestCase):
         self.assertAlmostEqual(opacity.value_of(0.5), 0.10)
         self.a.wm_set('mask_opacity', 0.10)
         self.assertAlmostEqual(opacity.fraction(), 0.5)
+
+
+class ModifierActions:
+    """Just enough for the Modifiers window: values, toggles, state."""
+
+    def __init__(self):
+        self.wm, self.state = {}, {}
+
+    def wm_get(self, name, default=None):
+        return self.wm.get(name, default)
+
+    def wm_set(self, name, value):
+        self.wm[name] = value
+
+    def get_state(self, key):
+        return self.state.get(key)
+
+    def set_state(self, key, value):
+        self.state[key] = value
+
+    def spacing(self):
+        return 'FREE'
+
+    def spacing_range(self):
+        return 1, 64
+
+    def spacing_text(self, v=None):
+        return "1 px"
+
+    def jitter(self):
+        return self.wm.get('jitter', 0)
+
+    def jitter_range(self):
+        return 0, 32
+
+    def jitter_text(self, v=None):
+        return "Off"
+
+    def bicolor_mode(self):
+        return 'PINGPONG'
+
+    def modifier_amount(self):
+        return 0.5
+
+    def modifiers_supported(self):
+        return True
+
+    def __getattr__(self, name):          # toggles / selected states / values
+        return lambda *args: 0
+
+
+class ModifiersWindowTest(unittest.TestCase):
+    def setUp(self):
+        self.a = ModifierActions()
+        self.relayouts = []
+        self.bar = types.SimpleNamespace(actions=self.a, toggle_window=lambda n: None,
+                                         _relayout=lambda: self.relayouts.append(1))
+        self.group = modifiers_win.build_modifiers_window(self.bar)
+        self.theme = kit.Theme()
+
+    def layout(self):
+        w, h = self.group.measure(self.theme)
+        self.group.arrange(kit.Rect.from_size(0.0, 0.0, w, h), self.theme)
+
+    def shown(self, key):
+        widget = self.group.find(key)
+        while widget is not None:
+            if not widget.visible:
+                return False
+            widget = widget.parent
+        return True
+
+    def test_icons_left_settings_right(self):
+        self.layout()
+        icons = [self.group.find(f'MOD_PAGE_{p}') for p in modifiers_win.PAGE_IDS]
+        self.assertEqual(len({round(i.rect.cx) for i in icons}), 1)          # one column
+        self.assertTrue(self.shown('MOD_SPACING_VALUE'))                     # the default page
+        self.assertFalse(self.shown('MOD_HUE'))
+        self.assertGreater(self.group.find('MOD_SPACING_VALUE').rect.x0, icons[0].rect.x1)
+
+    def test_tap_shows_that_modifier(self):
+        self.group.find('MOD_PAGE_COLOR').activate()
+        self.layout()
+        self.assertTrue(self.shown('MOD_HUE'))
+        self.assertFalse(self.shown('MOD_SPACING_VALUE'))
+        self.assertTrue(self.group.find('MOD_PAGE_COLOR').is_selected)
+        self.assertTrue(self.relayouts)
 
 
 class KnobTest(unittest.TestCase):

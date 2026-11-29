@@ -80,7 +80,7 @@ _LOADED = {name: importlib.import_module(f'{_PACKAGE}.{name}') for name in (
     'tools.selection.geometry', 'tools.base', 'tools.brushes.square', 'tools.brushes.circle',
     'tools.brushes.spray', 'tools.brushes.eraser', 'tools.filters.smooth', 'tools.filters.smear',
     'core.view3d.mesh', 'core.view3d.islands', 'core.view3d.footprint', 'core.view3d.patch',
-    'tools.extras.ao', 'paint.edge_ramp', 'paint.special', 'tools.special.particles')}
+    'tools.extras.ao', 'paint.edge_ramp', 'paint.special', 'tools.special.particles', 'model.modifiers')}
 
 for _name in set(sys.modules) - _MODULES_BEFORE:
     del sys.modules[_name]
@@ -471,8 +471,10 @@ class ToolParityTest(NativeTestCase):
                                  pixel_painter_smear_falloff='SPHERE', pixel_painter_spray_strength=1.0)
             pixel_io.begin_stroke(img)
             for i, steps in enumerate(step_lists):
+                colors = env_kw.get('colors')
                 env = self.base_mod.DrawEnvironment(
-                    context=None, state=state, img=img, mode=tool.tool_id, color=(0.9, 0.2, 0.4),
+                    context=None, state=state, img=img, mode=tool.tool_id,
+                    color=colors[i] if colors else (0.9, 0.2, 0.4),
                     blend=env_kw.get('blend', 'MIX'), opacity=env_kw.get('opacity', 0.6),
                     alpha_opacity=0.8, protect_transparent=protect, radius=env_kw.get('radius', 3),
                     spacing=spacing, constant=constant, wm=wm, cursor_x=steps[-1][0], cursor_y=steps[-1][1],
@@ -512,6 +514,19 @@ class ToolParityTest(NativeTestCase):
             built = self.run_tool(tool_cls(), base, w, h, again, constant=False, opacity=0.4)[1]
             self.assertClose(once, thrice, msg=f"{tool_cls.__name__} constant")
             self.assertFalse(np.allclose(once, built), f"{tool_cls.__name__}: no build-up without Constant")
+
+    def test_constant_keeps_each_stamps_color(self):
+        """Constant with a color per stamp (the stroke modifiers): a later stamp does not
+        recolor the earlier ones where it does not reach them stronger; native = Python."""
+        w, h = 30, 20
+        base = random_image(w, h, 29)
+        steps = [[(5, 10)], [(12, 10)], [(19, 10)]]
+        colors = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+        for tool_cls in (self.brushes.SquareBrushTool, self.brushes.CircleBrushTool):
+            py, cs = self.run_tool(tool_cls(), base, w, h, steps, constant=True, colors=colors, opacity=1.0)
+            self.assertClose(py, cs, msg=f"{tool_cls.__name__} per-stamp colors")
+            first = cs.reshape(h, w, 4)[10, 5]
+            self.assertGreater(first[0], first[2], f"{tool_cls.__name__}: the first stamp stays red")
 
     def test_filter_tools(self):
         w, h = 40, 30
@@ -1100,6 +1115,67 @@ class ContactPixelsTest(unittest.TestCase):
         # far apart for their 3D step: a UV seam, no line
         out = particles.join_streaks([(0, 0), (40, 0)], [0.6, 0.6], [0.0, 2.0])
         self.assertEqual(out, [(0, 0, 0.6), (40, 0, 0.6)])
+
+
+
+class StrokeModifierTest(NativeTestCase):
+    """``StrokeTool.paint`` with the stroke modifiers: every stamp its own color / strength
+    (Bi-Color along the stroke, the spacing pattern), the amount = the tool's M."""
+
+    def stroke(self, mods, modifier=1.0, w=30, h=9):
+        mods_model = _mod('model.modifiers')
+        img = FakeImage(w, h, np.zeros(w * h * 4, dtype=np.float32))
+        wm = SimpleNamespace(pixel_painter_circle_falloff='CONSTANT', pixel_painter_modifier=modifier,
+                             pixel_painter_protect_transparent=False, pixel_painter_mask_enabled=False)
+        brush = SimpleNamespace(color=(1.0, 0.0, 0.0), secondary_color=(0.0, 0.0, 1.0), blend='MIX')
+        context = SimpleNamespace(window_manager=wm, tool_settings=SimpleNamespace(
+            image_paint=SimpleNamespace(brush=brush)))
+
+        class Settings:
+            get_tool_strength = staticmethod(lambda *a, **k: 1.0)
+            get_tool_alpha = staticmethod(lambda *a, **k: 1.0)
+            get_tool_modifier = staticmethod(lambda *a, **k: modifier)
+            get_tool_size = staticmethod(lambda *a, **k: 0)
+            get_tool_spacing = staticmethod(lambda *a, **k: ('FREE', 1))
+            get_tool_spacing_constant = staticmethod(lambda *a, **k: False)
+            get_tool_jitter = staticmethod(lambda *a, **k: 0)
+            get_falloff_curve_sampler = staticmethod(lambda *a, **k: None)
+            get_brush_rgb = staticmethod(lambda c: brush.color)
+            get_brush_secondary_rgb = staticmethod(lambda c: brush.secondary_color)
+
+            @staticmethod
+            def get_modifiers(context, amount, primary, secondary, t):
+                return mods_model.Settings(amount=amount, gradient=(primary, secondary, None), **mods)
+
+        state = {'last_paint_cx': 1, 'last_paint_cy': 4, 'last_paint_mouse': None, 'use_secondary': False,
+                 'modifier_distance': 0.0, 'modifier_last': (1, 4)}
+        ctx = SimpleNamespace(state=state, cursor=(w - 2, 4), image=img, context=context, settings=Settings(),
+                              wm=wm, force_global=False, is_3d=False, edge_mode=False, can_paint=True)
+        tool = BRUSHES.CircleBrushTool()
+        tool.uses_pen_pressure = False
+        pixel_io.begin_stroke(img)
+        tool.on_stroke_begin(SimpleNamespace(state=state, img=img, constant=False))
+        tool.paint(ctx)
+        pixel_io.end_stroke()
+        return img.arr.reshape(h, w, 4)
+
+    def test_bicolor_runs_along_the_stroke(self):
+        px = self.stroke({'bicolor': True, 'bicolor_length': 26, 'bicolor_mode': 'ONCE'})
+        start, end = px[4, 2], px[4, 27]
+        self.assertGreater(start[0], 0.9)
+        self.assertLess(start[2], 0.1)
+        self.assertGreater(end[2], 0.9)
+        self.assertLess(end[0], 0.1)
+
+    def test_amount_is_the_modifier_value(self):
+        px = self.stroke({'bicolor': True, 'bicolor_length': 26, 'bicolor_mode': 'ONCE'}, modifier=0.0)
+        self.assertGreater(px[4, 27][0], 0.9)          # M = 0: no Bi-Color, all primary
+
+    def test_pattern_scales_the_strength(self):
+        dash = _mod('model.modifiers').PATTERN_PRESETS[3][2]       # on half, off half
+        px = self.stroke({'pattern': dash, 'pattern_length': 10, 'pattern_targets': ('strength',)})
+        painted = px[4, 2:28, 0] > 0.5
+        self.assertTrue(painted.any() and not painted.all())
 
 
 if __name__ == '__main__':

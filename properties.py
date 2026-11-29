@@ -10,6 +10,7 @@ import bpy
 from .model import blend_modes
 from .model import falloff
 from .model import jitter as jitter_model
+from .model import modifiers as modifier_model
 from .model import spacing as spacing_model
 from .tools.catalog import TOOLS
 from .tools.registry import SETTING_CHANNELS
@@ -161,6 +162,59 @@ def _jitter_property(name):
         min=0, max=jitter_model.MAX_RADIUS, soft_max=jitter_model.SLIDER_MAX, default=0, update=_persist)
 
 
+def _modifier_properties():
+    """The stroke modifiers (model/modifiers.py) and the gradient's distribution curve: shared
+    by every tool, scaled by the tool's Modifier value (M)."""
+    props = {'gradient_curve': bpy.props.StringProperty(
+        name="Gradient Distribution",
+        description="Bi-Color's gradient: x = along it, y = the mix from the primary to the secondary color "
+                    "(\"x,y;x,y\")",
+        default=modifier_model.DEFAULT_GRADIENT_TEXT, update=_persist)}
+    lo, hi = modifier_model.PATTERN_LENGTH
+    blo, bhi = modifier_model.BICOLOR_LENGTH
+    props.update({
+        'mod_pattern': bpy.props.BoolProperty(
+            name="Spacing Pattern", description="Stamps follow a pattern along the stroke (Strength / Alpha / M)",
+            default=False, update=_persist),
+        'mod_pattern_curve': bpy.props.StringProperty(
+            name="Pattern", description="The pattern over its length: x = along it, y = the factor (\"x,y;x,y\")",
+            default=modifier_model.DEFAULT_PATTERN_TEXT, update=_persist),
+        'mod_pattern_length': bpy.props.IntProperty(
+            name="Pattern Length", description="Pixels of stroke the pattern spans (then repeats)",
+            min=lo, max=hi, default=16, update=_persist),
+        'mod_pattern_strength': bpy.props.BoolProperty(
+            name="Pattern: Strength", description="The pattern scales the stamps' strength", default=True,
+            update=_persist),
+        'mod_pattern_alpha': bpy.props.BoolProperty(
+            name="Pattern: Alpha", description="The pattern scales the stamps' alpha", default=False,
+            update=_persist),
+        'mod_pattern_modifier': bpy.props.BoolProperty(
+            name="Pattern: Modifier", description="The pattern scales the stamps' Modifier value", default=False,
+            update=_persist),
+        'mod_hue': bpy.props.FloatProperty(
+            name="Hue Jitter", description="Stamps shift their hue by up to this many degrees (0 = off)",
+            min=0.0, max=modifier_model.HUE_RANGE, default=0.0, update=_persist),
+        'mod_saturation': _factor("Saturation Jitter", 0.0, update=_persist,
+                                  description="Stamps shift their saturation by up to this much (0 = off)"),
+        'mod_value': _factor("Brightness Jitter", 0.0, update=_persist,
+                             description="Stamps shift their brightness (HSV value) by up to this much (0 = off)"),
+        'mod_color_curve': bpy.props.StringProperty(
+            name="Color Jitter Distribution",
+            description="How big the color shifts are: x = the shift's size, y = how likely (\"x,y;x,y\")",
+            default=jitter_model.format_points(modifier_model.COLOR_CURVE_DEFAULT), update=_persist),
+        'mod_bicolor': bpy.props.BoolProperty(
+            name="Bi-Color", description="The stroke runs along the gradient from the primary to the secondary "
+                                         "color by its distance", default=False, update=_persist),
+        'mod_bicolor_length': bpy.props.IntProperty(
+            name="Bi-Color Length", description="Pixels of stroke from the primary to the secondary color",
+            min=blo, max=bhi, default=32, update=_persist),
+        'mod_bicolor_mode': bpy.props.EnumProperty(
+            name="Bi-Color Mode", items=[(m, label, desc) for m, label, desc in modifier_model.BICOLOR_MODES],
+            default='PINGPONG', update=_persist),
+    })
+    return props
+
+
 def _spacing_value_properties(prefix, name):
     """``{prefix}spacing_distance`` / ``_interval`` and the ``_spacing_constant`` toggle
     (model/spacing.py)."""
@@ -232,6 +286,7 @@ def _static_properties():
             name="Jitter Distribution",
             description="Where jittered stamps land: x = distance from the path, y = how likely (\"x,y;x,y\")",
             default=jitter_model.DEFAULT_TEXT, update=_persist),
+        **_modifier_properties(),
         'spacing_per_tool': bpy.props.BoolProperty(
             name="Spacing per Tool",
             description="Every tool keeps its own spacing mode, values and Constant toggle (off: all tools share one)",
@@ -691,6 +746,11 @@ def reset_tool_settings(wm):
     wm.pixel_painter_spacing_per_tool = True
     wm.pixel_painter_jitter = 0
     wm.pixel_painter_jitter_curve = jitter_model.DEFAULT_TEXT
+    for name, prop in _modifier_properties().items():
+        try:
+            setattr(wm, f'pixel_painter_{name}', prop.keywords.get('default'))
+        except Exception:
+            pass
     wm.pixel_painter_modifier = 0.5
     wm.pixel_painter_global_modifier = 0.5
     wm.pixel_painter_global_strength = 1.0

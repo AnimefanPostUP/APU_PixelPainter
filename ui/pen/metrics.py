@@ -11,11 +11,12 @@ BAR_SCALE = 1.5          # everything (menu, color selector, flyouts) is this mu
 # Each element's own size (resize triangle), relative to BAR_SCALE.
 SCALE_LIMITS = {'bar': (0.2, 2.0), 'color': (0.5, 2.0), 'mask': (0.4, 2.0), 'view': (0.4, 2.0),
                 'settings': (0.4, 2.0), 'library': (0.4, 2.0),
-                'brushes': (0.4, 2.0), 'toolsettings': (0.4, 2.0), 'animation': (0.4, 2.0), 'backup': (0.4, 2.0), 'help': (0.4, 2.0),
+                'brushes': (0.4, 2.0), 'toolsettings': (0.4, 2.0), 'animation': (0.4, 2.0), 'modifiers': (0.4, 2.0),
+                'gradient': (0.4, 2.0), 'backup': (0.4, 2.0), 'help': (0.4, 2.0),
                 'layers': (0.4, 2.0), 'log': (0.4, 2.0), 'brushlib': (0.4, 2.0), 'brushedit': (0.4, 2.0)}
 # The curve windows (ui/pen/windows/curve.py): one per menu that edits a curve -- the brush's
 # custom falloff (the pen menu's Curve), the jitter distribution, the Extras window's curve.
-CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras')
+CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras', 'curve_pattern', 'curve_color', 'curve_gradient')
 SCALE_LIMITS.update({name: (0.4, 2.0) for name in CURVE_WINDOWS})
 # Tool state keys holding the elements' size and position; Reset Pen UI restores these.
 LAYOUT_STATE = {
@@ -29,6 +30,8 @@ LAYOUT_STATE = {
     'pen_brushes_scale': 0.8, 'pen_brushes_pos': None,
     'pen_toolsettings_scale': 0.8, 'pen_toolsettings_pos': None,
     'pen_animation_scale': 0.8, 'pen_animation_pos': None,
+    'pen_modifiers_scale': 0.8, 'pen_modifiers_pos': None,
+    'pen_gradient_scale': 0.8, 'pen_gradient_pos': None,
     'pen_backup_scale': 0.8, 'pen_backup_pos': None,
     'pen_layers_scale': 0.8, 'pen_layers_pos': None,
     'pen_help_scale': 0.8, 'pen_help_pos': None,
@@ -40,7 +43,7 @@ LAYOUT_STATE = {
 # Windows besides the menu and the color selector, opened from the Windows ring
 # (content: ui/pen/windows/, ui/pen/windows/settings.py, ui/pen/windows/palettes.py); shown while
 # the state 'pen_<name>_panel' is set. Movable, resizable, lockable; kept per project.
-TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'brushes', 'toolsettings', 'backup', 'layers', 'animation', 'help', 'log',
+TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'brushes', 'toolsettings', 'backup', 'layers', 'animation', 'modifiers', 'gradient', 'help', 'log',
                 'brushlib', 'brushedit', *CURVE_WINDOWS)
 POINTER_TYPES = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'LEFTMOUSE', 'MIDDLEMOUSE', 'RIGHTMOUSE',
                   'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'TIMER'}
@@ -222,6 +225,12 @@ TINT_ALERT = (1.00, 0.35, 0.25)    # the crash notice '!' (in place of the '?'):
 # padlock in the square's cut corner. Unscaled px from the dial's center.
 HELP_BUTTON_RADIUS = 12.5
 HELP_BUTTON_ANGLE = 225.0
+MENU_TOP_BUTTONS_GAP = 4.0           # the Modifiers button above the menu's top-right corner (for now)
+# The Gradient button: a round bubble in the free wedge right above the Windows button (between
+# the color corner ending at 180 degrees and the bottom-left capsule from 192).
+GRADIENT_BUTTON_ANGLE = (COLORS_ARC[1] + BOTTOM_LEFT_ARC[0]) * 0.5
+GRADIENT_BUTTON_DISTANCE = (CORNER_INNER + SQUARE_HALF) * 0.5
+GRADIENT_BUTTON_RADIUS = 14.0        # a little larger than the '?'
 HELP_BUTTON_DISTANCE = (BOTTOM_LEFT_RING[1] + SQUARE_HALF * math.sqrt(2.0) - CORNER_CHAMFER / math.sqrt(2.0)) * 0.5
 GRID_DRAG_PX = 120.0                 # unscaled px of vertical drag for 0 -> 100 % grid opacity
 TINT_GRID = (0.55, 0.78, 0.95)

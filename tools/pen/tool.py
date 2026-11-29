@@ -34,6 +34,7 @@ from ...model import tertiary_color
 from .actions.backup import BackupActions
 from .actions.brushes import BrushesActions
 from .actions.tool_slots import ToolSlotActions
+from .actions.modifiers import ModifierActions
 from .actions.custom_brushes import CustomBrushActions
 from .actions.colors import ColorActions
 from .actions.extras import ExtrasActions
@@ -74,7 +75,7 @@ def _side_insets(area, region):
 
 class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, WindowActions, MaskActions,
                  ExtrasActions, BrushesActions, CustomBrushActions, BackupActions, LayerActions,
-                 ToolSlotActions, ToolFrame):
+                 ToolSlotActions, ModifierActions, ToolFrame):
     label = "Pen Bar"
     is_global = True
     screen_space = True
@@ -122,6 +123,11 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_layers_rows':     None,   # Layers window: rows shown at most (its bottom bar; None = 8)
         'pen_animation_panel': False,  # the Animation window (animated layers) is shown
         'pen_animation_locked': False,
+        'pen_modifiers_panel': False,  # the Modifiers window (spacing pattern, jitter, Bi-Color)
+        'pen_modifiers_locked': False,
+        'pen_modifiers_page':  'SPACING',  # the modifier whose settings the window shows
+        'pen_gradient_panel': False,   # the Gradient window (the gradient's points)
+        'pen_gradient_locked': False,
         'pen_brushlib_panel':  False,  # the Brushes window (custom brushes, brushes/) is shown
         'pen_brushlib_locked': False,
         'pen_brushlib_page':   0,      # Brushes window: page of the custom brushes
@@ -130,6 +136,7 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_brushedit_tab':   'VALUES',  # Brush Edit window: the page shown
         'pen_brushedit_icon_status': None,  # Brush Edit window: why Draw with Tools could not start
         'pen_brushlib_tools_open': True,  # Brushes window: the Tools group is unfolded
+        'pen_brushlib_custom_open': True,  # Brushes window: the Custom Brushes group is unfolded
         'pen_brushedit_icon_page': 0,   # Brush Edit window: page of the Blender icon popup
         'pen_log_panel':       False,  # the Log window (ui/pen/windows/log.py) is shown ...
         'pen_log_locked':      False,
@@ -156,10 +163,11 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log',
                         'pen_toolsettings_panel', 'pen_toolsettings_locked', 'brushes_last',
                         'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked', 'pen_layers_rows',
-                        'pen_animation_panel', 'pen_animation_locked',
+                        'pen_animation_panel', 'pen_animation_locked', 'pen_modifiers_panel', 'pen_modifiers_locked',
+                        'pen_modifiers_page', 'pen_gradient_panel', 'pen_gradient_locked',
                         'pen_log_panel', 'pen_log_locked', 'pen_log_channel',
                         'pen_brushlib_panel', 'pen_brushlib_locked', 'pen_brushedit_panel', 'pen_brushedit_locked',
-                        'pen_brushedit_tab', 'pen_brushlib_tools_open',
+                        'pen_brushedit_tab', 'pen_brushlib_tools_open', 'pen_brushlib_custom_open',
                         *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')),
                         *(f'pen_curve_preset_{kind}' for kind in curve_presets.KINDS))
     # Saved per project (scene property, tools/pen/layout.py): the windows' open / collapsed
@@ -174,9 +182,11 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                    'pen_toolsettings_panel', 'pen_toolsettings_locked',
                    'pen_backup_panel', 'pen_backup_locked', 'pen_help_panel', 'pen_help_locked',
                    'pen_layers_panel', 'pen_layers_locked', 'pen_layers_rows',
-                   'pen_animation_panel', 'pen_animation_locked', 'pen_log_panel', 'pen_log_locked',
+                   'pen_animation_panel', 'pen_animation_locked', 'pen_modifiers_panel', 'pen_modifiers_locked',
+                   'pen_gradient_panel', 'pen_gradient_locked', 'pen_log_panel', 'pen_log_locked',
                    'pen_log_channel', 'pen_brushlib_panel', 'pen_brushlib_locked',
                    'pen_brushedit_panel', 'pen_brushedit_locked',
+                   'pen_brushlib_tools_open', 'pen_brushlib_custom_open',   # the foldouts
                    *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')))
 
     def __init__(self, registry):

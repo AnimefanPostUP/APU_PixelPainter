@@ -148,7 +148,9 @@ from ..kit import draw
 from ..kit.events import PRESS, RUNNING
 from .widgets.color import BubbleDrag
 from .icons.menu import paint_color_wheel, paint_gear
-from .metrics import (HELP_BUTTON_ANGLE, HELP_BUTTON_DISTANCE, HELP_BUTTON_RADIUS, SHAPE_PAD, TINT_ALERT, TINT_HELP,
+from .metrics import (GRADIENT_BUTTON_ANGLE, GRADIENT_BUTTON_DISTANCE, GRADIENT_BUTTON_RADIUS, HELP_BUTTON_ANGLE,
+                      HELP_BUTTON_DISTANCE, HELP_BUTTON_RADIUS, MENU_TOP_BUTTONS_GAP, SHAPE_PAD,
+                      TINT_ALERT, TINT_HELP,
                       TOOL_WINDOWS, POINTER_TYPES)
 from .windows.frame import CornerButton, MenuLayer
 from .menu.dial import DialControls
@@ -159,6 +161,7 @@ from .windows.dialog import ConfirmDialog
 from .windows.brushes import build_brushes_window
 from .windows.tool_settings import build_tool_settings_window
 from .windows.animation import build_animation_window
+from .windows.modifiers import build_gradient_window, build_modifiers_window, paint_gradient_icon, paint_modifiers
 from .icons.windows import paint_tool_settings
 from .windows.backup import BackupMenu
 from .windows.layers import LayersMenu
@@ -174,7 +177,7 @@ from .windows.palettes import PaletteLibrary
 from .windows.settings import SettingsMenu
 from .windows.shapes import dial_star
 from .windows.parts import DialCenter, ShownDialCenter, body_shapes, build_body_window, window_shapes
-from .windows.frame import CornerSwitch
+from .windows.frame import AnchorCluster, CornerSwitch
 from .windows.view import build_view_window
 from .windows.curve import CurvePresetManager, CurveWindow, pen_curve_targets
 from .menu.readouts import Readouts
@@ -232,7 +235,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.menu = self._window('bar', self._build_dial(),
                                  CornerButton('CLOSE', key='HIDE', on_click=lambda: self.set_collapsed(True)),
                                  tab=tab, lock_bottom=True,   # top left: the tertiary bubble
-                                 extra=self._build_help_button(), extra_anchor=self._help_anchor,
+                                 extra=self._build_corner_buttons(), extra_anchor=self._help_anchor,
                                  shape=lambda panel, theme: [dial_star(panel.content, theme.px(SHAPE_PAD))])
         popups = [window.popup for window in self.curve_windows.values()]
         self.root = MenuLayer(self.menu, [self.blend_flyout, self.shape_flyout, *popups,
@@ -271,6 +274,8 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             'brushes': (build_brushes_window, body_shapes, True),
             'toolsettings': (build_tool_settings_window, body_shapes, False),
             'animation': (build_animation_window, body_shapes, False),
+            'modifiers': (build_modifiers_window, body_shapes, False),
+            'gradient': (build_gradient_window, body_shapes, False),
             'backup': (lambda bar: build_body_window("Backup", self.backup_menu.content, paint_backup),
                        body_shapes, False),
             'layers': (lambda bar: build_body_window("Layers", self.layers_menu.content, paint_layers),
@@ -302,6 +307,36 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             self.tool_windows[name] = (window, Overlay(window, modal=False, animate=False))
         self.windows = {'bar': (self.menu, self.overlay), 'color': (self.color_window, self.color_overlay),
                         **self.tool_windows}
+
+    def _build_corner_buttons(self):
+        """The menu's extra buttons: the '?' (bottom-left diagonal), Gradient (a bubble right
+        above the Windows button) and -- above the top-right corner, for now -- Modifiers."""
+        def top_right(slot):
+            def anchor(theme):
+                r = self.menu.panel.rect
+                radius = theme.px(HELP_BUTTON_RADIUS)
+                step = radius * 2.0 + theme.px(MENU_TOP_BUTTONS_GAP)
+                return r.x1 - radius - slot * step, r.y1 + radius + theme.px(MENU_TOP_BUTTONS_GAP)
+            return anchor
+
+        def above_windows(theme):
+            r = self.menu.panel.content.rect
+            angle = math.radians(GRADIENT_BUTTON_ANGLE)
+            d = theme.px(GRADIENT_BUTTON_DISTANCE)
+            return r.cx + math.cos(angle) * d, r.cy + math.sin(angle) * d
+
+        def opener(name, painter, tint, key, radius=HELP_BUTTON_RADIUS):
+            return DialCenter(painter=painter, tint=tint, radius=radius, key=key,
+                              selected=lambda: self.actions.panel_open(name),
+                              on_click=lambda: self.toggle_window(name))
+
+        from .windows.modifiers import TINT_GRADIENT, TINT_MODIFIERS
+        return AnchorCluster([
+            (self._build_help_button(), self._help_anchor),
+            (opener('modifiers', paint_modifiers, TINT_MODIFIERS, 'MENU_MODIFIERS'), top_right(0)),
+            (opener('gradient', paint_gradient_icon, TINT_GRADIENT, 'MENU_GRADIENT', GRADIENT_BUTTON_RADIUS),
+             above_windows),
+        ])
 
     def _build_help_button(self):
         """The '?' (opens / closes the Help window): a round pen-style button like the menu's

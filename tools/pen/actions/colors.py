@@ -185,6 +185,8 @@ class ColorActions:
             tool = self.registry.get(self.active_tool())
         except Exception:
             return True
+        if channel == 'modifier' and getattr(tool, 'supports_modifiers', False):
+            return True    # M is the amount of the stroke modifiers (model/modifiers.py)
         return tool is None or channel in getattr(tool, 'uses_values', (channel,))
 
     def tool_suspended(self):

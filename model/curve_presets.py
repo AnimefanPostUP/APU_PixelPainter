@@ -19,7 +19,7 @@ import json
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
-from . import falloff, jitter, value_curve
+from . import falloff, jitter, modifiers, value_curve
 
 VERSION = 1
 NAME_LENGTH = 12              # preset names are kept short (they show in a corner of the window)
@@ -69,6 +69,12 @@ KINDS = {kind.id: kind for kind in (
     CurveKind('fill', "Fill", tuple((_short(label), points) for _pid, label, points in value_curve.FILL_PRESETS),
               _DOWN),
     CurveKind('ao', "AO", tuple((_short(label), points) for _pid, label, points in value_curve.AO_PRESETS), _UP),
+    CurveKind('pattern', "Pattern", tuple((label, points) for _pid, label, points in modifiers.PATTERN_PRESETS),
+              ((0.0, 1.0), (1.0, 1.0))),
+    CurveKind('gradient', "Gradient",
+              tuple((label, points) for _pid, label, points in modifiers.GRADIENT_PRESETS), _UP),
+    CurveKind('colorjit', "Color Jitter",
+              tuple((label, points) for _pid, label, points in modifiers.COLOR_CURVE_PRESETS), _DOWN),
 )}
 
 

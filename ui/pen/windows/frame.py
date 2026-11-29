@@ -109,6 +109,30 @@ class CornerSwitch(Widget):
             child.arrange(Rect.from_center(rect.cx, rect.cy, w, h), theme)
 
 
+class AnchorCluster(Widget):
+    """Several buttons as one ``extra`` of a window, each centered on its own point:
+    ``items`` ``[(widget, anchor(theme) -> (cx, cy)), ...]`` (the rect the window gives is
+    ignored). The pen menu: its '?' and the buttons above its top-right corner."""
+
+    def __init__(self, items, **kwargs):
+        super().__init__(**kwargs)
+        self.items = [(self.add(widget), anchor) for widget, anchor in items]
+
+    def measure(self, theme):
+        return self.items[0][0].measure(theme) if self.items else (0.0, 0.0)
+
+    def arrange(self, rect, theme):
+        boxes = []
+        for widget, anchor in self.items:
+            cx, cy = anchor(theme)
+            w, h = widget.measure(theme)
+            widget.arrange(Rect.from_center(cx, cy, w, h), theme)
+            boxes.append(widget.rect)
+        self.rect = boxes[0] if boxes else rect
+        for box in boxes[1:]:
+            self.rect = self.rect.union(box)
+
+
 class ResizeHandle(Widget):
     """Triangle in an element's bottom-right corner; press and drag to resize.
 

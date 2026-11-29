@@ -225,6 +225,7 @@ class BrushLibraryMenu:
                       on_click=lambda: self.turn(1), enabled=lambda: self._page() < self._pages() - 1),
         ], gap=8.0, shown=lambda: self._pages() > 1)
         tools_open = lambda: a.get_state('pen_brushlib_tools_open') is not False
+        custom_open = lambda: a.get_state('pen_brushlib_custom_open') is not False
         self.content = Column([
             icon_mode_banner(bar, 'CBLIB_ICON_DONE'),
             Row([edit, preset], gap=6.0),
@@ -232,9 +233,10 @@ class BrushLibraryMenu:
             FoldoutGroup("Tools", tools, tools_open,
                          lambda: a.set_state('pen_brushlib_tools_open', not tools_open()),
                          painter=icon_brush, width=PAGE_WIDTH, key='CBLIB_TOOLS_FOLD'),
-            PlainGroup(lambda: f"Custom Brushes ({len(a.cb_brushes())})",
-                       Column([empty, Grid(custom_tiles, columns=TOOL_COLUMNS, gap=4.0), pager], gap=6.0),
-                       painter=icon_preset, width=PAGE_WIDTH),
+            FoldoutGroup(lambda: f"Custom Brushes ({len(a.cb_brushes())})",
+                         Column([empty, Grid(custom_tiles, columns=TOOL_COLUMNS, gap=4.0), pager], gap=6.0),
+                         custom_open, lambda: a.set_state('pen_brushlib_custom_open', not custom_open()),
+                         painter=icon_preset, width=PAGE_WIDTH, key='CBLIB_CUSTOM_FOLD'),
         ], gap=8.0)
 
     def _tile(self, brush_id, key, shown=None):

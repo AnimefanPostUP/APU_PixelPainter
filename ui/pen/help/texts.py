@@ -57,6 +57,50 @@ WINDOWS = {
     'ANIM_FRAME': ("Frame", "The frame shown (and painted). Tap the ring to jump, drag for fine steps."),
     'ANIM_FPS': ("Speed", "Frames per second while playing (stored with the texture)."),
     'ANIM_FRAMES': ("Frames", "Every frame, laid out like the N x N sheet: tap one to show it, drag across to scrub."),
+    'MODIFIERS_PANEL': ("Modifiers",
+                        "What changes from stamp to stamp of a stroke, for every brush: a spacing pattern "
+                        "(Strength / Alpha / M), jitter of the place and of the color, Bi-Color.",
+                        "The amount is the tool's M value (0: off); the general spacing is not scaled.",
+                        "Only stamp brushes use them (Square, Circle, Spray, Eraser)."),
+    'MOD_PAGE_SPACING': ("Spacing", "Shows the general spacing on the right: when the stroke stamps "
+                                    "(not scaled by M)."),
+    'MOD_PAGE_PATTERN': ("Spacing Pattern", "Shows the pattern's settings on the right: Strength / Alpha / M "
+                                            "along the stroke.", "A green dot: it is on."),
+    'MOD_PAGE_JITTER': ("Jitter", "Shows the jitter's settings on the right: where stamps land.",
+                        "A green dot: it is on."),
+    'MOD_PAGE_COLOR': ("Color Jitter", "Shows the color jitter on the right: hue / saturation / brightness "
+                                       "shifts per stamp.", "A green dot: it is on."),
+    'MOD_PAGE_BICOLOR': ("Bi-Color", "Shows Bi-Color's settings on the right: the gradient along the stroke.",
+                         "A green dot: it is on."),
+    'MOD_SPACING_MODE': ("Spacing Mode", "Distance: a stamp every N pixels. Time: a stamp every N ms while held."),
+    'MOD_SPACING_VALUE': ("Spacing", "The distance (px) or interval (ms) between stamps. Not scaled by M."),
+    'MOD_SPACING_CONSTANT': ("Constant", "Every pixel once per stroke, no build-up."),
+    'MOD_PATTERN': ("Spacing Pattern", "Stamps follow a pattern along the stroke (its curve, repeating every "
+                                       "Length pixels)."),
+    'MOD_PATTERN_CURVE': ("Pattern Curve", "Opens the pattern's curve with presets (Pulse, Dash, Dots ...)."),
+    'MOD_PATTERN_LENGTH': ("Pattern Length", "Pixels of stroke one repeat of the pattern spans."),
+    'MOD_PATTERN_STRENGTH': ("Pattern: Strength", "The pattern scales the stamps' strength."),
+    'MOD_PATTERN_ALPHA': ("Pattern: Alpha", "The pattern scales the stamps' alpha."),
+    'MOD_PATTERN_MODIFIER': ("Pattern: Modifier", "The pattern scales the stamps' M value (e.g. the spray's "
+                                                  "density)."),
+    'MOD_JITTER_RADIUS': ("Jitter Radius", "Stamps land at random within this many pixels of the stroke (x M)."),
+    'MOD_JITTER_CURVE': ("Jitter Distribution", "Opens the curve: how far jittered stamps land."),
+    'MOD_HUE': ("Hue Jitter", "Each stamp shifts its hue by up to this many degrees (x M)."),
+    'MOD_SATURATION': ("Saturation Jitter", "Each stamp shifts its saturation by up to this much (x M)."),
+    'MOD_VALUE': ("Brightness Jitter", "Each stamp shifts its brightness by up to this much (x M)."),
+    'MOD_COLOR_CURVE': ("Color Jitter Shifts", "Opens the curve: how big the color shifts are (mostly small / "
+                                               "even / mostly big)."),
+    'MOD_BICOLOR': ("Bi-Color", "The stroke runs along the gradient from the primary to the secondary color by "
+                                "its distance (the right button: the other way)."),
+    'MOD_BICOLOR_LENGTH': ("Bi-Color Length", "Pixels of stroke from one end of the gradient to the other."),
+    'MOD_BICOLOR_MODE': ("Bi-Color Mode", "Once (then stays), Repeat or Ping-Pong. A tap steps."),
+    'MOD_OPEN_GRADIENT': ("Gradient", "Opens the Gradient window: the gradient's distribution curve."),
+    'GRADIENT_PANEL': ("Gradient",
+                       "Bi-Color's gradient from the primary to the secondary color, shaped by its "
+                       "distribution curve.", "Bi-Color (Modifiers) paints along it."),
+    'GRADIENT_BAR': ("Gradient", "The gradient as Bi-Color paints it."),
+    'GRADIENT_CURVE': ("Distribution", "Opens the curve: x = along the gradient, y = how far from the primary "
+                                       "toward the secondary color."),
     'TOOLSETTINGS_PANEL': ("Tool Settings",
                            "The options of the selected tool -- or of the Filling tool tapped last in the "
                            "Special window -- shared ones first.",
@@ -101,6 +145,13 @@ WINDOWS = {
     'CURVE_JITTER_PANEL': ("Jitter Distribution",
                            "How far jittered stamps land from the stroke: x = random number, y = "
                            "share of the jitter radius."),
+    'CURVE_PATTERN_PANEL': ("Spacing Pattern",
+                            "The pattern along the stroke: x = along one repeat (its length in the Modifiers "
+                            "window), y = the factor for Strength / Alpha / M."),
+    'CURVE_GRADIENT_PANEL': ("Gradient Distribution",
+                             "x = along the gradient, y = the mix from the primary (0) to the secondary color (1)."),
+    'CURVE_COLOR_PANEL': ("Color Jitter Shifts",
+                          "How big the color shifts are: x = the shift as a share of its range, y = how likely."),
     'CURVE_EXTRAS_PANEL': ("Filling Curve",
                            "The curve of the tool shown in the Special window: Fill's fade-out, "
                            "the Edges falloff or the AO occlusion curve."),
@@ -195,9 +246,14 @@ MENU = {
     'JITTER_VALUE': ("Jitter",
                      "Moves every stamp randomly up to this radius from the stroke. Drag to open "
                      "the radial slider."),
-    'JITTER_CURVE': ("Jitter Distribution",
-                     "Opens the curve that shapes how far jittered stamps land (mostly close / "
-                     "evenly / mostly far)."),
+    'JITTER_CURVE': ("Modifiers",
+                     "Opens the Modifiers window: the jitter's distribution, color jitter, the spacing "
+                     "pattern and Bi-Color."),
+    'MENU_MODIFIERS': ("Modifiers",
+                       "Opens the Modifiers window: spacing pattern, jitter (place and color), Bi-Color -- "
+                       "what changes from stamp to stamp.", "Their amount is the tool's M value."),
+    'MENU_GRADIENT': ("Gradient",
+                      "Opens the Gradient window: Bi-Color's gradient and its distribution curve."),
     'GRADIENT': ("Tertiary Color",
                  "A third color between primary and secondary: press / drag along the bar picks it "
                  "and the pen paints with it.",
@@ -546,7 +602,9 @@ CUSTOM_BRUSHES = {
                             "from before again."),
     'CBEDIT_ICON_ADJUST_*': ("Icon Color", "Hue, saturation and brightness of the brush's icon (pixel and "
                                            "Blender icons)."),
-    'CBLIB_TOOLS_FOLD': ("Tools", "Tap the title to fold / unfold the built-in tools."),
+    'CBLIB_TOOLS_FOLD': ("Tools", "Tap the title to fold / unfold the built-in tools (kept with the project)."),
+    'CBLIB_CUSTOM_FOLD': ("Custom Brushes", "Tap the title to fold / unfold your custom brushes (kept with the "
+                                            "project)."),
     'CBEDIT_BICON_*': ("Blender Icon", "Tap to use this icon for the brush; the arrows turn the pages."),
 }
 
