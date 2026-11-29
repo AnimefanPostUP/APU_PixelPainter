@@ -723,7 +723,23 @@ using the texture unchanged: *Apply* just drops the stack.
   switch layers. `undo_post` / `redo_post` (registered after `core.history`'s) and
   `load_post` re-merge (on load only when the texture differs: no false "modified").
 * **Saving**: `save_pre` packs every layer / mask image that is not packed or is dirty
-  (PNG, or OpenEXR for float images).
+  (PNG, or OpenEXR for float images); a failed pack goes to the status line.
+* **Data safety**:
+  - *Never merge an incomplete stack*: `_cache_for` lists shown layers whose image (or
+    enabled mask) is missing / another size / unreadable in `_Cache.missing`; `_upload` then
+    does **not** write the texture (it keeps its pixels), `merged_pixels` returns None, Merge
+    Visible / Flatten / Apply refuse. After loading a file, layer images that are generated
+    and not packed (their pixels were never saved) are `_suspect` and count as missing.
+    *Refresh* accepts the stack: suspects are cleared, layers still missing are hidden
+    (undoable) and the rest is merged.
+  - *Redo of created images*: Blender rebuilds an image a redo re-creates from its creation
+    settings (blank). `_new_image` (and backup restore) therefore create images blank and
+    write their content as a history step (`history.record_new`); `history` marks images an
+    undo removed as `GONE` and, when one comes back, replays its whole chain from the
+    creation (`transition`). Uniform boxes (a new image's blank "before") are stored as one
+    broadcast pixel (`history._compact`), so these steps cost one copy of the content.
+  - Undo / Redo buttons record a slider's waiting step first (`flush_pending_undo`);
+    Ctrl+Z drops it (`undo_pre`), so nothing is pushed after an undo (that would wipe redo).
 * **UI**: the pen window `ui/pen/windows/layers.py` (`LayersMenu`: rows with eye, padlock,
   the layer -- thumbnail via `gpu.texture.from_image`, tap selects, a drag reorders through
   `LayerStack.drop_index` -- and the mask chip; the blend popup is a flyout of the menu
@@ -780,11 +796,17 @@ to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, def
   stack order), used by the Backup window, the settings popup and restore.
 * **Restore** (`backup/restore.py`): same name + size (and not *as copy*): pixels
   replaced through `history.begin` / `commit` (undoable); otherwise a new image (the
-  saved name, or `<name> (backup <time>)`). A bundle restores as a whole
+  saved name, or `<name> (backup <time>)`; new images get a fake user, are packed at once
+  and record their pixels as a history step -- safe across saving and undo / redo). A plain
+  backup of a texture that has layers now is restored as a copy (the next merge would replace
+  it). A bundle restores as a whole
   (`restore_bundle`): in place, layer images are found by uid (replaced) or created, and
   the saved stack is installed (`layers.service.adopt` / `install_stack`, then merged); as
   a copy, every layer / mask gets a fresh uid (`bundle.remap_stack`), so the copy never
-  shares layer images with the original. Operators `image.pixel_painter_backup_restore`
+  shares layer images with the original. A layer image of another size is released
+  (`layers.service.release`: no uid / owner / fake user) before its replacement is made, so
+  no two images share a uid; images of the replaced stack the restored one does not use are
+  orphaned (`install_stack`). A bundle without its layer list is refused (an error). Operators `image.pixel_painter_backup_restore`
   / `_delete` / `_clear` / `_sync`.
 * **UI**: the Backup window (Windows ring, outer ring after Brushes; `BackupMenu`, a body
   window like Palettes; actions in `tools/pen/actions/backup.py`) and the settings

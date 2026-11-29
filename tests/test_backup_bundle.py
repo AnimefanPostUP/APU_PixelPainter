@@ -13,6 +13,8 @@ _BACKUP_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 sys.path.insert(0, _BACKUP_DIR)
 
 import bundle  # noqa: E402
+import helper  # noqa: E402
+import store   # noqa: E402
 
 STACK = json.dumps({'uid': 's1', 'active': 1, 'layers': [
     {'uid': 'a', 'name': 'Background', 'mask': ''},
@@ -56,6 +58,38 @@ class BundleTest(unittest.TestCase):
         self.assertEqual(out['uid'], 's2')
         self.assertEqual([(l['uid'], l['mask']) for l in out['layers']], [('A', ''), ('B', 'M')])
         self.assertEqual(out['active'], 1)
+
+
+class HelperKeepsBundlesTest(unittest.TestCase):
+    """A bundle's metadata goes through the helper's RAM cache and the save on disk
+    unchanged, and every image's pixels read back byte for byte."""
+
+    def test_round_trip(self):
+        import array
+        import shutil
+        import tempfile
+        root = tempfile.mkdtemp(prefix="pp_bundle_store_")
+        self.addCleanup(shutil.rmtree, root, True)
+        cache = helper.Cache(keep=3, days=0)
+        payloads = {}
+        for i, entry in enumerate(_entries()[1:5]):          # the Tex bundle: composite, layers, mask
+            w, h = entry['width'], entry['height']
+            data = array.array('f', [float(i)] * (w * h * 4)).tobytes()
+            header = dict(entry, op='image', key=f"blend|{entry['name']}", channels=4, dtype='float32',
+                          nbytes=len(data))
+            cache.handle(header, data)
+            payloads[entry['name']] = data
+        saved = store.Store(root).write_save(cache.snapshot(), 'crash', blend="p.blend")
+        loaded = store.Store(root).find(saved['id'])
+        rows = bundle.group(loaded['images'])
+        self.assertEqual([r['kind'] for r in rows], ['bundle'])
+        tex = rows[0]
+        self.assertEqual(tex['composite']['stack'], STACK)
+        self.assertEqual([e['uid'] for e in tex['members']], ['a', 'b', 'm'])
+        for entry in [tex['composite'], *tex['members']]:
+            self.assertEqual(store.Store(root).read_pixels(saved['id'], entry), payloads[entry['name']])
+            self.assertNotIn('op', entry)
+            self.assertNotIn('key', entry)
 
 
 if __name__ == '__main__':

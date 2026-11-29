@@ -20,6 +20,13 @@ Image Editor and saving keep using the texture as before: the finished texture.
   push a global undo step, which restores the stack JSON; images of removed layers are
   only orphaned (no fake user), so undoing a removal finds them again. The active layer
   and Edit Mask are session state (:data:`_selection`): undo does not jump between layers.
+  Images a layer edit creates record their first pixels as a history step
+  (``history.record_new``), so a redo that re-creates them gets their pixels back.
+* **Never merge an incomplete stack**: when a shown layer's (or an enabled mask's) image is
+  missing, has another size, cannot be read -- or after loading a file is an unpacked
+  generated image (its pixels were never saved: :data:`_suspect`) -- the texture is *not*
+  overwritten (it keeps its pixels) and merges / Apply / Flatten refuse; the status line
+  names the layer. *Refresh* accepts the stack as it is.
 """
 
 import time
@@ -247,10 +254,13 @@ class _Cache:
         self.pixels = {}     # uid -> rgba (layers and masks)
         self.masks = {}      # mask uid -> (h, w) visibility
         self.result = None
+        self.missing = []    # names of shown layers whose image (or enabled mask) is unusable
+        self.unsaved = False  # ... because the loaded file did not hold their pixels
 
 
 _cache = None
 _busy = [0]   # > 0: pixel writes of a running layer operation (no incremental merge)
+_suspect = set()   # uids of layer / mask images whose pixels were not in the loaded file
 
 
 def invalidate():
@@ -296,11 +306,20 @@ def _cache_for(target, stack):
     w, h = size
     for layer in stack.layers:
         for uid in (layer.uid, layer.mask):
-            img = find_image(uid) if uid else None
-            if img is None or tuple(img.size) != size:
+            if not uid:
                 continue
-            px = _read(img, w, h)
+            img = find_image(uid)
+            px = None
+            if img is not None and tuple(img.size) == size and uid not in _suspect:
+                try:
+                    px = _read(img, w, h)
+                except Exception:
+                    px = None
             if px is None:
+                needed = layer.visible and (uid == layer.uid or layer.mask_enabled)
+                if needed and layer.name not in cache.missing:
+                    cache.missing.append(layer.name)
+                    cache.unsaved = cache.unsaved or uid in _suspect
                 continue
             cache.pixels[uid] = px
             if uid == layer.mask:
@@ -310,13 +329,28 @@ def _cache_for(target, stack):
     return cache, True
 
 
+def _missing_text(cache):
+    names = ", ".join(f"'{n}'" for n in cache.missing[:3]) + (" ..." if len(cache.missing) > 3 else "")
+    if cache.unsaved:
+        return (f"The pixels of {names} were not saved in this file. The texture keeps its "
+                f"pixels (nothing merged); Refresh merges without them")
+    return (f"Layer image missing / unreadable: {names}. The texture keeps its pixels "
+            f"(nothing merged); Refresh merges without it")
+
+
 def _upload(target, cache):
+    """Write the merged result into the texture -- never an incomplete one (a layer's
+    image missing): then the texture keeps its pixels. True when written."""
+    if cache.missing:
+        set_status(_missing_text(cache))
+        return False
     try:
         target.pixels.foreach_set(cache.result.reshape(-1))
         target.update()
         target.update_tag()   # the 3D Viewport re-renders (EEVEE / Workbench keep old samples)
     except Exception:
-        pass
+        return False
+    return True
 
 
 _SAME = 0.6 / 255.0   # 8-bit textures store the merged floats rounded
@@ -400,12 +434,27 @@ def refresh_all(only_if_changed=True):
 
 
 def merged_pixels(target):
-    """The merged ``(h, w, 4)`` result of ``target`` (a copy)."""
+    """The merged ``(h, w, 4)`` result of ``target`` (a copy); None while a layer's image
+    is missing (the merge would drop it)."""
     stack = peek(target)
     if stack is None:
         return None
     cache, _built = _cache_for(target, stack)
+    if cache.missing:
+        set_status(_missing_text(cache))
+        return None
     return cache.result.copy()
+
+
+def missing_layers(target):
+    """Names of shown layers whose image (or enabled mask) cannot be used (checked afresh:
+    before Apply / Refresh)."""
+    stack = peek(target)
+    if stack is None:
+        return []
+    invalidate()
+    cache, _built = _cache_for(target, stack)
+    return list(cache.missing)
 
 
 # ---------------------------------------------------------------------------
@@ -490,15 +539,19 @@ def _new_image(target, stack, name, pixels=None, fill=(0.0, 0.0, 0.0, 0.0)):
         img.generated_color = fill     # what a regenerated buffer would be
     except Exception:
         pass
-    if pixels is None:
-        pixels = np.tile(np.asarray(fill, dtype=np.float32), w * h)
-    img.pixels.foreach_set(np.ascontiguousarray(pixels, dtype=np.float32).reshape(-1))
+    blank = np.tile(np.asarray(fill, dtype=np.float32), w * h)
+    img.pixels.foreach_set(blank)          # what Blender regenerates it to (generated_color)
     img.update()
     img.use_fake_user = True
     img[OWNER_KEY] = stack.uid
     uid = ls.new_uid()
     img[UID_KEY] = uid
     _index[uid] = img.name
+    if pixels is not None:
+        # Its content as a history step from the blank pixels: a redo that re-creates the
+        # image (after undoing its creation) gets the content back.
+        from ..core import history
+        history.record_new(img, np.ascontiguousarray(pixels, dtype=np.float32).reshape(-1), "New Layer")
     return img
 
 
@@ -961,8 +1014,10 @@ def merge_visible(target, discard_hidden=False):
     if keep.locked:
         set_status(f"Layer '{keep.name}' is locked")
         return
+    merged = merged_pixels(target)
+    if merged is None:
+        return            # a layer's image is missing: merging would lose it
     with _Op():
-        merged = merged_pixels(target)
         _write_history(keep_img, merged, "Merge Layers")
         if keep.mask:
             _orphan(keep.mask)
@@ -983,6 +1038,11 @@ def apply_layers(target):
     """Finish: keep the merged result as the texture's pixels and remove the layers."""
     stack = load(target)
     if stack is None:
+        return
+    missing = missing_layers(target)
+    if missing:
+        set_status(f"Not applied: the image of {', '.join(repr(n) for n in missing[:3])} is missing / "
+                   f"unreadable (Refresh first to merge without it)")
         return
     with _Op():
         refresh(target)
@@ -1017,8 +1077,36 @@ def _on_undo_redo_post(*_args):
     # After core.history restored the layer pixels (registered after it).
     invalidate()
     _peek.clear()
+    _index_count[0] = -1      # images may have come back (redo): look again
     if not bpy.app.timers.is_registered(_refresh_soon):
         bpy.app.timers.register(_refresh_soon, first_interval=0.0)
+
+
+def _find_suspects():
+    """Layer / mask images of the loaded file whose pixels were not saved: generated and
+    not packed (packing failed, or the file was saved without this add-on). Merging them
+    would overwrite the texture with blank layers."""
+    _suspect.clear()
+    for img in list(bpy.data.images):
+        stack = peek(img) if _raw(img) else None
+        if stack is None:
+            continue
+        for uid in stack.image_uids():
+            member = find_image(uid)
+            try:
+                if member is not None and member.source == 'GENERATED' and member.packed_file is None:
+                    _suspect.add(uid)
+            except Exception:
+                pass
+    if _suspect:
+        set_status("Some layer images were not saved in this file: the textures keep their pixels "
+                   "(Layers > Refresh merges anyway)")
+
+
+def _load_refresh():
+    _find_suspects()
+    refresh_all()
+    return None
 
 
 @persistent
@@ -1028,8 +1116,9 @@ def _on_load_post(*_args):
     _selection.clear()
     _index.clear()
     _index_count[0] = -1
-    if not bpy.app.timers.is_registered(_refresh_soon):
-        bpy.app.timers.register(_refresh_soon, first_interval=0.1)
+    _suspect.clear()
+    if not bpy.app.timers.is_registered(_load_refresh):
+        bpy.app.timers.register(_load_refresh, first_interval=0.1)
 
 
 def needs_pack(img):
@@ -1098,8 +1187,11 @@ def _on_save_pre(*_args):
                 continue
             try:
                 pack_image(layer_img)
+                _suspect.discard(uid)
             except Exception as exc:   # keep saving the others
                 print(f"Pixel Painter: could not pack layer image {layer_img.name!r}: {exc}")
+                set_status(f"Layer image '{layer_img.name}' could not be packed: its pixels are NOT "
+                           f"in the saved file ({exc})")
 
 
 _HANDLERS = (
@@ -1211,8 +1303,33 @@ def run(target, action, index=None):
     elif action == 'DELETE_MASK':
         delete_mask(target, index)
     elif action == 'REFRESH':
+        stack_uids = set(stack.image_uids())
+        _suspect.difference_update(stack_uids)     # the user accepts the layers as they are
+        missing = missing_layers(target)
+        if missing:
+            set_property_free_missing(target, missing)
         refresh(target)
-        set_status("Merged again")
+        if not missing_layers(target):
+            set_status("Merged again")
+
+
+def set_property_free_missing(target, names):
+    """Refresh with a layer image missing: hide those layers (undoable) so the rest merges;
+    the status says which."""
+    stack = load(target)
+    if stack is None:
+        return
+    hidden = []
+    for layer in stack.layers:
+        if layer.name in names and layer.visible:
+            layer.visible = False
+            hidden.append(layer.name)
+    if hidden:
+        with _Op():
+            _store(target, stack)
+            invalidate()
+            _push_now("Hide Missing Layers")
+        set_status(f"Hidden (image missing): {', '.join(hidden)}; the rest is merged")
 
 
 def target_for(img):
@@ -1251,6 +1368,22 @@ def is_orphan(img):
     return bool(owner) and composite_of(img) is None
 
 
+def release(img):
+    """``img`` is no layer / mask image any more (a restore replaces it): no uid, no owner,
+    no fake user -- kept for undo, gone after saving and reopening."""
+    for key in (UID_KEY, OWNER_KEY):
+        try:
+            if key in img:
+                del img[key]
+        except Exception:
+            pass
+    try:
+        img.use_fake_user = False
+    except Exception:
+        pass
+    _index_count[0] = -1
+
+
 def adopt(img, uid, stack_uid):
     """Make ``img`` a layer / mask image of the stack ``stack_uid`` (restoring a backup)."""
     img[UID_KEY] = uid
@@ -1260,7 +1393,15 @@ def adopt(img, uid, stack_uid):
 
 
 def install_stack(target, stack_json, stack_uid):
-    """Give ``target`` the stack ``stack_json`` (restoring a backup) and merge it."""
+    """Give ``target`` the stack ``stack_json`` (restoring a backup) and merge it. Images
+    of the stack it replaces that the new one does not use are orphaned (kept for undo)."""
+    previous = peek(target)
+    new = LayerStack.from_json(stack_json)
+    keep = set(new.image_uids()) if new is not None else set()
+    if previous is not None:
+        for uid in previous.image_uids():
+            if uid not in keep:
+                _orphan(uid)
     target[UID_KEY] = stack_uid
     target[STACK_KEY] = stack_json
     _index[stack_uid] = target.name

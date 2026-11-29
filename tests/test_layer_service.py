@@ -79,6 +79,7 @@ class FakeImage(dict):
     def pack(self):
         self.packed_file = object()
         self.is_dirty = False
+        self.source = 'FILE'
 
     def view(self):
         w, h = self.size
@@ -378,6 +379,7 @@ class LayerServiceTest(unittest.TestCase):
 
     def test_load_does_not_dirty_an_up_to_date_texture(self):
         self.service.enable(self.tex)
+        self.service._on_save_pre()                        # saving packs the layers
         self.tex.is_dirty = False
         self.service._on_load_post()
         self.bpy.app.timers.run_all()
@@ -525,6 +527,54 @@ class LayerServiceTest(unittest.TestCase):
         np.testing.assert_allclose(layer.view()[0, 0], (1, 0, 0, 1))
         np.testing.assert_allclose(self.tex.view(), saved_tex, atol=1e-6)
 
+    def test_restored_images_are_safe(self):
+        self._bundle_setup()
+        save = self._write_save()
+        restored, errors = self.restore.restore(save['id'], "Tex", as_copy=True)
+        self.assertEqual(errors, [])
+        copy = restored[0]
+        members = [self.service.find_image(u) for u in self.service.peek(copy).image_uids()]
+        for img in [copy, *members]:
+            self.assertTrue(img.use_fake_user, img.name)        # never dropped as unused on save
+            self.assertIsNotNone(img.packed_file, img.name)     # its pixels go into the .blend
+            self.assertIsNotNone(img.get(self.history.STAMP_KEY), img.name)   # redo can rebuild it
+        expected = members[0].view().copy()
+        self._recreate_by_redo(members[0])
+        np.testing.assert_allclose(members[0].view(), expected)
+
+    def test_plain_backup_into_a_layered_texture_is_a_copy(self):
+        import tempfile
+        import zlib
+        root = tempfile.mkdtemp(prefix="pp_plain_test_")
+        self.addCleanup(__import__('shutil').rmtree, root, True)
+        arr = self.pixel_io.read(self.tex)                      # a backup from before the layers
+        header = self.backup.image_meta(self.tex, arr.nbytes, zlib.crc32(arr.tobytes()), "")
+        save = self.store_mod.Store(root).write_save([(header, self.store_mod.compress(arr.tobytes()))], 'crash')
+        self.backup.SERVICE._root = root
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (1, 0, 0, 1))
+        restored, errors = self.restore.restore(save['id'], "Tex")
+        self.assertEqual(errors, [])
+        self.assertIsNot(restored[0], self.tex)                 # not into the layered texture
+        np.testing.assert_allclose(restored[0].view(), self.original)
+        np.testing.assert_allclose(self.tex.view()[0, 0], (1, 0, 0, 1))
+
+    def test_restore_never_leaves_two_images_with_one_uid(self):
+        self._bundle_setup()
+        save = self._write_save()
+        stack = self.service.peek(self.tex)
+        ink = self.service.find_image(stack.layers[1].uid)
+        ink.size = (2, 2)                                       # resized since the backup
+        ink._px = np.zeros(16, dtype=np.float32)
+        restored, errors = self.restore.restore(save['id'], "Tex")
+        self.assertEqual(errors, [])
+        uid = stack.layers[1].uid
+        carriers = [img for img in self.bpy.data.images if img.get(self.service.UID_KEY) == uid]
+        self.assertEqual(len(carriers), 1)
+        self.assertIsNot(carriers[0], ink)
+        self.assertEqual(carriers[0].size, self.tex.size)
+
     def test_restore_bundle_as_copy(self):
         self._bundle_setup()
         save = self._write_save()
@@ -544,6 +594,99 @@ class LayerServiceTest(unittest.TestCase):
             self.assertIs(self.service.composite_of(img), copy)
         np.testing.assert_allclose(copy.view(), self.tex.view(), atol=1e-6)
         self.assertEqual(len(self.service.peek(self.tex)), len(original))   # the original untouched
+
+
+    # ---- data safety ---------------------------------------------------------------------
+
+    def _recreate_by_redo(self, img):
+        """What Blender does when an undo removed ``img`` and a redo brings it back: the ID
+        is rebuilt from its creation settings (blank pixels), same session uid / ID props."""
+        stamp = img.get(self.history.STAMP_KEY)
+        self.bpy.data.images._items.remove(img)
+        self.history._on_undo_redo_post()                   # the undo: the image is gone
+        fill = np.asarray(img.generated_color, dtype=np.float32)
+        img._px[:] = np.tile(fill, img._px.size // 4)
+        self.bpy.data.images._items.append(img)
+        img[self.history.STAMP_KEY] = stamp
+        self.history._on_undo_redo_post()                   # the redo: it is back
+
+    def test_redo_of_enable_keeps_the_background(self):
+        self.service.enable(self.tex)
+        base = self.target_paint_image()
+        self._recreate_by_redo(base)
+        np.testing.assert_allclose(base.view(), self.original)       # its pixels came back
+        self.service._on_undo_redo_post()
+        self.bpy.app.timers.run_all()
+        np.testing.assert_allclose(self.tex.view(), self.original, atol=1e-6)
+
+    def test_redo_replays_strokes_after_the_creation(self):
+        self.service.enable(self.tex)
+        self.service.duplicate_layer(self.tex)
+        copy = self.target_paint_image()
+        self.paint(copy, 1, 1, (1, 0, 1, 1))
+        expected = copy.view().copy()
+        self._recreate_by_redo(copy)
+        np.testing.assert_allclose(copy.view(), expected)
+
+    def test_new_layer_step_costs_no_memory_for_its_blank_pixels(self):
+        self.service.enable(self.tex)
+        base = self.target_paint_image()
+        step = self.history.steps[base.get(self.history.STAMP_KEY)]
+        self.assertEqual(step.before.strides[:2], (0, 0))     # one pixel broadcast over the box
+
+    def test_missing_layer_never_overwrites_the_texture(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (1, 0, 0, 1))
+        saved = self.tex.view().copy()
+        lost = self.service.find_image(self.service.peek(self.tex).layers[0].uid)   # the Background
+        self.bpy.data.images._items.remove(lost)
+        self.service._on_undo_redo_post()
+        self.bpy.app.timers.run_all()
+        np.testing.assert_allclose(self.tex.view(), saved)                # kept, not half-merged
+        self.assertIn("Background", self.service.STATUS['text'])
+        self.service.merge_visible(self.tex, discard_hidden=True)         # refuses: would lose it
+        self.assertEqual(len(self.service.peek(self.tex)), 2)
+        self.service.apply_layers(self.tex)                                # refuses too
+        self.assertTrue(self.service.has_layers(self.tex))
+        np.testing.assert_allclose(self.tex.view(), saved)
+
+    def test_refresh_merges_without_the_missing_layer(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (1, 0, 0, 1))
+        lost = self.service.find_image(self.service.peek(self.tex).layers[0].uid)
+        self.bpy.data.images._items.remove(lost)
+        self.service.run(self.tex, 'REFRESH')
+        stack = self.service.peek(self.tex)
+        self.assertFalse(stack.layers[0].visible)                         # hidden, not deleted
+        np.testing.assert_allclose(self.tex.view()[0, 0], (1, 0, 0, 1))
+        np.testing.assert_allclose(self.tex.view()[1, 1], (0, 0, 0, 0))
+
+    def test_unsaved_layer_images_after_load_keep_the_texture(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (1, 0, 0, 1))
+        saved = self.tex.view().copy()
+        for img in self.bpy.data.images:                    # a file saved without the packing
+            img.packed_file, img.source = None, 'GENERATED'
+            if img is not self.tex:
+                img._px[:] = 0.0                            # Blender regenerates them blank
+        self.tex.source = 'FILE'
+        self.service._on_load_post()
+        self.bpy.app.timers.run_all()
+        np.testing.assert_allclose(self.tex.view(), saved)               # the texture is kept
+        self.assertIn("were not saved in this file", self.service.STATUS['text'])
+
+    def test_failed_pack_is_reported(self):
+        self.service.enable(self.tex)
+        base = self.target_paint_image()
+
+        def broken():
+            raise RuntimeError("disk full")
+        base.pack = broken
+        self.service._on_save_pre()
+        self.assertIn("NOT", self.service.STATUS['text'])
 
 
 if __name__ == '__main__':

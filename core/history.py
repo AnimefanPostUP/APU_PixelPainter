@@ -55,6 +55,7 @@ class _Step:
 _session = f"{int(time.time() * 1000):x}"
 _counter = itertools.count(1)
 
+GONE = "<gone>"   # _applied value of an image an undo removed (a redo may re-create it)
 steps = {}        # stamp -> _Step (insertion ordered = age)
 _applied = {}     # image key -> stamp whose pixels are currently in the buffer
 _pending = {}     # image key -> (image name, pixels before the change)
@@ -89,7 +90,16 @@ def make_step(image_key, prev, before, after, w, h):
     y0, y1, x0, x1 = region
     box = (slice(y0, y1), slice(x0, x1))
     return _Step(image_key, prev, (w, h), region,
-                 before.reshape(h, w, 4)[box].copy(), after.reshape(h, w, 4)[box].copy())
+                 _compact(before.reshape(h, w, 4)[box]), _compact(after.reshape(h, w, 4)[box]))
+
+
+def _compact(box):
+    """A copy of ``box`` -- one color everywhere (a new image's blank pixels) is kept as a
+    single pixel broadcast to the box (no memory for the rest)."""
+    first = box[0, 0]
+    if (box == first).all():
+        return np.broadcast_to(first.copy(), box.shape)
+    return box.copy()
 
 
 def _find_image(key, name=None):
@@ -224,6 +234,13 @@ def _chain(key, start, stop):
 def transition(key, old, new):
     """``[(step, use_after), ...]``: the boxes to write, in order, when the image's stamp
     changed from ``old`` to ``new``; None when the history does not connect them."""
+    if old == GONE:
+        # A redo re-created the image (undo had removed it): Blender rebuilt it from its
+        # creation settings (blank), so replay its whole history up to ``new`` -- the
+        # pixels it was created with first (see layers/service.py, backup/restore.py).
+        chain = _chain(key, new, None)
+        if chain is not None:
+            return [(step, True) for step in reversed(chain)]
     undone = _chain(key, old, new)       # undo: ``new`` is an ancestor of ``old``
     if undone is not None:
         return [(step, False) for step in undone]
@@ -330,8 +347,10 @@ def _on_undo_pre(*_args):
 
 @persistent
 def _on_undo_redo_post(*_args):
+    present = set()
     for img in bpy.data.images:
         key = _key(img)
+        present.add(key)
         if key not in _applied:
             continue
         new = img.get(STAMP_KEY)
@@ -347,6 +366,18 @@ def _on_undo_redo_post(*_args):
                 _refresh_display(img)
                 pixel_io.invalidate()
         _applied[key] = new
+    for key in _applied:
+        if key not in present:
+            _applied[key] = GONE      # removed by the undo; a redo replays it from the start
+
+
+def record_new(img, arr, message="New Image"):
+    """Write ``arr`` into the just-created ``img`` as a history step from its blank pixels,
+    so a redo that re-creates the image (after an undo removed it) gets its pixels back.
+    Records only the step (the caller pushes the Blender undo step)."""
+    begin(img)
+    pixel_io.write(img, arr)
+    commit(img, message, push=False)
 
 
 @persistent

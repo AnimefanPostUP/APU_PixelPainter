@@ -16,6 +16,10 @@ _MAX_STARTUP_LOAD_ATTEMPTS = 20
 _DEBUG = True
 _SAVE_DELAY = 1.0          # seconds; coalesces bursts of property updates
 _LAST_SAVED_TEXT = None    # serialized content last written/read, to skip no-op writes
+# A .blend was opened and settings.json is not reloaded yet: the WindowManager holds the
+# opened file's values (or defaults), not the user's -- saving now would overwrite
+# settings.json with them (e.g. quitting before the reload timer ran).
+_RELOAD_PENDING = False
 
 
 def _dbg(message):
@@ -97,6 +101,9 @@ def save_window_manager_settings(wm=None):
     global _LAST_SAVED_TEXT
     if _LOADING:
         _dbg("Skipped save during load guard")
+        return
+    if _RELOAD_PENDING:
+        _dbg("Skipped save: a file was opened, settings.json not reloaded yet")
         return
     if wm is None:
         wm = getattr(bpy.context, 'window_manager', None)
@@ -227,8 +234,10 @@ def _startup_load_timer():
         return 0.5
 
     _dbg("Startup load timer running with valid WindowManager")
+    global _RELOAD_PENDING
     ensure_settings_file_exists(wm)
     load_window_manager_settings(wm)
+    _RELOAD_PENDING = False
     try:
         from ..core import operator as core_module
         core_module.apply_active_tool_settings(bpy.context)
@@ -241,8 +250,11 @@ def _startup_load_timer():
 
 @persistent
 def _on_load_post(_dummy):
-    """Schedule a delayed restore when Blender loads a startup file/project."""
+    """Schedule a delayed restore when Blender loads a startup file/project; until it ran,
+    nothing is saved (the WindowManager holds the opened file's values)."""
+    global _RELOAD_PENDING
     _dbg("load_post triggered; scheduling startup load")
+    _RELOAD_PENDING = True
     register_startup_load()
 
 
