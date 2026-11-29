@@ -446,6 +446,8 @@ class StrokeTool(ToolBase):
             # Jitter: every stamp lands at random near its place on the path (model/jitter.py);
             # its radius scaled by the Modifier value like every modifier.
             jitter = settings.get_tool_jitter(context, mode)
+            if not getattr(wm, 'pixel_painter_mod_jit_place', True):
+                jitter = 0                  # the place jitter switched off (Modifiers > Jitter)
             if jitter > 0 and self.supports_modifiers:
                 jitter = int(round(jitter * max(0.0, min(1.0, modifier))))
             scatter = int(getattr(wm, 'pixel_painter_mod_scatter', 1) or 1) if self.supports_modifiers else 1

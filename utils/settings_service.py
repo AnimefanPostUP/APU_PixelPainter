@@ -459,12 +459,11 @@ class PixelPainterSettingsService:
         return m.Settings(
             amount=amount, pattern=pattern, pattern_length=g('mod_pattern_length', 16),
             pattern_targets=targets('mod_pattern', m.PATTERN_TARGETS, 'strength'),
-            hue=g('mod_hue', 0.0), saturation=g('mod_saturation', 0.0), value=g('mod_value', 0.0),
-            color_curve=jitter_model.parse(g('mod_color_curve', '')),
+            jitters={c: (g(f'mod_jit_{c}_range', 0.0), jitter_model.parse(g(f'mod_jit_{c}_curve', '')))
+                     for c in m.JITTER_CHANNELS if g(f'mod_jit_{c}', False)},
             edge=g('mod_edge', False),
             gradient=(tuple(primary)[:3], tuple(secondary)[:3], self.get_gradient_curve(context)),
             step=step, step_position=m.step_position(state.get('mod_step_index', 0), count, g('mod_step_flip', False)),
-            size_jitter=g('mod_size_jitter', 0.0),
             fade=g('mod_fade', False), fade_in=g('mod_fade_in', 0), fade_out_after=g('mod_fade_out_after', 0),
             fade_out=g('mod_fade_out', 0), fade_targets=targets('mod_fade', m.FADE_TARGETS, 'strength'),
             speed=g('mod_speed', False), speed_value=state.get('mod_speed') or 0.0,

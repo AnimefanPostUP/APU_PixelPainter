@@ -681,9 +681,12 @@ on for those tools (M is their amount).
 * **The modifiers** (`model/modifiers.py`, `Settings.stamp` -> a `Stamp`: color, strength,
   alpha, M, a size factor, per pixel the Edge Color function): Pattern (`curve_pattern`; Size /
   Strength / Alpha / M), Fade (in / out by stroke distance), By Speed (`mod_speed`: the running
-  speed in state, `measure_speed`), Pen Pressure (its properties, shown here), Jitter (place;
-  `mod_scatter` repeats each stamp before jittering), Size jitter, Dither (`env.pixel_keep`),
-  Color jitter (`curve_color`), Edge Color (`env.pixel_color`: `(rgb, d)` by the distance from
+  speed in state, `measure_speed`), Pen Pressure (its properties, shown here), Jitter (per
+  channel -- Place (`mod_jit_place` + the tool's radius; `mod_scatter` repeats each stamp before
+  jittering), Size, Strength, Alpha, Hue, Saturation, Brightness (`JITTER_CHANNELS`,
+  `mod_jit_<channel>` / `_range` / `_curve`, `jitter_shift`) -- each with its own distribution,
+  edited in the one curve window `curve_jitter`, which shows the channel last tapped
+  (`ModifierActions.jitter_channel` / `open_jitter_curve`)), Dither (`env.pixel_keep`), Edge Color (`env.pixel_color`: `(rgb, d)` by the distance from
   the stamp's center; `paint_pixels` gives each pixel the nearest stamp's color --
   `mod_edge_best`), Step (state `mod_step_index` / `mod_step_dir`, moved on after a stroke that
   painted: `StrokeTool._advance_modifiers`, `step_next`), Palette (the active palette;
@@ -693,8 +696,10 @@ on for those tools (M is their amount).
   primary to the secondary color -- Step reads it along the gradient, Edge Color from a stamp's
   center to its edge. The tertiary color and the pen menu's gradient slider stay the even mix.
 * UI: the Modifiers window -- the modifiers' icons on the left, two columns by group (Stroke,
-  Shape, Color, Random -- `GROUPS`, each in its tint; a green dot while one is on), the tapped
-  one's settings on the right
+  Shape, Color, Random -- `GROUPS`, each in its tint; grayed out while off, a green dot while
+  on), the tapped one's settings on the right: its title with the On / Off switch
+  (`SwitchButton`) and the green / red line, full-width sliders, single and multiple choices as
+  connected switches (`ui/pen/widgets/segmented.py`)
   (`pen_modifiers_page`) -- and the Gradient window. Their round buttons are the pen menu's
   `extra` with the '?' (`PenBar._build_corner_buttons`, `frame.AnchorCluster`): Modifiers above
   the top-right corner (for now), Gradient right above the Windows button

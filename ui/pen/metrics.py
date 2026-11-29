@@ -16,7 +16,7 @@ SCALE_LIMITS = {'bar': (0.2, 2.0), 'color': (0.5, 2.0), 'mask': (0.4, 2.0), 'vie
                 'layers': (0.4, 2.0), 'log': (0.4, 2.0), 'brushlib': (0.4, 2.0), 'brushedit': (0.4, 2.0)}
 # The curve windows (ui/pen/windows/curve.py): one per menu that edits a curve -- the brush's
 # custom falloff (the pen menu's Curve), the jitter distribution, the Extras window's curve.
-CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras', 'curve_pattern', 'curve_color', 'curve_gradient')
+CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras', 'curve_pattern', 'curve_gradient')
 SCALE_LIMITS.update({name: (0.4, 2.0) for name in CURVE_WINDOWS})
 # Tool state keys holding the elements' size and position; Reset Pen UI restores these.
 LAYOUT_STATE = {

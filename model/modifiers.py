@@ -14,17 +14,16 @@ Stroke (when / how strong):
 
 Shape and place:
 
-* **Jitter** (``model/jitter.py``): the stamp's place, its radius times the amount; *Scatter*
-  stamps every spacing step ``count`` times (each jittered on its own).
-* **Size**: the stamp's radius varies by up to ``size_jitter`` (a share of it) either way.
+* **Jitter**: the stamp's place (``model/jitter.py``, its radius times the amount; *Scatter*
+  stamps every spacing step ``count`` times, each jittered on its own) -- and per channel
+  (:data:`JITTER_CHANNELS`: Size, Strength, Alpha, Hue, Saturation, Brightness), each switched
+  on its own, with its range and its own distribution curve (x = the shift's share of the
+  range, y = how likely): :func:`jitter_shift`.
 * **Dither**: stamps paint only the pixels of a checker / 4 x 4 Bayer pattern, ``level`` of
   them (:func:`dither_keep`).
 
 Color:
 
-* **Color Jitter**: Hue / Saturation / Value shift by up to their range, the size of the
-  shift distributed by a curve (x = its share of the range, y = how likely) --
-  :func:`color_shift`, :func:`shift_rgb`.
 * **Edge Color**: inside every stamp the color shifts from its center toward the other
   color (the left button: toward the secondary, the right one: the primary) at its outer
   pixels, shaped by the gradient's distribution curve (x = 0 center .. 1 edge) --
@@ -193,6 +192,20 @@ def _magnitude(points, rng):
     return 0.0
 
 
+JITTER_CHANNELS = ('size', 'strength', 'alpha', 'hue', 'saturation', 'value')
+JITTER_LABELS = {'place': "Place", 'size': "Size", 'strength': "Strength", 'alpha': "Alpha", 'hue': "Hue",
+                 'saturation': "Saturation", 'value': "Brightness"}
+
+
+def jitter_shift(points, limit, amount=1.0, rng=random):
+    """One stamp's shift of a jitter channel: a random sign, a size drawn from the curve,
+    times ``limit`` (the range) and the amount."""
+    if limit <= 0.0 or amount <= 0.0:
+        return 0.0
+    sign = -1.0 if rng.random() < 0.5 else 1.0
+    return sign * _magnitude(points, rng) * float(limit) * _clamp01(amount)
+
+
 def color_shift(points, hue, saturation, value, amount=1.0, rng=random):
     """``(dh, ds, dv)`` for one stamp: hue in turns (``hue`` degrees at most), saturation /
     value in 0..1 units; each with a random sign and a size drawn from the curve, times the
@@ -317,9 +330,7 @@ class Settings:
     """The modifiers' settings for one stroke step (read once, see ``StrokeTool.paint``)."""
 
     def __init__(self, amount=0.0, pattern=None, pattern_length=16, pattern_targets=(),
-                 hue=0.0, saturation=0.0, value=0.0, color_curve=COLOR_CURVE_DEFAULT,
-                 edge=False, gradient=None, step=False, step_position=0.0,
-                 size_jitter=0.0, fade=False, fade_in=0, fade_out_after=0, fade_out=0, fade_targets=(),
+                 jitters=None, edge=False, gradient=None, step=False, step_position=0.0, fade=False, fade_in=0, fade_out_after=0, fade_out=0, fade_targets=(),
                  speed=False, speed_value=0.0, speed_max=2000, speed_invert=False, speed_targets=(),
                  dither=False, dither_pattern='CHECKER', dither_level=0.5, dither_invert=False,
                  palette=None, palette_mode='ALONG', palette_length=8, palette_stroke=0,
@@ -328,13 +339,13 @@ class Settings:
         self.pattern = pattern                       # anchors, or None: off
         self.pattern_length = pattern_length
         self.pattern_targets = tuple(t for t in pattern_targets if t in PATTERN_TARGETS)
-        self.hue, self.saturation, self.value = float(hue), float(saturation), float(value)
-        self.color_curve = color_curve
+        # {channel: (range, curve)} of the switched-on jitter channels (hue in degrees).
+        self.jitters = {c: (float(r), curve) for c, (r, curve) in (jitters or {}).items()
+                        if c in JITTER_CHANNELS and float(r) > 0.0}
         self.edge = bool(edge)
         self.gradient = gradient                     # (primary, secondary, distribution)
         self.step = bool(step)
         self.step_position = float(step_position)
-        self.size_jitter = float(size_jitter)
         self.fade = bool(fade)
         self.fade_in, self.fade_out_after, self.fade_out = fade_in, fade_out_after, fade_out
         self.fade_targets = tuple(t for t in fade_targets if t in FADE_TARGETS)
@@ -353,15 +364,16 @@ class Settings:
     @property
     def colors(self):
         """Something changes the stamps' color."""
-        return (self.edge or self.step or bool(self.palette) or self.hue > 0.0 or self.saturation > 0.0
-                or self.value > 0.0 or any(self.random_ranges.get(c) for c in ('hue', 'saturation', 'value')))
+        return (self.edge or self.step or bool(self.palette)
+                or any(c in self.jitters for c in ('hue', 'saturation', 'value'))
+                or any(self.random_ranges.get(c) for c in ('hue', 'saturation', 'value')))
 
     @property
     def active(self):
         """Something changes from stamp to stamp (else the step paints as before)."""
         if self.amount <= 0.0:
             return False
-        return (self.colors or self.dither or self.size_jitter > 0.0 or bool(self.random_ranges)
+        return (self.colors or self.dither or bool(self.jitters) or bool(self.random_ranges)
                 or (self.pattern is not None and bool(self.pattern_targets))
                 or (self.fade and bool(self.fade_targets)) or (self.speed and bool(self.speed_targets)))
 
@@ -391,9 +403,11 @@ class Settings:
             color = shift_rgb(color, (draw.get('hue', 0.0) * rnd.get('hue', 0.0) / 360.0 * amount,
                                       draw.get('saturation', 0.0) * rnd.get('saturation', 0.0) * amount,
                                       draw.get('value', 0.0) * rnd.get('value', 0.0) * amount))
-        if self.hue > 0.0 or self.saturation > 0.0 or self.value > 0.0:
-            color = shift_rgb(color, color_shift(self.color_curve, self.hue, self.saturation, self.value,
-                                                 amount, rng))
+        jit = self.jitters
+        if any(c in jit for c in ('hue', 'saturation', 'value')):
+            shifts = [jitter_shift(jit[c][1], jit[c][0], amount, rng) if c in jit else 0.0
+                      for c in ('hue', 'saturation', 'value')]
+            color = shift_rgb(color, (shifts[0] / 360.0, shifts[1], shifts[2]))
         if self.pattern is not None and self.pattern_targets:
             f = pattern_factor(self.pattern, distance, self.pattern_length, amount)
             for t in self.pattern_targets:
@@ -406,8 +420,9 @@ class Settings:
             f = speed_factor(self.speed_value, self.speed_max, self.speed_invert, amount)
             for t in self.speed_targets:
                 factors[t] *= f
-        if self.size_jitter > 0.0:
-            factors['size'] *= max(0.0, 1.0 + rng.uniform(-1.0, 1.0) * self.size_jitter * amount)
+        for t in ('size', 'strength', 'alpha'):
+            if t in jit:
+                factors[t] *= max(0.0, 1.0 + jitter_shift(jit[t][1], jit[t][0], amount, rng))
         for t in ('size', 'strength', 'alpha'):
             if rnd.get(t):
                 factors[t] *= max(0.0, 1.0 + draw.get(t, 0.0) * rnd[t] * amount)

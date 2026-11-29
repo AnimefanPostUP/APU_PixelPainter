@@ -206,7 +206,6 @@ def _modifier_properties():
         'mod_speed_max': count("Speed", "Pixels per second at which the effect is complete", *m.SPEED_RANGE, 2000),
         'mod_speed_invert': flag("Speed: Inverted", "Faster strokes get more instead of less"),
         # shape and place
-        'mod_size_jitter': factor("Size Jitter", "Stamps vary their radius by up to this share either way"),
         'mod_scatter': count("Scatter", "Stamps per spacing step, each jittered on its own (needs a jitter "
                                         "radius)", 1, 8, 1),
         'mod_dither': flag("Dither", "Stamps paint only the pixels of a dither pattern"),
@@ -214,14 +213,6 @@ def _modifier_properties():
         'mod_dither_level': factor("Dither Level", "The share of pixels the Bayer pattern keeps", 0.5),
         'mod_dither_invert': flag("Dither: Inverted", "The other pixels of the pattern"),
         # color
-        'mod_hue': bpy.props.FloatProperty(
-            name="Hue Jitter", description="Stamps shift their hue by up to this many degrees (0 = off)",
-            min=0.0, max=m.HUE_RANGE, default=0.0, update=_persist),
-        'mod_saturation': factor("Saturation Jitter", "Stamps shift their saturation by up to this much (0 = off)"),
-        'mod_value': factor("Brightness Jitter", "Stamps shift their brightness by up to this much (0 = off)"),
-        'mod_color_curve': curve("Color Jitter Distribution",
-                                 "How big the color shifts are: x = the shift's size, y = how likely",
-                                 jitter_model.format_points(m.COLOR_CURVE_DEFAULT)),
         'mod_edge': flag("Edge Color", "Inside every stamp the color shifts toward the other color at its outer "
                                        "pixels (the gradient's distribution)"),
         'mod_step': flag("Step", "Every stroke paints the gradient's color at a position that moves on after it"),
@@ -240,6 +231,22 @@ def _modifier_properties():
             name="Random Hue", description="Each stroke shifts its hue by up to this many degrees",
             min=0.0, max=m.HUE_RANGE, default=0.0, update=_persist),
     }
+    # Jitter per channel: on / off, its range, its distribution curve (the place: its radius is
+    # per tool, only the switch here).
+    props['mod_jit_place'] = flag("Jitter: Place", "Stamps land at random around the stroke (the radius)", True)
+    even = jitter_model.format_points(m.COLOR_CURVE_DEFAULT)
+    for channel in m.JITTER_CHANNELS:
+        label = m.JITTER_LABELS[channel]
+        props[f'mod_jit_{channel}'] = flag(f"Jitter: {label}", f"Every stamp shifts its {label.lower()} at random")
+        if channel == 'hue':
+            props['mod_jit_hue_range'] = bpy.props.FloatProperty(
+                name="Hue Jitter", description="Stamps shift their hue by up to this many degrees",
+                min=0.0, max=m.HUE_RANGE, default=30.0, update=_persist)
+        else:
+            props[f'mod_jit_{channel}_range'] = factor(f"{label} Jitter",
+                                                       f"Stamps shift their {label.lower()} by up to this much", 0.25)
+        props[f'mod_jit_{channel}_curve'] = curve(f"{label} Jitter Distribution",
+                                                  "How big the shifts are: x = the shift's size, y = how likely", even)
     for target in m.PATTERN_TARGETS:
         props[f'mod_pattern_{target}'] = flag(f"Pattern: {target.title()}", f"The pattern scales the {target}",
                                               target == 'strength')

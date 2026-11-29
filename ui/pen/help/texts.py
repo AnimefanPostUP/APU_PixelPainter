@@ -68,10 +68,10 @@ WINDOWS = {
     'MOD_PAGE_FADE': ("Fade In / Out", "The stroke ramps up at its start and down after a length."),
     'MOD_PAGE_SPEED': ("By Speed", "Faster strokes get thinner / lighter / sparser (or, inverted, more)."),
     'MOD_PAGE_PRESSURE': ("Pen Pressure", "What the pen's pressure scales: Size, Strength, Alpha, M."),
-    'MOD_PAGE_JITTER': ("Jitter", "Where stamps land around the stroke; Scatter: several per step."),
-    'MOD_PAGE_SIZE': ("Size Jitter", "Every stamp a random size around the brush size."),
+    'MOD_PAGE_JITTER': ("Jitter", "Random per stamp: its place (Scatter: several per step), size, strength, "
+                                  "alpha, hue, saturation, brightness -- each on / off with its range and its own "
+                                  "distribution."),
     'MOD_PAGE_DITHER': ("Dither", "Stamps paint only the pixels of a checker / Bayer pattern."),
-    'MOD_PAGE_COLOR': ("Color Jitter", "Hue / saturation / brightness shift per stamp."),
     'MOD_PAGE_EDGE': ("Edge Color", "Inside every stamp the color shifts toward the other color at its edge."),
     'MOD_PAGE_STEP': ("Step", "Every stroke paints the next color along the gradient."),
     'MOD_PAGE_PALETTE': ("Palette Cycling", "Stamps take the active palette's colors."),
@@ -97,20 +97,24 @@ WINDOWS = {
     'MOD_SPEED_INVERT': ("Invert", "Faster strokes get more instead of less."),
     'MOD_PRESSURE_MIN': ("Minimum Pressure", "The multiplier at the lightest touch (0: pressure is the "
                                              "multiplier)."),
+    'MOD_JIT_*_CURVE': ("Jitter Distribution", "This channel's distribution (a preview): tap to edit it in the "
+                                               "jitter's curve window -- how big the shifts are, mostly small / even / "
+                                               "mostly big."),
+    'MOD_JIT_*_RANGE': ("Jitter Range", "How far this channel shifts at most, either way (x M)."),
+    'MOD_JIT_PLACE': ("Jitter: Place", "Stamps land at random around the stroke, within the Radius (per tool, x M)."),
+    'MOD_JIT_SIZE': ("Jitter: Size", "Every stamp a random size around the brush size."),
+    'MOD_JIT_STRENGTH': ("Jitter: Strength", "Every stamp a random strength around the tool's."),
+    'MOD_JIT_ALPHA': ("Jitter: Alpha", "Every stamp a random alpha around the tool's."),
+    'MOD_JIT_HUE': ("Jitter: Hue", "Every stamp shifts its hue at random."),
+    'MOD_JIT_SATURATION': ("Jitter: Saturation", "Every stamp shifts its saturation at random."),
+    'MOD_JIT_VALUE': ("Jitter: Brightness", "Every stamp shifts its brightness at random."),
     'MOD_JITTER_RADIUS': ("Jitter Radius", "Stamps land at random within this many pixels of the stroke (x M)."),
-    'MOD_JITTER_CURVE': ("Jitter Distribution", "Opens the curve: how far jittered stamps land."),
     'MOD_SCATTER': ("Scatter", "Stamps per spacing step, each jittered on its own (needs a jitter radius)."),
-    'MOD_SIZE_JITTER': ("Size Jitter", "Each stamp's radius varies by up to this share of it, either way (x M)."),
     'MOD_DITHER': ("Dither On", "Stamps paint only the pixels of the pattern."),
     'MOD_DITHER_PATTERN': ("Dither Pattern", "Checker (every other pixel) or Bayer (an ordered 4 x 4 pattern, "
                                              "Level sets how many pixels). A tap steps."),
     'MOD_DITHER_LEVEL': ("Dither Level", "Bayer: the share of pixels painted."),
     'MOD_DITHER_INVERT': ("Invert", "The other pixels of the pattern."),
-    'MOD_HUE': ("Hue Jitter", "Each stamp shifts its hue by up to this many degrees (x M)."),
-    'MOD_SATURATION': ("Saturation Jitter", "Each stamp shifts its saturation by up to this much (x M)."),
-    'MOD_VALUE': ("Brightness Jitter", "Each stamp shifts its brightness by up to this much (x M)."),
-    'MOD_COLOR_CURVE': ("Color Jitter Shifts", "Opens the curve: how big the color shifts are (mostly small / "
-                                               "even / mostly big)."),
     'MOD_EDGE': ("Edge Color On", "Inside every stamp the color shifts from its center toward the other color "
                                   "at the outer pixels (left button: toward the secondary, right: the primary).",
                  "The Gradient's distribution curve shapes it (x = center .. edge)."),
@@ -192,8 +196,6 @@ WINDOWS = {
                             "window), y = the factor for Strength / Alpha / M."),
     'CURVE_GRADIENT_PANEL': ("Gradient Distribution",
                              "x = along the gradient, y = the mix from the primary (0) to the secondary color (1)."),
-    'CURVE_COLOR_PANEL': ("Color Jitter Shifts",
-                          "How big the color shifts are: x = the shift as a share of its range, y = how likely."),
     'CURVE_EXTRAS_PANEL': ("Filling Curve",
                            "The curve of the tool shown in the Special window: Fill's fade-out, "
                            "the Edges falloff or the AO occlusion curve."),

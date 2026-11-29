@@ -464,17 +464,14 @@ def pen_curve_targets(bar):
         'curve_gradient': CurveTarget(
             'curve_gradient', kind='gradient', title="Gradient Distribution", painter=paint_gradient_icon,
             points=a.gradient_curve_points, set_points=a.set_gradient_curve_points, tint=TINT_CUSTOM),
-        'curve_color': CurveTarget(
-            'curve_color', kind='colorjit', title="Color Jitter Shifts", painter=paint_jitter,
-            points=a.color_curve_points, set_points=a.set_color_curve_points, tint=TINT_JITTER),
         'curve_falloff': CurveTarget(
             'curve_falloff', kind='falloff', title=falloff_title, painter=falloff_icon,
             points=a.custom_curve_points, set_points=a.set_custom_curve_points,
             save_points=a.custom_curve_anchors, sample=a.custom_curve_sampler, tint=TINT_CUSTOM,
             on_open=a.use_custom_falloff),
         'curve_jitter': CurveTarget(
-            'curve_jitter', kind='jitter', title="Jitter Distribution", painter=paint_jitter,
-            points=a.jitter_curve_points, set_points=a.set_jitter_curve_points, tint=TINT_JITTER),
+            'curve_jitter', kind=a.jitter_curve_kind, title=a.jitter_curve_title, painter=paint_jitter,
+            points=a.jitter_channel_points, set_points=a.set_jitter_channel_points, tint=TINT_JITTER),
         'curve_extras': CurveTarget(
             'curve_extras', kind=a.extras_curve_kind, title=lambda: EXTRAS_TITLES[a.extras_curve_kind()],
             painter=extras_icon, points=lambda: a.extras_curve_points(a.extras_curve_kind()),

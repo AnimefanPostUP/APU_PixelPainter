@@ -91,6 +91,22 @@ class StepTest(unittest.TestCase):
         self.assertEqual(s.stamp(0, (1, 0, 0), 1, 1, 0.5).color, (0.0, 0.0, 1.0))
 
 
+class JitterChannelsTest(unittest.TestCase):
+    def test_channels_each_with_their_curve(self):
+        always_full = ((0.0, 0.0), (0.5, 0.0), (0.55, 1.0), (1.0, 1.0))   # only the bigger half of the shifts
+        s = mods.Settings(amount=1.0, jitters={'size': (0.5, always_full), 'strength': (0.0, always_full)})
+        self.assertTrue(s.active)
+        self.assertNotIn('strength', s.jitters)                          # no range: off
+        rng = random.Random(5)
+        sizes = [s.stamp(0, (1, 1, 1), 1, 1, 0.5, rng=rng).size for _ in range(40)]
+        self.assertTrue(all(0.5 <= v <= 1.5 for v in sizes))             # within +-50%
+        self.assertTrue(all(abs(v - 1.0) >= 0.25 for v in sizes))        # the curve: never a small shift
+        hue = mods.Settings(amount=1.0, jitters={'hue': (120.0, always_full)})
+        self.assertTrue(hue.colors)
+        r, g, b = hue.stamp(0, (1.0, 0.0, 0.0), 1, 1, 0.5, rng=random.Random(1)).color
+        self.assertTrue(g > 0.9 or b > 0.9)                              # red turned by about 120 degrees
+
+
 class StrokeModifiersTest(unittest.TestCase):
     def test_fade(self):
         self.assertAlmostEqual(mods.fade_factor(0, 10, 0, 0), 0.0)

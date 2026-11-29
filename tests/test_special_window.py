@@ -362,10 +362,10 @@ class ModifiersWindowTest(unittest.TestCase):
         icons = [self.group.find(f'MOD_PAGE_{p}') for p in modifiers_win.PAGE_IDS]
         self.assertEqual(len({round(i.rect.cx) for i in icons}), 2)          # two columns
         stroke = [self.group.find(f'MOD_PAGE_{p}') for p in ('SPACING', 'PATTERN', 'FADE', 'SPEED', 'PRESSURE')]
-        color = [self.group.find(f'MOD_PAGE_{p}') for p in ('COLOR', 'EDGE', 'STEP', 'PALETTE')]
+        color = [self.group.find(f'MOD_PAGE_{p}') for p in ('EDGE', 'STEP', 'PALETTE')]
         self.assertGreater(min(i.rect.cy for i in stroke), max(i.rect.cy for i in color))   # grouped, in order
         self.assertTrue(self.shown('MOD_SPACING_VALUE'))                     # the default page
-        self.assertFalse(self.shown('MOD_HUE'))
+        self.assertFalse(self.shown('MOD_JIT_HUE'))
         self.assertGreater(self.group.find('MOD_SPACING_VALUE').rect.x0, icons[0].rect.x1)
 
     def test_header_switch_top_right_and_line(self):
@@ -382,10 +382,40 @@ class ModifiersWindowTest(unittest.TestCase):
         switch.activate()
         self.assertTrue(self.a.wm['mod_fade'])
         self.assertEqual((switch.label(), switch.tint), ("On", modifiers_win.LINE_ON))
-        self.assertFalse(self.group.find('MOD_PAGE_SIZE') is None)
-        self.group.find('MOD_PAGE_SIZE').activate()                         # no switch: only the line
+        self.group.find('MOD_PAGE_JITTER').activate()                       # no switch: only the line
         self.layout()
-        self.assertIsNotNone(self.group.find('MOD_SIZE_STATE'))
+        self.assertIsNotNone(self.group.find('MOD_JITTER_STATE'))
+        self.assertIsNone(self.group.find('MOD_JITTER'))
+
+    def test_jitter_rows_switch_range_preview(self):
+        opened = []
+        self.a.open_jitter_curve = opened.append
+        self.group.find('MOD_PAGE_JITTER').activate()
+        self.layout()
+        for channel in ('PLACE', 'SIZE', 'STRENGTH', 'ALPHA', 'HUE', 'SATURATION', 'VALUE'):
+            switch = self.group.find(f'MOD_JIT_{channel}')
+            preview = self.group.find(f'MOD_JIT_{channel}_CURVE')
+            self.assertAlmostEqual(switch.rect.cy, preview.rect.cy, delta=1.0)     # one row each
+            self.assertGreater(preview.rect.x0, switch.rect.x1)
+        self.group.find('MOD_JIT_ALPHA_CURVE').activate()
+        self.assertEqual(opened, ['alpha'])
+        self.group.find('MOD_JIT_SIZE').activate()
+        self.assertTrue(self.a.wm['mod_jit_size'])
+
+    def test_connected_switches(self):
+        self.group.find('MOD_PAGE_DITHER').activate()
+        self.layout()
+        checker, bayer = self.group.find('MOD_DITHER_PATTERN_CHECKER'), self.group.find('MOD_DITHER_PATTERN_BAYER')
+        self.assertAlmostEqual(checker.rect.x1, bayer.rect.x0)              # joined, no gap
+        bayer.activate()
+        self.assertEqual(self.a.wm['mod_dither_pattern'], 'BAYER')
+        self.assertTrue(bayer.is_selected and not checker.is_selected)
+        self.group.find('MOD_PAGE_PATTERN').activate()
+        self.layout()
+        size, alpha = self.group.find('MOD_PATTERN_SIZE'), self.group.find('MOD_PATTERN_ALPHA')
+        size.activate()
+        alpha.activate()
+        self.assertTrue(size.is_selected and alpha.is_selected)             # several at once
 
     def test_off_modifiers_are_grayed_out(self):
         seen = []
@@ -406,11 +436,11 @@ class ModifiersWindowTest(unittest.TestCase):
         self.assertEqual(seen, [modifiers_win.OFF_ALPHA, 1.0, 1.0])
 
     def test_tap_shows_that_modifier(self):
-        self.group.find('MOD_PAGE_COLOR').activate()
+        self.group.find('MOD_PAGE_JITTER').activate()
         self.layout()
-        self.assertTrue(self.shown('MOD_HUE'))
+        self.assertTrue(self.shown('MOD_JIT_HUE'))
         self.assertFalse(self.shown('MOD_SPACING_VALUE'))
-        self.assertTrue(self.group.find('MOD_PAGE_COLOR').is_selected)
+        self.assertTrue(self.group.find('MOD_PAGE_JITTER').is_selected)
         self.assertTrue(self.relayouts)
 
 

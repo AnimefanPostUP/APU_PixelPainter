@@ -42,11 +42,47 @@ class ModifierActions:
     def set_pattern_curve_points(self, points):
         self._set_curve('mod_pattern_curve', points)
 
-    def color_curve_points(self):
-        return self._curve('mod_color_curve', modifier_model.COLOR_CURVE_DEFAULT)
+    # ---- jitter: every channel its own distribution, one curve window (``curve_jitter``) ----
 
-    def set_color_curve_points(self, points):
-        self._set_curve('mod_color_curve', points)
+    def jitter_channel(self):
+        """The channel whose distribution the jitter's curve window shows ('place', 'size' ...)."""
+        channel = self._c().state.get('mod_jitter_channel') or 'place'
+        return channel if channel == 'place' or channel in modifier_model.JITTER_CHANNELS else 'place'
+
+    def jitter_channel_points(self, channel=None):
+        channel = channel or self.jitter_channel()
+        if channel == 'place':
+            return self.jitter_curve_points()
+        return self._curve(f'mod_jit_{channel}_curve', modifier_model.COLOR_CURVE_DEFAULT)
+
+    def set_jitter_channel_points(self, points):
+        channel = self.jitter_channel()
+        if channel == 'place':
+            self.set_jitter_curve_points(points)
+        else:
+            self._set_curve(f'mod_jit_{channel}_curve', points)
+
+    def jitter_curve_kind(self, channel=None):
+        return 'jitter' if (channel or self.jitter_channel()) == 'place' else 'colorjit'
+
+    def jitter_curve_title(self):
+        return f"Jitter Distribution: {modifier_model.JITTER_LABELS[self.jitter_channel()]}"
+
+    def open_jitter_curve(self, channel):
+        """Show ``channel``'s distribution in the jitter's curve window (tapping the shown one
+        again closes it)."""
+        shown = self.panel_open('curve_jitter') and self.jitter_channel() == channel
+        self._c().state['mod_jitter_channel'] = channel
+        if shown or not self.panel_open('curve_jitter'):
+            self.bar.toggle_window('curve_jitter')
+        else:
+            self.bar.curve_windows['curve_jitter'].opened()      # the new channel's curve
+            self.bar._relayout()
+
+    def jitter_channel_on(self, channel):
+        if channel == 'place':
+            return bool(self.wm_get('mod_jit_place', True)) and (self.jitter() or 0) > 0
+        return bool(self.wm_get(f'mod_jit_{channel}', False))
 
     # ---- the gradient's distribution -------------------------------------------------------
 
