@@ -54,6 +54,7 @@ import numpy as np
 from bpy.app.handlers import persistent
 
 from ..model import layer_stack as ls
+from ..model import message_log
 from ..model.layer_stack import OWNER_KEY, STACK_KEY, UID_KEY, Layer, LayerStack
 from ..paint import layer_composite as lc
 from ..utils import pixel_io
@@ -61,13 +62,29 @@ from . import storage
 
 FILE_STAMP_KEY = "pixel_painter_file_stamp"   # on a composite: its file when the .blend was saved
 RECOVERED_NAME = "Recovered"
-STATUS = {'text': "", 'time': 0.0}   # last message (the Layers window's status line)
+STATUS = {'text': "", 'time': 0.0, 'level': 'INFO'}   # last message (the Layers window's status line)
+LOG = message_log.get('layers', "Layers")             # every message (the Layers window's log button)
 PUSH_DELAY = 0.5                     # seconds without changes before a slider's undo step
 
 
-def set_status(text):
+def set_status(text, level=message_log.INFO):
+    """The Layers window's status line, and an entry of the ``layers`` log (its log
+    button: a warning blinks it orange, an error turns it red)."""
     STATUS['text'] = str(text or "")
     STATUS['time'] = time.time()
+    STATUS['level'] = level
+    if STATUS['text']:
+        LOG.add(level, STATUS['text'])
+
+
+def set_warning(text):
+    """A request that was refused (a locked layer, no texture, ...)."""
+    set_status(text, message_log.WARNING)
+
+
+def set_error(text):
+    """Something went wrong: pixels missing / not saved, an image that cannot be read."""
+    set_status(text, message_log.ERROR)
 
 
 def _key(img):
@@ -274,7 +291,7 @@ def check_paintable(img):
     """True when ``img`` may be painted; else the reason goes to the status line."""
     reason = block_reason(img)
     if reason:
-        set_status(reason)
+        set_warning(reason)
         return False
     return True
 
@@ -381,7 +398,7 @@ def _upload(target, cache):
     """Write the merged result into the texture -- never an incomplete one (a layer's
     image missing): then the texture keeps its pixels. True when written."""
     if cache.missing:
-        set_status(_missing_text(cache))
+        set_error(_missing_text(cache))
         return False
     try:
         target.pixels.foreach_set(cache.result.reshape(-1))
@@ -481,7 +498,7 @@ def merged_pixels(target):
         return None
     cache, _built = _cache_for(target, stack)
     if cache.missing:
-        set_status(_missing_text(cache))
+        set_error(_missing_text(cache))
         return None
     return cache.result.copy()
 
@@ -651,19 +668,19 @@ def _protected_text(name):
 
 def _editable(target):
     if target is None:
-        set_status("No texture")
+        set_warning("No texture")
         return False
     name = getattr(target, 'name', "?")
     if is_protected(target):
-        set_status(_protected_text(name))
+        set_warning(_protected_text(name))
         return False
     kind = getattr(target, 'type', 'IMAGE')
     if kind not in _IMAGE_TYPES:
-        set_status(f"'{name}' is a {kind.replace('_', ' ').lower()}, not a texture: open a texture to paint on")
+        set_warning(f"'{name}' is a {kind.replace('_', ' ').lower()}, not a texture: open a texture to paint on")
         return False
     w, h = target.size          # reading the size loads the image if it can be loaded
     if w == 0 or h == 0:
-        set_status(_no_pixels_reason(target))
+        set_error(_no_pixels_reason(target))
         return False
     return True
 
@@ -756,17 +773,17 @@ def make_local_copy(target):
     (:func:`_swap_image_users`) and given layers (``target``'s pixels become the
     Background layer of the copy). ``target`` itself stays unchanged. Returns the copy."""
     if target is None:
-        set_status("No texture")
+        set_warning("No texture")
         return None
     name = getattr(target, 'name', "?")
     try:
         w, h = target.size
         if w == 0 or h == 0:
-            set_status(_no_pixels_reason(target))
+            set_error(_no_pixels_reason(target))
             return None
         pixels = pixel_io.read(target)
     except Exception as exc:
-        set_status(f"Could not read '{name}': {exc}")
+        set_error(f"Could not read '{name}': {exc}")
         return None
     with _Op():
         copy = bpy.data.images.new(f"{name}.local", w, h, alpha=True,
@@ -804,7 +821,7 @@ def add_layer(target, name=None):
     if stack is None or not _editable(target):
         return
     if not stack.can_add():
-        set_status(f"At most {ls.MAX_LAYERS} layers")
+        set_warning(f"At most {ls.MAX_LAYERS} layers")
         return
     with _Op():
         name = stack.unique_name(name) if name else stack.next_name()
@@ -865,13 +882,13 @@ def add_layer_from_image(target, src):
     if stack is None or not _editable(target):
         return
     if not stack.can_add():
-        set_status(f"At most {ls.MAX_LAYERS} layers")
+        set_warning(f"At most {ls.MAX_LAYERS} layers")
         return
     try:
         sw, sh = src.size
         pixels = pixel_io.read(src).reshape(sh, sw, 4)
     except Exception as exc:
-        set_status(f"Could not read '{src.name}': {exc}")
+        set_error(f"Could not read '{src.name}': {exc}")
         return
     w, h = target.size
     scaled = (sw, sh) != (w, h)
@@ -892,7 +909,7 @@ def duplicate_layer(target, index=None):
     src = stack.layers[index]
     src_img = find_image(src.uid)
     if src_img is None:
-        set_status("The layer's image is missing")
+        set_error("The layer's image is missing")
         return
     with _Op():
         name = stack.unique_name(f"{src.name} copy")
@@ -914,7 +931,7 @@ def delete_layer(target, index=None):
     if stack is None:
         return
     if len(stack) <= 1:
-        set_status("The last layer cannot be deleted (Apply removes the layers)")
+        set_warning("The last layer cannot be deleted (Apply removes the layers)")
         return
     index = stack.active if index is None else index
     with _Op():
@@ -1084,7 +1101,7 @@ def apply_mask(target, index=None):
     if img is None or mask_img is None:
         return
     if layer.locked:
-        set_status(f"Layer '{layer.name}' is locked")
+        set_warning(f"Layer '{layer.name}' is locked")
         return
     w, h = target.size
     with _Op():
@@ -1133,21 +1150,21 @@ def merge_down(target, index=None):
     index = stack.active if index is None else index
     lower_index = stack.merge_down_target(index)
     if lower_index is None:
-        set_status("Nothing below to merge into")
+        set_warning("Nothing below to merge into")
         return
     upper, lower = stack.layers[index], stack.layers[lower_index]
     if lower.locked:
-        set_status(f"Layer '{lower.name}' is locked")
+        set_warning(f"Layer '{lower.name}' is locked")
         return
     if not (upper.visible and lower.visible):
-        set_status("Show both layers to merge them")
+        set_warning("Show both layers to merge them")
         return
     w, h = target.size
     lower_img = find_image(lower.uid)
     upper_px = _layer_pixels(upper, w, h, baked=False)
     base = _layer_pixels(lower, w, h)
     if lower_img is None or upper_px is None or base is None:
-        set_status("A layer image is missing")
+        set_error("A layer image is missing")
         return
     upper_mask = None
     if upper.mask and upper.mask_enabled:
@@ -1175,15 +1192,15 @@ def merge_visible(target, discard_hidden=False):
         return
     visible = [i for i, layer in enumerate(stack.layers) if layer.visible]
     if not visible:
-        set_status("No visible layer")
+        set_warning("No visible layer")
         return
     keep = stack.layers[visible[0]]
     keep_img = find_image(keep.uid)
     if keep_img is None:
-        set_status("A layer image is missing")
+        set_error("A layer image is missing")
         return
     if keep.locked:
-        set_status(f"Layer '{keep.name}' is locked")
+        set_warning(f"Layer '{keep.name}' is locked")
         return
     merged = merged_pixels(target)
     if merged is None:
@@ -1212,7 +1229,7 @@ def apply_layers(target):
         return
     missing = missing_layers(target)
     if missing:
-        set_status(f"Not applied: the image of {', '.join(repr(n) for n in missing[:3])} is missing / "
+        set_error(f"Not applied: the image of {', '.join(repr(n) for n in missing[:3])} is missing / "
                    f"unreadable (Refresh first to merge without it)")
         return
     with _Op():
@@ -1286,7 +1303,7 @@ def _find_suspects():
             except Exception:
                 pass
     if _suspect:
-        set_status("Some layer images were not saved in this file: the textures keep their pixels "
+        set_error("Some layer images were not saved in this file: the textures keep their pixels "
                    "(Layers > Refresh merges anyway)")
 
 
@@ -1366,7 +1383,7 @@ def _recover_drifted():
             continue
         if not stack.can_add():
             held.add(_key(target))
-            set_status(f"'{target.name}': its file is newer than its layers and there is no room for "
+            set_warning(f"'{target.name}': its file is newer than its layers and there is no room for "
                        f"another layer: the texture keeps its pixels (Refresh merges the layers)")
             continue
         w, h = target.size
@@ -1381,7 +1398,7 @@ def _recover_drifted():
     invalidate()
     if recovered:
         names = ", ".join(f"'{n}'" for n in recovered[:3]) + (" ..." if len(recovered) > 3 else "")
-        set_status(f"{names}: the texture file is newer than the layers in this .blend -- kept as the "
+        set_warning(f"{names}: the texture file is newer than the layers in this .blend -- kept as the "
                    f"top layer '{RECOVERED_NAME}'")
     return held
 
@@ -1520,7 +1537,7 @@ def _on_save_pre(*_args):
                 _suspect.discard(uid)
             except Exception as exc:   # keep saving the others
                 print(f"Pixel Painter: could not pack layer image {layer_img.name!r}: {exc}")
-                set_status(f"Layer image '{layer_img.name}' could not be packed: its pixels are NOT "
+                set_error(f"Layer image '{layer_img.name}' could not be packed: its pixels are NOT "
                            f"in the saved file ({exc})")
 
 
@@ -1600,7 +1617,7 @@ def run(target, action, index=None):
 
 def _run(target, action, index=None):
     if target is None:
-        set_status("No texture")
+        set_warning("No texture")
         return
     if action == 'LOCAL_COPY':
         make_local_copy(target)
@@ -1613,7 +1630,7 @@ def _run(target, action, index=None):
         return
     stack = peek(target)
     if stack is None:
-        set_status("The texture has no layers")
+        set_warning("The texture has no layers")
         return
     if index is None or index < 0 or index >= len(stack):
         index = stack.active
@@ -1658,7 +1675,7 @@ def _run(target, action, index=None):
         notes = repair()
         stack = peek(target)
         if stack is None:
-            set_status("The texture has no layers")
+            set_warning("The texture has no layers")
             return
         stack_uids = set(stack.image_uids())
         _suspect.difference_update(stack_uids)     # the user accepts the layers as they are
@@ -1686,7 +1703,7 @@ def set_property_free_missing(target, names):
             _store(target, stack)
             invalidate()
             _push_now("Hide Missing Layers")
-        set_status(f"Hidden (image missing): {', '.join(hidden)}; the rest is merged")
+        set_warning(f"Hidden (image missing): {', '.join(hidden)}; the rest is merged")
 
 
 def target_for(img):
@@ -1948,7 +1965,7 @@ def on_user_reference(target, ref, is_mask):
 
     def refuse(reason):
         storage.set_reference(ref, is_mask, old)
-        set_status(reason)
+        set_warning(reason)
 
     if new == old:
         return
@@ -2043,7 +2060,7 @@ def focus_layer(target, index=None):
     layer = stack.layers[index]
     img = find_image(layer.uid)
     if img is None:
-        set_status(f"The image of '{layer.name}' is missing")
+        set_error(f"The image of '{layer.name}' is missing")
         return
     back = shown_somewhere(img)
     select_layer(target, index, edit_mask=False)
@@ -2054,7 +2071,7 @@ def focus_layer(target, index=None):
     if _show(target, img):
         set_status(f"Showing layer '{layer.name}' ({img.name}): tap its picture again for the texture")
     else:
-        set_status(f"No Image Editor shows '{target.name}': open one to see the layer's image")
+        set_warning(f"No Image Editor shows '{target.name}': open one to see the layer's image")
 
 
 def follow_focus(target):

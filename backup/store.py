@@ -46,6 +46,11 @@ loses power it is what is left). ``crash`` and ``auto`` saves are *protected*: w
 are more than ``keep`` saves, :meth:`Store.prune` removes ``closed`` / ``manual`` ones
 first, so *Backup now* never pushes the backup of a crash out.
 
+Every save records ``pid``, the Blender process it belongs to. :func:`crashed` lists the
+saves of sessions that ended badly -- ``crash``, or an ``auto`` save whose Blender is gone
+(a power cut) -- for the pen menu's *!* button; ``seen.json`` (:meth:`Store.seen`,
+:meth:`Store.mark_seen`) holds the ids the user has looked at already.
+
 Every change to the index goes through :func:`_locked` (a lock file), so several
 Blender instances (each with its own helper) can share the cache.
 """
@@ -61,6 +66,7 @@ import zlib
 INDEX_FILE = "index.json"
 SAVES_DIR = "saves"
 LOCK_FILE = "index.lock"
+SEEN_FILE = "seen.json"     # ids of crash saves the user has seen (the '!' button)
 LOG_FILE = "helper.log"
 VERSION = 2                 # index.json
 FORMAT = 2                  # the files of a save (1: float32 .bin only, metadata in the index)
@@ -80,6 +86,59 @@ PROTECTED = ('crash', 'auto')   # reasons removed last when there are more than 
 
 def is_protected(save):
     return save.get('reason') in PROTECTED
+
+
+def pid_alive(pid):
+    """Is the process ``pid`` running? (Windows: asked without touching it.)"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == 'nt':
+        try:
+            import ctypes
+            from ctypes import wintypes
+            kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+            kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+            kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+            handle = kernel32.OpenProcess(0x1000, False, pid)      # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return ctypes.get_last_error() == 5                 # access denied: it exists
+            try:
+                code = wintypes.DWORD()
+                return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            return True                                             # cannot tell: not a crash
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def crashed(saves, alive=pid_alive, own_pid=None):
+    """The saves of sessions that ended badly: ``crash``, or ``auto`` whose Blender
+    (``pid``) is no longer running -- not this session's own (``own_pid``)."""
+    out = []
+    for save in saves:
+        reason = save.get('reason')
+        if reason == 'crash':
+            out.append(save)
+        elif reason == 'auto':
+            pid = save.get('pid')
+            if pid and pid != own_pid and not alive(pid):
+                out.append(save)
+    return out
 
 
 def compress(data):
@@ -350,6 +409,7 @@ class Store:
         return {'id': save_id, 'timestamp': timestamp,
                 'created': info.get('created') or time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(timestamp)),
                 'reason': info.get('reason') or 'recovered', 'blend': info.get('blend', ""),
+                'pid': info.get('pid'),
                 'size': self._folder_size(folder), 'images': entries, 'recovered': True}
 
     def _scan_saves(self):
@@ -368,12 +428,13 @@ class Store:
         t = time.localtime(now)
         return time.strftime("%Y%m%d-%H%M%S", t) + f"-{os.getpid() % 10000:04d}"
 
-    def write_save(self, images, reason, blend="", keep=3, days=0, now=None, replaces=None):
+    def write_save(self, images, reason, blend="", keep=3, days=0, now=None, replaces=None, pid=None):
         """Write a save: ``images`` is a list of ``(meta dict, data)`` -- ``data`` from
         :func:`encode` (``meta['encoding']``), or zlib-compressed raw pixels. Returns the
         save's index entry (None when there was nothing to save). ``replaces``: the id of a
         save this one supersedes (the session's last ``auto`` save), removed once the new
-        one is complete and listed. Prunes to ``keep`` saves / ``days`` afterwards."""
+        one is complete and listed. ``pid``: the Blender process the save belongs to.
+        Prunes to ``keep`` saves / ``days`` afterwards."""
         if not images:
             return None
         now = time.time() if now is None else now
@@ -388,6 +449,8 @@ class Store:
         os.makedirs(folder)
         created = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now))
         info = {'id': save_id, 'created': created, 'timestamp': now, 'reason': reason, 'blend': blend}
+        if pid:
+            info['pid'] = int(pid)
         entries, size = [], 0
         for i, (meta, data) in enumerate(images):
             entry = {k: v for k, v in meta.items() if k not in _ENTRY_SKIP}
@@ -500,6 +563,37 @@ class Store:
             if name not in removed:
                 removed.append(name)
         return removed
+
+    # ---- seen crash saves (the '!' button) -------------------------------------------
+
+    @property
+    def seen_path(self):
+        return os.path.join(self.root, SEEN_FILE)
+
+    def seen(self):
+        """Ids of the crash saves the user has seen."""
+        try:
+            with open(self.seen_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            return {str(i) for i in data.get('seen', [])} if isinstance(data, dict) else set()
+        except (OSError, ValueError):
+            return set()
+
+    def mark_seen(self, ids):
+        """Add ``ids`` to the seen ones (ids of saves no longer in the cache are dropped)."""
+        listed = {s['id'] for s in self.saves()}
+        keep = sorted((self.seen() | {str(i) for i in ids}) & listed)
+        self.ensure()
+        tmp = self.seen_path + ".tmp"
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({'seen': keep}, f)
+        os.replace(tmp, self.seen_path)
+
+    def seen_mtime(self):
+        try:
+            return os.path.getmtime(self.seen_path)
+        except OSError:
+            return None
 
     def clear(self):
         """Delete every save."""

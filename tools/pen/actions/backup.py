@@ -28,10 +28,12 @@ class BackupActions:
         self._c().state['pen_backup_save'] = save_id
         self._c().state['pen_backup_page'] = 0
 
-    def backup_restore(self, save_id, image_name=""):
+    def backup_restore(self, save_id, image_name="", names=None):
+        """Restore ``image_name``, the images ``names`` (a list) or the whole save."""
         as_copy = bool(self.wm_get('backup_restore_copy', False))
+        joined = "\n".join(names) if names else ""
         self._run_deferred(lambda: bpy.ops.image.pixel_painter_backup_restore(
-            save_id=save_id, image_name=image_name, as_copy=as_copy))
+            save_id=save_id, image_name=image_name, image_names=joined, as_copy=as_copy))
 
     def backup_delete(self, save_id):
         self._run_deferred(lambda: bpy.ops.image.pixel_painter_backup_delete('EXEC_DEFAULT', save_id=save_id))

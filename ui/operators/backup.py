@@ -36,12 +36,16 @@ class PixelPainterBackupRestoreOperator(Operator):
     save_id: bpy.props.StringProperty(name="Save", options={'SKIP_SAVE'})
     image_name: bpy.props.StringProperty(name="Image", description="Empty: every image of the save",
                                          options={'SKIP_SAVE'})
+    image_names: bpy.props.StringProperty(
+        name="Images", description="Only these images (one name per line; empty: as Image says)",
+        options={'SKIP_SAVE'})
     as_copy: bpy.props.BoolProperty(name="As Copy", description="Always restore into a new image",
                                     default=False, options={'SKIP_SAVE'})
 
     def execute(self, context):
         from ...backup import restore
-        restored, errors = restore.restore(self.save_id, self.image_name, self.as_copy)
+        names = [n for n in self.image_names.split("\n") if n] or None
+        restored, errors = restore.restore(self.save_id, self.image_name, self.as_copy, names=names)
         if restored and len(restored) == 1:
             space = getattr(context, 'space_data', None)
             if space is not None and space.type == 'IMAGE_EDITOR':

@@ -103,6 +103,7 @@ class Cache:
         self.keep = keep
         self.days = days
         self.autosave = float(autosave or 0.0)
+        self.pid = 0                  # Blender's process (recorded in every save)
         self.blend = ""
         self.detached_at = None
         self.ended_at = None      # the pipe reached its end
@@ -164,7 +165,7 @@ def any_manual(cache):
 def _write(root, cache, images, version, reason):
     """Write ``images`` as a ``reason`` save, replacing the session's auto save."""
     save = store.Store(root).write_save(images, reason, blend=cache.blend, keep=cache.keep, days=cache.days,
-                                        replaces=cache.session_save)
+                                        replaces=cache.session_save, pid=cache.pid)
     cache.session_save = save['id'] if reason == 'auto' else None
     cache.disk_version = version
     cache.last_disk = time.monotonic()
@@ -226,6 +227,7 @@ def run(root, pid, keep=3, days=0, stream=None, grace=GRACE, autosave=0.0):
     """Serve until Blender is gone; returns the save written (or None)."""
     stream = stream if stream is not None else sys.stdin.buffer
     cache = Cache(store.clamp_keep(keep), int(days or 0), autosave)
+    cache.pid = pid
     parent = ParentWatch(pid)
     reader = threading.Thread(target=read_loop, args=(stream, cache), daemon=True)
     reader.start()

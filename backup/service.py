@@ -154,6 +154,66 @@ def active_images():
     return list(found.values())
 
 
+def _tree_images(tree, found, seen):
+    """Images of the Image Texture nodes of ``tree`` (and of the node groups it uses)."""
+    try:
+        if tree is None or tree.as_pointer() in seen:
+            return
+        seen.add(tree.as_pointer())
+        nodes = list(tree.nodes)
+    except Exception:
+        return
+    for node in nodes:
+        try:
+            if node.type == 'TEX_IMAGE' and node.image is not None:
+                found[node.image.name_full] = node.image
+            elif node.type == 'GROUP':
+                _tree_images(node.node_tree, found, seen)
+        except Exception:
+            continue
+
+
+def current_images():
+    """``(name, images)`` of the *current object* (the Backup window's *Current* tab): the
+    active object's textures (Image Texture nodes of its materials, node groups included,
+    and its texture paint slots) plus the images being worked on (:func:`active_images`).
+    A layer / mask image stands for its texture. ``name``: the object's name, else the
+    shown image's, else ""."""
+    found = {}
+    shown = active_images()
+    obj = None
+    try:
+        obj = bpy.context.view_layer.objects.active
+    except Exception:
+        obj = None
+    if obj is not None:
+        seen = set()
+        for slot in getattr(obj, 'material_slots', ()):
+            mat = getattr(slot, 'material', None)
+            if mat is None:
+                continue
+            try:
+                if mat.use_nodes:
+                    _tree_images(mat.node_tree, found, seen)
+                for img in mat.texture_paint_images:
+                    found[img.name_full] = img
+            except Exception:
+                pass
+    for img in shown:
+        found[img.name_full] = img
+    layers = _layers()
+    if layers is not None:
+        for img in list(found.values()):
+            try:
+                composite = layers.composite_of(img)
+            except Exception:
+                composite = None
+            if composite is not None:
+                found[composite.name_full] = composite
+    name = obj.name if obj is not None else (shown[0].name if shown else "")
+    return name, list(found.values())
+
+
 def focus_names(images):
     """``name_full`` of the images that are painted right now: ``images`` themselves, and
     for a texture with layers (or one of its layer images) its composite and the image
@@ -301,6 +361,7 @@ class BackupService:
         self.prune_at = None      # monotonic time of a pending prune (config_changed)
         self._root = None
         self._saves = (None, [])  # (index mtime, saves)
+        self._notice = (None, [])  # ((index mtime, seen mtime), unseen crash saves)
 
     # ---- cache ---------------------------------------------------------------------
 
@@ -319,6 +380,31 @@ class BackupService:
         if mtime != self._saves[0]:
             self._saves = (mtime, store.saves())
         return self._saves[1]
+
+    def crash_notice(self):
+        """The crash saves the user has not seen yet (newest first): the pen menu shows
+        its '!' while there are any. Re-checked when index.json / seen.json change."""
+        store = self.store()
+        key = (store.index_mtime(), store.seen_mtime())
+        if key != self._notice[0]:
+            try:
+                seen = store.seen()
+                found = [s for s in store_mod.crashed(self.saves(), own_pid=os.getpid()) if s['id'] not in seen]
+            except Exception:
+                traceback.print_exc()
+                found = []
+            self._notice = (key, found)
+        return self._notice[1]
+
+    def acknowledge(self):
+        """The user looked at the backups: the crash saves count as seen ('!' gone)."""
+        notice = self.crash_notice()
+        if notice:
+            try:
+                self.store().mark_seen([s['id'] for s in notice])
+            except Exception:
+                traceback.print_exc()
+            self._notice = (None, [])
 
     def prune(self):
         removed = self.store().prune(_setting('keep', 3), _setting('days', 7))

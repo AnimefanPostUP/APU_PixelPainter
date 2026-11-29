@@ -116,6 +116,10 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_layers_panel':    False,  # the Layers window (texture layers, layers/) is shown
         'pen_layers_locked':   False,
         'pen_layers_scroll':   0,      # Layers window: rows scrolled past at the top of the list
+        'pen_log_panel':       False,  # the Log window (ui/pen/windows/log.py) is shown ...
+        'pen_log_locked':      False,
+        'pen_log_channel':     'layers',  # ... with the messages of this channel (model/message_log.py)
+        'pen_log_page':        0,      # Log window: the page of messages shown
         # The curve windows (ui/pen/windows/curve.py): shown / locked ...
         **{f'pen_{name}_{part}': False for name in CURVE_WINDOWS for part in ('panel', 'locked')},
         # ... and per curve kind the preset last chosen (its name; Reset goes back to it).
@@ -137,6 +141,7 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_extras_panel', 'pen_extras_locked', 'pen_extras_log',
                         'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log', 'brushes_last',
                         'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked',
+                        'pen_log_panel', 'pen_log_locked', 'pen_log_channel',
                         *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')),
                         *(f'pen_curve_preset_{kind}' for kind in curve_presets.KINDS))
     # Saved per project (scene property, tools/pen/layout.py): the windows' open / collapsed
@@ -150,7 +155,8 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                    'pen_extras_panel', 'pen_extras_locked', 'pen_extras_log',
                    'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log',
                    'pen_backup_panel', 'pen_backup_locked', 'pen_help_panel', 'pen_help_locked',
-                   'pen_layers_panel', 'pen_layers_locked',
+                   'pen_layers_panel', 'pen_layers_locked', 'pen_log_panel', 'pen_log_locked',
+                   'pen_log_channel',
                    *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')))
 
     def __init__(self, registry):

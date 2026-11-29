@@ -12,7 +12,7 @@ BAR_SCALE = 1.5          # everything (menu, color selector, flyouts) is this mu
 SCALE_LIMITS = {'bar': (0.2, 2.0), 'color': (0.5, 2.0), 'mask': (0.4, 2.0), 'view': (0.4, 2.0),
                 'settings': (0.4, 2.0), 'library': (0.4, 2.0), 'extras': (0.4, 2.0),
                 'brushes': (0.4, 2.0), 'backup': (0.4, 2.0), 'help': (0.4, 2.0),
-                'layers': (0.4, 2.0)}
+                'layers': (0.4, 2.0), 'log': (0.4, 2.0)}
 # The curve windows (ui/pen/windows/curve.py): one per menu that edits a curve -- the brush's
 # custom falloff (the pen menu's Curve), the jitter distribution, the Extras window's curve.
 CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras')
@@ -30,12 +30,13 @@ LAYOUT_STATE = {
     'pen_backup_scale': 0.8, 'pen_backup_pos': None,
     'pen_layers_scale': 0.8, 'pen_layers_pos': None,
     'pen_help_scale': 0.8, 'pen_help_pos': None,
+    'pen_log_scale': 0.8, 'pen_log_pos': None,
     **{key: value for name in CURVE_WINDOWS for key, value in ((f'pen_{name}_scale', 0.8), (f'pen_{name}_pos', None))},
 }
 # Windows besides the menu and the color selector, opened from the Windows ring
 # (content: ui/pen/windows/, ui/pen/windows/settings.py, ui/pen/windows/palettes.py); shown while
 # the state 'pen_<name>_panel' is set. Movable, resizable, lockable; kept per project.
-TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'extras', 'brushes', 'backup', 'layers', 'help',
+TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'extras', 'brushes', 'backup', 'layers', 'help', 'log',
                 *CURVE_WINDOWS)
 POINTER_TYPES = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'LEFTMOUSE', 'MIDDLEMOUSE', 'RIGHTMOUSE',
                   'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'TIMER'}
@@ -209,6 +210,7 @@ WINDOW_OUTER_STEP = 60.0
 WINDOW_LAYERS_START = 45.0           # Layers: outside Palettes (top right of the ring)
 TINT_WINDOWS = (0.62, 0.70, 0.95)
 TINT_HELP = (0.45, 0.78, 1.00)
+TINT_ALERT = (1.00, 0.35, 0.25)    # the crash notice '!' (in place of the '?'): red
 # The help button ('?', opens the Help window): a round pen-style button in the free pocket of
 # the bottom-left corner, on the diagonal between the Windows / Save / Grid capsule and the
 # padlock in the square's cut corner. Unscaled px from the dial's center.

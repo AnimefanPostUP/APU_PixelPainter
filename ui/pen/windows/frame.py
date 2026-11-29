@@ -88,6 +88,27 @@ class CornerButton(Widget):
         draw.polyline([(sx + sr, body.y1 + lift + sr * 0.2), (sx + sr, body.y1)], color, width)
 
 
+class CornerSwitch(Widget):
+    """Several buttons on one corner spot (a window's ``extra``), each deciding itself
+    whether it is shown (``visible`` follows a condition, e.g. the menu's '?' and the
+    crash '!'): all are laid out on the same spot; picking / drawing skip hidden ones."""
+
+    def __init__(self, buttons, **kwargs):
+        super().__init__(**kwargs)
+        for button in buttons:
+            self.add(button)
+
+    def measure(self, theme):
+        sizes = [child.measure(theme) for child in self.children] or [(0.0, 0.0)]
+        return max(w for w, _h in sizes), max(h for _w, h in sizes)
+
+    def arrange(self, rect, theme):
+        self.rect = rect
+        for child in self.children:
+            w, h = child.measure(theme)
+            child.arrange(Rect.from_center(rect.cx, rect.cy, w, h), theme)
+
+
 class ResizeHandle(Widget):
     """Triangle in an element's bottom-right corner; press and drag to resize.
 

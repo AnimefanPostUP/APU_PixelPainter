@@ -261,6 +261,13 @@ class _Shown:
     visible = property(lambda self: bool(getattr(self, '_shown', lambda: True)()), lambda self, value: None)
 
 
+class ShownDialCenter(_Shown, DialCenter):
+    """A :class:`DialCenter` shown only while ``shown()`` (the menu's '?' / crash '!')."""
+
+    def __init__(self, shown, **kwargs):
+        super().__init__(shown=shown, **kwargs)
+
+
 class ShownSegment(_Shown, RingSegment):
     def __init__(self, shown, *args, **kwargs):
         super().__init__(*args, shown=shown, **kwargs)

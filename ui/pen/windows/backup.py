@@ -4,7 +4,13 @@
 * *Backup program*: switch the helper process on / off (``pixel_painter_backup_enabled``),
   its status (textures and MB held in RAM, last sync), *Sync now* (send changed textures
   to its RAM) and *Backup now* (also write a ``manual`` save to disk).
-* *Backups*: the saves in the cache (newest first, up to ``pixel_painter_backup_keep``,
+* *Show* (tabs, session state ``pen_backup_tab``): *Current* -- only saves holding
+  textures of the current object (``backup.service.current_images``: the active object's
+  material images and the open images), and only those textures in *Images*; a save's
+  *Restore* restores just them. *All* -- every save (the default). *By Day* -- a row of
+  sub tabs, one per day that has saves (``backup/views.py``, ``pen_backup_day``), shows
+  that day's saves.
+* *Backups*: the saves the tab shows, from the saves in the cache (newest first, up to ``pixel_painter_backup_keep``,
   1..5), each written when a Blender session with unsaved textures closed or crashed
   (``auto``: written while it ran, every ``pixel_painter_backup_autosave`` minutes):
   *Images* lists its textures below, *Restore* restores all of them, the bin deletes it.
@@ -27,7 +33,12 @@ from ..style import DangerButton, PenButton, PlainGroup
 from ..icons.palettes import library_arrow, paint_trash
 from ..icons.windows import paint_backup
 from ....backup import store as backup_store
+from ....backup import views
 
+TABS = (('CURRENT', "Current"), ('ALL', "All"), ('DAY', "By Day"))
+TAB_IDS = tuple(t for t, _label in TABS)
+DEFAULT_TAB = 'ALL'
+CURRENT_TTL = 0.5        # seconds the current object's images are reused (many lambdas ask per frame)
 PAGE_WIDTH = 300.0
 IMAGES_PER_PAGE = 4
 ROW_H = 22.0
@@ -54,6 +65,38 @@ def _megabytes(n):
     return f"{(n or 0) / (1024.0 * 1024.0):.1f} MB"
 
 
+def _plural(n, word):
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+class _Shown(Column):
+    """A column whose children ``rules`` (``{child: callable}``) are shown only while their
+    rule is true (checked at layout: the window lays out again when a tab changes)."""
+
+    def __init__(self, children, rules, gap=6.0):
+        super().__init__(children, gap=gap)
+        self.rules = rules
+
+    def measure(self, theme):
+        for child, rule in self.rules.items():
+            child.visible = bool(rule())
+        return super().measure(theme)
+
+
+class _FirstN(Row):
+    """A row that shows only its first ``count()`` children (the day sub tabs)."""
+
+    def __init__(self, children, count, gap=4.0):
+        super().__init__(children, gap=gap)
+        self.count = count
+
+    def measure(self, theme):
+        n = max(1, int(self.count()))
+        for i, child in enumerate(self.children):
+            child.visible = i < n
+        return super().measure(theme)
+
+
 class BackupMenu:
     """Builds the Backup window's body (``self.content``) for a :class:`ui.pen.bar.PenBar`."""
 
@@ -78,8 +121,27 @@ class BackupMenu:
             TextBlock(list(HELP), size=8.5, width=PAGE_WIDTH - 20.0),
         ], gap=6.0), painter=paint_backup, width=PAGE_WIDTH)
 
+        # ---- tabs: which saves / images to show ----
+        tab_w = (PAGE_WIDTH - 20.0 - 12.0) / 3.0
+        tab_buttons = [PenButton(label, layout='row', size=(tab_w, 28.0), key=f'BACKUP_TAB_{tab_id}',
+                                 selected=lambda t=tab_id: self.tab() == t,
+                                 on_click=lambda t=tab_id: self.select_tab(t))
+                       for tab_id, label in TABS]
+        day_w = (PAGE_WIDTH - 20.0 - 4.0 * (backup_store.MAX_KEEP - 1)) / backup_store.MAX_KEEP
+        day_buttons = [PenButton(lambda k=k: self._day_label(k), layout='row', size=(day_w, 24.0),
+                                 key=f'BACKUP_DAY_{k}', enabled=lambda k=k: self._day_at(k) is not None,
+                                 selected=lambda k=k: self._day_at(k) is not None and self._day_at(k) == self.day(),
+                                 on_click=lambda k=k: self.select_day(self._day_at(k)))
+                       for k in range(backup_store.MAX_KEEP)]
+        day_row = _FirstN(day_buttons, lambda: len(self._days()))
+        show = PlainGroup("Show", _Shown([
+            Row(tab_buttons, gap=6.0),
+            day_row,
+            TextBlock(lambda: [_fit(self._tab_line(), 58)], size=9.0, width=PAGE_WIDTH - 20.0, color=TEXT_COLOR),
+        ], {day_row: lambda: self.tab() == 'DAY'}), width=PAGE_WIDTH)
+
         # ---- the saves ----
-        saves = PlainGroup(lambda: f"Backups ({len(a.backup_saves())} of {a.wm_get('backup_keep', 3)} kept)",
+        saves = PlainGroup(self._saves_title,
                            Column([self._save_row(k) for k in range(backup_store.MAX_KEEP)], gap=4.0),
                            width=PAGE_WIDTH)
 
@@ -122,7 +184,8 @@ class BackupMenu:
 
         status = TextBlock(lambda: [_fit(a.get_state('pen_backup_status') or DEFAULT_STATUS, 58)],
                            size=9.0, width=PAGE_WIDTH)
-        self.content = Column([program, saves, images, options, status], gap=8.0)
+        self._current_cache = (-1.0, ("", set(), set()))
+        self.content = Column([program, show, saves, images, options, status], gap=8.0)
 
     # ---- program ---------------------------------------------------------------------
 
@@ -138,10 +201,116 @@ class BackupMenu:
             return [_fit(st['error'] or "Starting...", 58), ""]
         return ["Off: textures are not backed up.", _fit(st['error'], 58) if st['error'] else ""]
 
+    # ---- tabs ------------------------------------------------------------------------
+
+    def tab(self):
+        tab = self.a.get_state('pen_backup_tab') or DEFAULT_TAB
+        return tab if tab in TAB_IDS else DEFAULT_TAB
+
+    def select_tab(self, tab_id):
+        self.a.set_state('pen_backup_tab', tab_id)
+        self.a.set_state('pen_backup_page', 0)
+        self._current_cache = (-1.0, self._current_cache[1])
+        self.bar._relayout()               # the day row comes / goes
+
+    def _days(self):
+        return views.days(self.a.backup_saves())
+
+    def _day_at(self, k):
+        days = self._days()
+        return days[k] if k < len(days) else None
+
+    def _day_label(self, k):
+        day = self._day_at(k)
+        return views.day_label(day) if day else ""
+
+    def day(self):
+        """The chosen day of *By Day* (the newest day when none / a gone one is chosen)."""
+        days = self._days()
+        chosen = self.a.get_state('pen_backup_day')
+        return chosen if chosen in days else (days[0] if days else None)
+
+    def select_day(self, day):
+        if day:
+            self.a.set_state('pen_backup_day', day)
+            self.a.set_state('pen_backup_page', 0)
+
+    def _current(self):
+        """``(name, image names, uids)`` of the current object (reused for ``CURRENT_TTL``)."""
+        now = time.monotonic()
+        stamp, value = self._current_cache
+        if now - stamp < CURRENT_TTL:
+            return value
+        try:
+            from ....backup.service import current_images
+            from ....layers import service as layers
+            name, images = current_images()
+            value = (name, {img.name for img in images},
+                     {u for u in (layers.uid_of(img) for img in images) if u})
+        except Exception:
+            value = ("", set(), set())
+        self._current_cache = (now, value)
+        return value
+
+    def _saves(self):
+        """The saves the chosen tab shows, newest first."""
+        saves = self.a.backup_saves()
+        tab = self.tab()
+        if tab == 'DAY':
+            day = self.day()
+            return views.on_day(saves, day) if day else []
+        if tab == 'CURRENT':
+            _name, names, uids = self._current()
+            return [s for s in saves if views.matching_rows(s, names, uids)]
+        return saves
+
+    def _rows(self, save):
+        """The rows of ``save`` the chosen tab shows (*Current*: the object's textures)."""
+        if save is None:
+            return []
+        if self.tab() == 'CURRENT':
+            _name, names, uids = self._current()
+            return views.matching_rows(save, names, uids)
+        return bundle_mod.group(save.get('images', []))
+
+    def _selected(self):
+        """The save whose images are listed: the chosen one when the tab shows it, else the
+        tab's newest."""
+        saves = self._saves()
+        chosen = self.a.get_state('pen_backup_save')
+        return next((s for s in saves if s['id'] == chosen), saves[0] if saves else None)
+
+    def _tab_line(self):
+        tab = self.tab()
+        saves = self._saves()
+        if tab == 'CURRENT':
+            name, names, _uids = self._current()
+            if not names:
+                return "No active object or open image: see All."
+            label = f"'{name}'" if name else "the open images"
+            if not saves:
+                return f"No backups of {label}'s textures: see All."
+            return f"{label}: {_plural(len(names), 'texture')}, in {_plural(len(saves), 'backup')}"
+        if tab == 'DAY':
+            day = self.day()
+            if day is None:
+                return "No backups yet."
+            return f"{views.day_label(day)} ({day}): {_plural(len(saves), 'backup')}"
+        return f"Every backup, newest first ({len(saves)})"
+
+    def _saves_title(self):
+        tab, n = self.tab(), len(self._saves())
+        if tab == 'CURRENT':
+            return f"Backups of the current object ({n})"
+        if tab == 'DAY':
+            day = self.day()
+            return f"Backups of {views.day_label(day)} ({n})" if day else "Backups (none yet)"
+        return f"Backups ({n} of {self.a.wm_get('backup_keep', 3)} kept)"
+
     # ---- saves -----------------------------------------------------------------------
 
     def _save(self, k):
-        saves = self.a.backup_saves()
+        saves = self._saves()
         return saves[k] if k < len(saves) else None
 
     def _save_lines(self, k):
@@ -151,7 +320,8 @@ class BackupMenu:
         reason = REASONS.get(save.get('reason'), save.get('reason', "?"))
         blend = bpy.path.basename(save.get('blend') or "") or "(unsaved file)"
         n = len(bundle_mod.group(save.get('images', [])))
-        return [f"{_when(save)}  {reason}", _fit(f"{n} tex, {_megabytes(save.get('size'))}  {blend}", 30)]
+        count = f"{len(self._rows(save))} of {n}" if self.tab() == 'CURRENT' else f"{n}"
+        return [f"{_when(save)}  {reason}", _fit(f"{count} tex, {_megabytes(save.get('size'))}  {blend}", 30)]
 
     def _save_row(self, k):
         a = self.a
@@ -159,7 +329,7 @@ class BackupMenu:
         text = TextBlock(lambda: self._save_lines(k), size=8.5, width=146.0, color=TEXT_COLOR, line_gap=1.25)
 
         def chosen():
-            save, sel = self._save(k), a.backup_selected()
+            save, sel = self._save(k), self._selected()
             return save is not None and sel is not None and save['id'] == sel['id']
 
         show = PenButton("Images", layout='row', size=(52.0, ROW_H), key=f'BACKUP_SHOW_{k}', enabled=filled,
@@ -174,8 +344,16 @@ class BackupMenu:
         save = self._save(k)
         if save is None:
             return
-        n = len(bundle_mod.group(save.get('images', [])))
         mode = "into new images" if self.a.wm_get('backup_restore_copy', False) else "(same name + size: replaced)"
+        if self.tab() == 'CURRENT':           # only the current object's textures
+            names = [row['name'] for row in self._rows(save)]
+            if not names:
+                return
+            self.bar.confirm([f"Restore the current object's {len(names)} texture(s)",
+                              f"from {_when(save)} {mode}?"],
+                             lambda: self.a.backup_restore(save['id'], names=names), "Restore")
+            return
+        n = len(bundle_mod.group(save.get('images', [])))
         self.bar.confirm([f"Restore {n} texture(s) from {_when(save)}", mode + "?"],
                          lambda: self.a.backup_restore(save['id']), "Restore")
 
@@ -190,12 +368,14 @@ class BackupMenu:
 
     def _images(self):
         """The chosen save and its rows (a texture with layers: one row, ``bundle.group``)."""
-        save = self.a.backup_selected()
-        return save, bundle_mod.group((save or {}).get('images', []))
+        save = self._selected()
+        return save, self._rows(save)
 
     def _images_title(self):
         save, images = self._images()
-        return f"Images of {_when(save)} ({len(images)})" if save else "Images (no backups yet)"
+        if save is None:
+            return "Images (no backups here)" if self.a.backup_saves() else "Images (no backups yet)"
+        return f"Images of {_when(save)} ({len(images)})"
 
     def pages(self):
         return max(1, (len(self._images()[1]) + IMAGES_PER_PAGE - 1) // IMAGES_PER_PAGE)
@@ -249,4 +429,6 @@ class BackupMenu:
     def opened(self):
         from ....backup.service import SERVICE
         SERVICE._saves = (None, [])          # index.json may have changed (another Blender)
+        SERVICE._notice = (None, [])
+        SERVICE.acknowledge()                # the crash backups are seen: the menu's '!' goes
         self.a.set_state('pen_backup_page', 0)

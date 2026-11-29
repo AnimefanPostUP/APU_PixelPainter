@@ -123,6 +123,11 @@ everything here works with press, drag and release only.
   a box (a line to the control; title, description, notes). The window sets the box's
   placement (Fixed / Dynamic / Corner), size and opacity. Controls keep working.
   The Filling / Special windows' status line is behind their own log button instead.
+  While a crash left texture backups the user has not looked at, a red *!* takes the
+  *?*'s place: it opens the Backup window on the newest of them (then the *?* is back).
+* **Logs** (``ui/pen/windows/log.py``): the Layers window's log button (top, left of its X)
+  opens the shared Log window on its messages; its dot blinks orange on a warning, turns
+  red on an error and is cleared by opening the log.
 * **Look**: the windows and flyouts share the pen style (``ui/pen/style.py``):
   neutral grays, one accent color, rounded shapes, titles on plates.
 
@@ -139,8 +144,8 @@ from ..kit import draw
 from ..kit.events import PRESS, RUNNING
 from .widgets.color import BubbleDrag
 from .icons.menu import paint_color_wheel, paint_gear
-from .metrics import (HELP_BUTTON_ANGLE, HELP_BUTTON_DISTANCE, HELP_BUTTON_RADIUS, SHAPE_PAD, TINT_HELP, TOOL_WINDOWS,
-                      POINTER_TYPES)
+from .metrics import (HELP_BUTTON_ANGLE, HELP_BUTTON_DISTANCE, HELP_BUTTON_RADIUS, SHAPE_PAD, TINT_ALERT, TINT_HELP,
+                      TOOL_WINDOWS, POINTER_TYPES)
 from .windows.frame import CornerButton, MenuLayer
 from .menu.dial import DialControls
 from .menu.flyouts import Flyouts
@@ -151,14 +156,16 @@ from .windows.extras import build_extras_window
 from .windows.brushes import build_brushes_window
 from .windows.backup import BackupMenu
 from .windows.layers import LayersMenu
+from .windows.log import LogButton, LogMenu
 from .icons.layers import paint_layers
-from .icons.windows import paint_backup, paint_help, paint_help_mark
+from .icons.windows import paint_alert_mark, paint_backup, paint_help, paint_help_mark, paint_log
 from .windows.mask import build_mask_window
 from .icons.palettes import paint_library
 from .windows.palettes import PaletteLibrary
 from .windows.settings import SettingsMenu
 from .windows.shapes import dial_star
-from .windows.parts import DialCenter, body_shapes, build_body_window, window_shapes
+from .windows.parts import DialCenter, ShownDialCenter, body_shapes, build_body_window, window_shapes
+from .windows.frame import CornerSwitch
 from .windows.view import build_view_window
 from .windows.curve import CurvePresetManager, CurveWindow, pen_curve_targets
 from .menu.readouts import Readouts
@@ -207,6 +214,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.library_menu = PaletteLibrary(self)
         self.backup_menu = BackupMenu(self)
         self.layers_menu = LayersMenu(self)
+        self.log_menu = LogMenu(self)
         self.confirm_dialog = ConfirmDialog(self)
         self.help = HelpMode(self)
         tab = RoundButton("Pen", radius=17.0, key='PEN_TAB', on_click=lambda: self.set_collapsed(False))
@@ -238,7 +246,9 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.color_overlay = Overlay(self.color_window, modal=False, animate=False)
 
         # Mask / View / Settings / Palettes / Extras windows (opened from the Windows ring);
-        # the last field: the window has a log button (its status line, left of the X).
+        # the last field: the window's log button, left of the X -- True: shows / hides its
+        # status line (Filling, Special); a channel name: opens the Log window on that
+        # channel's messages, with the unread dot (ui/pen/windows/log.py).
         builders = {
             'mask': (build_mask_window, window_shapes, False),
             'view': (build_view_window, window_shapes, False),
@@ -251,7 +261,8 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             'backup': (lambda bar: build_body_window("Backup", self.backup_menu.content, paint_backup),
                        body_shapes, False),
             'layers': (lambda bar: build_body_window("Layers", self.layers_menu.content, paint_layers),
-                       body_shapes, False),
+                       body_shapes, 'layers'),
+            'log': (lambda bar: build_body_window("Log", self.log_menu.content, paint_log), body_shapes, False),
             'help': (lambda bar: build_body_window("Help", build_help_content(bar), paint_help), body_shapes, False),
             **{name: (lambda bar, w=window: w.content, body_shapes, False)
                for name, window in self.curve_windows.items()},
@@ -261,7 +272,9 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             build, shape, has_log = builders[name]
             close = CornerButton('CLOSE', key=f'{name.upper()}_CLOSE', on_click=lambda n=name: self.toggle_window(n))
             log_button = None
-            if has_log:
+            if isinstance(has_log, str):
+                log_button = LogButton(self, has_log)
+            elif has_log:
                 log_button = CornerButton('LOG', key=f'{name.upper()}_LOG',
                                           selected=lambda n=name: self.log_shown(n),
                                           on_click=lambda n=name: self.toggle_log(n))
@@ -273,9 +286,62 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
 
     def _build_help_button(self):
         """The '?' (opens / closes the Help window): a round pen-style button like the menu's
-        toggles, bright while help mode is on (its toggle; the window may be closed)."""
-        return DialCenter(painter=paint_help_mark, tint=TINT_HELP, radius=HELP_BUTTON_RADIUS, key='HELP_MODE',
-                          selected=self.help.enabled, on_click=self.help.toggle)
+        toggles, bright while help mode is on (its toggle; the window may be closed). In its
+        place, while a crash left backups the user has not looked at yet, the red '!'
+        (:meth:`open_crash_backups`)."""
+        alert = lambda: bool(self.crash_notice())
+        help_button = ShownDialCenter(lambda: not alert(), painter=paint_help_mark, tint=TINT_HELP,
+                                      radius=HELP_BUTTON_RADIUS, key='HELP_MODE',
+                                      selected=self.help.enabled, on_click=self.help.toggle)
+        crash_button = ShownDialCenter(alert, painter=paint_alert_mark, tint=TINT_ALERT,
+                                       radius=HELP_BUTTON_RADIUS, key='CRASH_NOTICE', selected=True,
+                                       on_click=self.open_crash_backups)
+        return CornerSwitch([help_button, crash_button])
+
+    # ---- crash notice ('!') and logs -------------------------------------------------
+
+    @staticmethod
+    def crash_notice():
+        """Crash backups the user has not seen (``backup.service``); [] when unknown."""
+        try:
+            from ...backup.service import SERVICE
+            return SERVICE.crash_notice()
+        except Exception:
+            return []
+
+    def open_crash_backups(self):
+        """The '!': the Backup window on *All* with the newest crash backup chosen; the
+        notice is acknowledged (the '?' comes back)."""
+        notice = self.crash_notice()
+        self.actions.set_state('pen_backup_tab', 'ALL')
+        if notice:
+            self.actions.select_backup(notice[0]['id'])
+        self.open_window('backup')           # opening acknowledges (BackupMenu.opened)
+        try:
+            from ...backup.service import SERVICE
+            SERVICE.acknowledge()
+        except Exception:
+            pass
+        n = len(notice)
+        self.actions.set_state('pen_backup_status', f"Blender crashed: {n} backup{'s' if n != 1 else ''} "
+                                                    f"to restore (newest chosen)." if n else None)
+        self._relayout()
+
+    def log_window_shows(self, channel):
+        """The Log window is open on ``channel``."""
+        return bool(self.actions.panel_open('log')) and self._get('pen_log_channel', 'layers') == channel
+
+    def open_log(self, channel):
+        """A window's log button: the Log window on ``channel`` (tapped again: closed)."""
+        from ...model import message_log
+        if self.log_window_shows(channel):
+            self.toggle_window('log')
+            return
+        self.actions.set_state('pen_log_channel', channel)
+        self.actions.set_state('pen_log_page', 0)
+        message_log.get(channel).mark_read()
+        self.open_window('log')
+        self._relayout()
 
     def _help_anchor(self, theme):
         """Center of the '?': on the dial's bottom-left diagonal (``HELP_BUTTON_*``)."""

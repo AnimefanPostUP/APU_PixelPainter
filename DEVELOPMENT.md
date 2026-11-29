@@ -464,6 +464,42 @@ placement, size and opacity -- WindowManager properties `pixel_painter_help_plac
   the X (`CornerButton('LOG')`, `Window(extra=...)`, state `pen_extras_log` /
   `pen_brushes_log`, `PenBar.log_shown` / `toggle_log`).
 
+## Message logs and the Log window (`model/message_log.py`, `ui/pen/windows/log.py`)
+
+Made to be shared by any window; the Layers window is the first to use it.
+
+* **Model** (pure): `message_log.get(channel, title)` -> `MessageLog`; `add(level, text)`
+  with `INFO` / `WARNING` / `ERROR` (the same text within `REPEAT_WINDOW` s counts up the
+  last entry, shown `x3`; at most `MAX_ENTRIES`). `indicator(now)` -> `(level, lit,
+  animating)`: a warning blinks `BLINKS` (2) times in `BLINK_TIME` (2 s), then stays orange;
+  an error is red (a later warning does not cover it); infos leave the dot alone.
+  `mark_read()` clears it until the next warning / error. `listeners` hear every add (the
+  UI requests a frame, so a blink starts even when nothing else draws).
+* **Log button** (`LogButton(bar, channel)`, a `CornerButton('LOG')` with the dot; key
+  `<CHANNEL>_LOG`): a window gets it by naming the channel as the last field of its builder
+  entry in `PenBar.__init__` (`True` still means the old status-line toggle). Tap:
+  `PenBar.open_log(channel)` -- the one shared Log window (`'log'` in `TOOL_WINDOWS`, state
+  `pen_log_panel`, `pen_log_channel`, `pen_log_page`) on that channel; tapped again: closed.
+  While the Log window is drawn its channel counts as read.
+* **Log window** (`LogMenu`): newest first, `ROWS` per page (Newer / Older), per message a
+  dot (gray / orange / red), time, level, count and two word-wrapped lines; *Clear* asks.
+* **Layers**: `layers.service.set_status(text, level)` (and `set_warning` / `set_error`)
+  writes the status line and the `layers` log. Warnings: refused requests (locked / hidden
+  layer, no texture, layer limit, nothing to merge, ...); errors: missing / unreadable layer
+  images, pixels not saved, a failed pack, failed actions.
+
+## Crash notice (the pen menu's '!')
+
+While a crash left backups the user has not looked at, the red **!** (`CRASH_NOTICE`)
+replaces the **?** on the menu's bottom-left diagonal (`CornerSwitch` holding two
+`ShownDialCenter`s; `PenBar._build_help_button`). `backup.store.crashed`: saves of reason
+`crash`, or `auto` whose Blender (`pid`, recorded in every save; `store.pid_alive`) is gone
+-- a power cut -- but not this session's. `BackupService.crash_notice()` leaves out the ids
+in `seen.json` (`Store.seen` / `mark_seen`), re-checked when `index.json` / `seen.json`
+change. Tap: `PenBar.open_crash_backups` -- the Backup window on *All* with the newest
+crash backup chosen; opening the Backup window at all (`BackupMenu.opened`) acknowledges
+(`SERVICE.acknowledge()`), so the '?' is back and stays back after a restart.
+
 ## Curve windows (`ui/pen/windows/curve.py`, `model/curve_presets.py`)
 
 Every curve the pen UI edits uses the same window code; each menu gets its own instance
@@ -893,8 +929,15 @@ it runs (`pixel_painter_backup_enabled`, default on).
   / `_delete` / `_clear` / `_sync`.
 * **UI**: the Backup window (Windows ring, outer ring after Brushes; `BackupMenu`, a body
   window like Palettes; actions in `tools/pen/actions/backup.py`) and the settings
-  popup's *Backup* tab.
-* Tests: `tests/test_backup.py` (protocol, store, PNG files and their metadata, index
+  popup's *Backup* tab. The window's *Show* tabs (session state `pen_backup_tab`, default
+  *All*) filter the saves and their images: *Current* -- the textures of the current
+  object (`service.current_images`: the active object's Image Texture nodes, node groups
+  included, its paint slots and the open images; a layer image stands for its texture),
+  matched by name or uid (`backup/views.py`); a save's *Restore* then restores only those
+  (operator `image_names`). *All* -- every save. *By Day* -- one sub tab per day with saves
+  (`views.days`, "Today" / "Yesterday" / "Nov 27"; `pen_backup_day`).
+* Tests: `tests/test_backup_views.py` (days, labels, matching rows),
+  `tests/test_backup.py` (protocol, store, PNG files and their metadata, index
   rebuild, adopting folders, the helper end to end with a stand-in parent process),
   `tests/test_backup_bundle.py` (bundle rows, stack remap), `tests/test_layer_service.py`
   (collecting bundles, restoring in place / as a copy / by uid after a rename, PNG saves).

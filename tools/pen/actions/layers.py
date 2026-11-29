@@ -82,7 +82,7 @@ class LayerActions:
         except Exception as exc:
             import traceback
             traceback.print_exc()
-            layers.set_status(f"Layer action failed: {exc}")
+            layers.set_error(f"Layer action failed: {exc}")
         self._layers_changed()
 
     def layer_image_choices(self):
@@ -98,7 +98,7 @@ class LayerActions:
         except Exception as exc:
             import traceback
             traceback.print_exc()
-            layers.set_status(f"Could not add the image: {exc}")
+            layers.set_error(f"Could not add the image: {exc}")
         self._layers_changed()
 
     def layer_move(self, src, dst):
@@ -127,7 +127,7 @@ class LayerActions:
         try:
             layers.preview_property(self.layer_target(), index, 'blend', blend)
         except Exception as exc:
-            layers.set_status(f"Blend preview failed: {exc}")
+            layers.set_error(f"Blend preview failed: {exc}")
         self._c().redraw()
 
     def layer_rename(self, text):

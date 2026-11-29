@@ -57,6 +57,11 @@ WINDOWS = {
                      "or to keep details apart. The texture always shows the merged result.",
                      "Each layer has its blend mode, opacity, lock and an optional mask.",
                      "Apply keeps the merged texture and removes the layers."),
+    'LOG_PANEL': ("Log",
+                  "The messages of the window whose log button opened it (the Layers window: "
+                  "everything it reported), newest first.",
+                  "Gray: info, orange: warning (a request refused), red: error (something went wrong).",
+                  "x3: the same message came three times in a row."),
     'BACKUP_PANEL': ("Backup",
                      "A helper program keeps the unsaved textures in memory and writes them to disk "
                      "when Blender closes or crashes.",
@@ -89,6 +94,10 @@ FRAME = {
                   "Opens / closes the Help window. While its Help mode toggle is on (window open or "
                   "not), whatever is under the pointer is explained in a box like this one.",
                   "Everything keeps working meanwhile, so you can try a control while reading."),
+    'CRASH_NOTICE': ("Blender Crashed",
+                     "A session ended without closing normally (a crash or a power cut) and left "
+                     "texture backups you have not looked at yet.",
+                     "Tap: opens the Backup window with the newest of them chosen; the '?' comes back."),
     'HELP_HINT': ("Help", "Point at any control or window; switch Help mode off to end it (closing the "
                           "window keeps it on)."),
     'SET_HELP_ENABLED': ("Help Mode",
@@ -102,6 +111,14 @@ FRAME = {
     'SET_HELP_SIZE': ("Size", "How large the help box's text is."),
     'SET_HELP_OPACITY': ("Opacity", "How opaque the help box's background is (lower: see the canvas through it)."),
     'EXTRAS_LOG': ("Log", "Shows / hides the status line under the circle: the result of the last run."),
+    'LAYERS_LOG': ("Log",
+                   "Opens the Log window with the Layers window's messages.",
+                   "The dot: blinks orange on a warning (then stays orange), red on an error; "
+                   "opening the log clears it until the next one."),
+    'LOG_PREV': ("Newer", "The page of newer messages."),
+    'LOG_NEXT': ("Older", "The page of older messages."),
+    'LOG_CLEAR': ("Clear", "Deletes every message of this log (asks first)."),
+    'LOG_ENTRY': ("Message", "Time, kind (info / warning / error), how often it came, and the text."),
     'BRUSHES_LOG': ("Log", "Shows / hides the status line under the circle: a hint for the shown brush."),
     'EXTRAS_STATUS': ("Status", "The result of the last Filling run, or what to do next."),
     'BRUSHES_STATUS': ("Status", "A one-line hint for the shown brush."),
@@ -435,6 +452,12 @@ BACKUP = {
                        "Restored textures become new images instead of replacing the originals."),
     'BACKUP_CLEAR': ("Clear", "Deletes all saves (asks first)."),
     'BACKUP_FOLDER': ("Open Folder", "Opens the backup folder."),
+    'BACKUP_TAB_CURRENT': ("Current",
+                           "Only the backups of the current object's textures: its materials' images "
+                           "and the images open in an Image Editor. Restore brings back only those."),
+    'BACKUP_TAB_ALL': ("All", "Every backup in the cache, newest first."),
+    'BACKUP_TAB_DAY': ("By Day", "The backups of one day: pick the day in the row below."),
+    'BACKUP_DAY_*': ("Day", "Shows the backups written on this day."),
     'BACKUP_SHOW_*': ("Images", "Lists the textures of this save."),
     'BACKUP_RESTORE_*': ("Restore", "Restores every texture of this save (undoable)."),
     'BACKUP_IMAGE_*': ("Restore", "Restores this texture (undoable); a texture with layers comes back with all of them."),

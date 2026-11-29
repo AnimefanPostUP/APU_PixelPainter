@@ -255,3 +255,21 @@ def paint_help(dc, x, y, size, alpha):
     color = with_alpha(theme.text, 0.92 * alpha)
     draw.circle_outline(x, y, r, color, width=max(1.0, r * 0.18))
     draw.text_centered("?", x, y, r * 1.5, color, theme.font_id)
+
+
+def paint_alert_mark(dc, x, y, size, alpha):
+    """The pen menu's crash notice (in place of the '?'): a bold exclamation mark."""
+    theme = dc.theme
+    color = with_alpha(theme.text, 0.97 * alpha)
+    s = size * 0.66
+    draw.text_centered("!", x, y, s, color, theme.font_id)
+    draw.text_centered("!", x + max(0.6, s * 0.05), y, s, color, theme.font_id)    # bold
+
+
+def paint_log(dc, x, y, size, alpha):
+    """The Log window: three lines of text, the last one shorter."""
+    color = with_alpha(dc.theme.text, 0.92 * alpha)
+    arm = size * 0.3
+    width = max(1.0, size * 0.07)
+    for dy, length in ((arm * 0.7, 1.0), (0.0, 1.0), (-arm * 0.7, 0.55)):
+        draw.polyline([(x - arm, y + dy), (x - arm + 2.0 * arm * length, y + dy)], color, width)

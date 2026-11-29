@@ -177,9 +177,9 @@ def restore_bundle(store, save, row, as_copy, history, pixel_io):
     return composite
 
 
-def restore(save_id, image_name="", as_copy=False):
+def restore(save_id, image_name="", as_copy=False, names=None):
     """Restore one image (``image_name``; a texture with layers: by its name, with its
-    layers) or every image of the save. Returns ``(restored images, error messages)`` --
+    layers), the images named ``names`` (any iterable) or every image of the save. Returns ``(restored images, error messages)`` --
     a texture with layers counts once."""
     from ..core import history
     from ..utils import pixel_io
@@ -191,6 +191,8 @@ def restore(save_id, image_name="", as_copy=False):
     for row in bundle_mod.group(save.get('images', [])):
         name = row['name']
         if image_name and name != image_name:
+            continue
+        if names is not None and name not in names:
             continue
         if row['kind'] == 'bundle':
             try:

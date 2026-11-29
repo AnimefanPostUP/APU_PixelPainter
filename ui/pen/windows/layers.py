@@ -14,6 +14,8 @@ texture (``layers/service.py``).
   the Image Editor, tapped again the texture) and its
   mask chip (tap: paint the mask / back to the layer; without a mask: add one).
 * Mask: Add / Edit, Use (on / off), Invert, Apply (into the layer's alpha), Delete.
+* Title plate: the log button (``ui/pen/windows/log.py``, channel ``layers``): every
+  message of the status line, with a dot -- orange blink on a warning, red on an error.
 * Bottom: the status line (the last message, also why a stroke did not paint: a locked /
   hidden layer) and, bottom right, *...* (a popup: Merge Visible, Flatten -- one layer --,
   Apply -- keep the merged texture, remove the layers; the last two ask first --, and the
