@@ -431,6 +431,16 @@ def _flush_later():
     return None
 
 
+def flush_pending_undo():
+    """Record a slider's waiting undo step now (before Undo / Redo run, so the undo goes
+    back exactly that change). True when one was waiting."""
+    message = _later['message']
+    if message is None:
+        return False
+    _push_now(message)
+    return True
+
+
 def _push_later(message):
     """One undo step after a run of changes (a dragged slider)."""
     _later['message'] = message
@@ -728,9 +738,11 @@ def select_layer(target, index, edit_mask=None):
     _store(target, stack)
 
 
-def set_property(target, index, name, value, message=None, later=False):
+def set_property(target, index, name, value, message=None, later=False, push=True):
     """Set a layer property (``opacity``, ``blend``, ``visible``, ``locked``,
-    ``mask_enabled``) and re-merge."""
+    ``mask_enabled``) and re-merge. ``later``: one undo step once the changes settle (a
+    property dragged in the N-panel); ``push=False``: no step yet -- the caller ends the run
+    with :func:`flush_pending_undo` (the pen window's slider, when the pen lifts)."""
     stack = load(target)
     if stack is None or not 0 <= index < len(stack):
         return
@@ -738,9 +750,14 @@ def set_property(target, index, name, value, message=None, later=False):
     if getattr(layer, name) == value:
         return
     setattr(layer, name, value)
+    message = message or f"Layer {name.replace('_', ' ').title()}"
     with _Op():
-        _commit(target, stack, message or f"Layer {name.replace('_', ' ').title()}", later=later,
-                pixels_changed=False)
+        if push:
+            _commit(target, stack, message, later=later, pixels_changed=False)
+        else:
+            _store(target, stack)
+            remerge(target)
+            _later['message'] = message     # recorded by flush_pending_undo
 
 
 def toggle_property(target, index, name):
@@ -989,6 +1006,13 @@ def _refresh_soon():
 
 
 @persistent
+def _on_undo_redo_pre(*_args):
+    # A slider's waiting step can no longer be recorded (Ctrl+Z came first): drop it, or it
+    # would be pushed after the undo and wipe the redo history.
+    _later['message'] = None
+
+
+@persistent
 def _on_undo_redo_post(*_args):
     # After core.history restored the layer pixels (registered after it).
     invalidate()
@@ -1079,6 +1103,8 @@ def _on_save_pre(*_args):
 
 
 _HANDLERS = (
+    ('undo_pre', _on_undo_redo_pre),
+    ('redo_pre', _on_undo_redo_pre),
     ('undo_post', _on_undo_redo_post),
     ('redo_post', _on_undo_redo_post),
     ('load_post', _on_load_post),

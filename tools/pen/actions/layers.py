@@ -81,10 +81,15 @@ class LayerActions:
         self._layers_changed()
 
     def set_layer_opacity(self, value):
+        """While the opacity slider is dragged: no undo step yet (:meth:`end_layer_opacity`)."""
         target, stack = self.layer_target(), self.layer_stack()
         if stack is not None:
             layers.set_property(target, stack.active, 'opacity', round(max(0.0, min(1.0, float(value))), 3),
-                                "Layer Opacity", later=True)
+                                "Layer Opacity", push=False)
+
+    def end_layer_opacity(self):
+        """The pen lifted off the opacity slider: one undo step for the whole drag."""
+        layers.flush_pending_undo()
 
     def set_layer_blend(self, blend):
         target, stack = self.layer_target(), self.layer_stack()

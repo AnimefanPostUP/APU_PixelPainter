@@ -71,6 +71,9 @@ class FakeActions:
     def set_layer_opacity(self, value):
         self.calls.append(('OPACITY', value))
 
+    def end_layer_opacity(self):
+        self.calls.append(('OPACITY_END',))
+
     def set_layer_blend(self, blend):
         self.calls.append(('BLEND', blend))
 
@@ -179,7 +182,9 @@ class LayersWindowTest(unittest.TestCase):
         slider.drag_update(r.x0 + r.width * 0.75, r.cy + 40.0)   # follows x along the track
         self.assertAlmostEqual(actions.calls[-1][1], 0.75, places=2)
         slider.drag_end(r.x0 + r.width * 0.5, r.cy)
-        self.assertAlmostEqual(actions.calls[-1][1], 0.5, places=2)
+        self.assertAlmostEqual(actions.calls[-2][1], 0.5, places=2)
+        self.assertEqual(actions.calls[-1], ('OPACITY_END',))          # one undo step, on release
+        self.assertEqual(sum(c == ('OPACITY_END',) for c in actions.calls), 1)
 
     def test_blend_popup_and_confirmations(self):
         menu, actions, _ = build(2)

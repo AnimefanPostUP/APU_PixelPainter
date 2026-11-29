@@ -142,9 +142,11 @@ class Slider(Widget):
     interactive = True
 
     def __init__(self, label, value, on_value, *, value_range=(0.0, 1.0), step=None, fmt=None,
-                 size=(200.0, 24.0), fill_color=None, font_size=9.5, corner=0.0, radial=True, **kwargs):
+                 size=(200.0, 24.0), fill_color=None, font_size=9.5, corner=0.0, radial=True, on_end=None,
+                 **kwargs):
         super().__init__(**kwargs)
         self.use_radial = radial
+        self.on_end = on_end          # called once when the press / drag ends (e.g. record one undo step)
         self.corner = corner          # unscaled px: rounded track (0 = square)
         self.label = label
         self.value = value
@@ -215,8 +217,11 @@ class Slider(Widget):
         elif self._dragging and (not self.use_radial or not self.radial.moved):
             self.on_value(self.value_at(x))       # a tap (or a plain slider): the value where it landed
         self.radial.end()
+        was_dragging = self._dragging
         self._original = None
         self._dragging = False
+        if was_dragging and self.on_end is not None:
+            self.on_end()
 
     def draw_drag_layer(self, dc):
         if self._dragging and self.use_radial:

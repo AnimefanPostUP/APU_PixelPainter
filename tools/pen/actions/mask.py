@@ -76,10 +76,21 @@ class MaskActions:
             return False
 
     def undo(self):
-        self._run_deferred(lambda: bpy.ops.ed.undo())
+        self._run_deferred(lambda: self._history_step(bpy.ops.ed.undo))
 
     def redo(self):
-        self._run_deferred(lambda: bpy.ops.ed.redo())
+        self._run_deferred(lambda: self._history_step(bpy.ops.ed.redo))
+
+    @staticmethod
+    def _history_step(op):
+        """Undo / Redo: a layer slider's waiting undo step is recorded first (so Undo takes
+        back exactly that change)."""
+        from ....layers import service as layers
+        try:
+            layers.flush_pending_undo()
+        except Exception:
+            traceback.print_exc()
+        op()
 
     def _run_deferred(self, fn):
         """Call ``fn`` (an operator call) on the next tick, outside the modal event handler."""

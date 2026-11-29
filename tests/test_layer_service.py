@@ -324,6 +324,30 @@ class LayerServiceTest(unittest.TestCase):
         self.bpy.app.timers.run_all()
         np.testing.assert_allclose(self.tex.view()[0, 1], (1.0, 0.0, 1.0, 1.0), atol=1e-6)
 
+    def test_slider_undo_step_before_undo(self):
+        self.service.enable(self.tex)
+        self.pushes.clear()
+        self.service.set_property(self.tex, 0, 'opacity', 0.5, "Layer Opacity", later=True)
+        self.assertEqual(self.pushes, [])                       # waits for the slider to settle
+        self.assertTrue(self.service.flush_pending_undo())      # the Undo button records it first
+        self.assertEqual(self.pushes, ["Layer Opacity"])
+        self.assertFalse(self.service.flush_pending_undo())
+        self.service.set_property(self.tex, 0, 'opacity', 0.25, "Layer Opacity", later=True)
+        self.service._on_undo_redo_pre()                        # Ctrl+Z came first: dropped
+        self.bpy.app.timers.run_all()
+        self.assertEqual(self.pushes, ["Layer Opacity"])
+
+    def test_pen_slider_step_on_release(self):
+        self.service.enable(self.tex)
+        self.pushes.clear()
+        for v in (0.9, 0.7, 0.4):                                # a drag: many changes, no step
+            self.service.set_property(self.tex, 0, 'opacity', v, "Layer Opacity", push=False)
+        self.bpy.app.timers.run_all()
+        self.assertEqual(self.pushes, [])
+        self.assertEqual(self.service.peek(self.tex).layers[0].opacity, 0.4)
+        self.assertTrue(self.service.flush_pending_undo())      # the pen lifts: one step
+        self.assertEqual(self.pushes, ["Layer Opacity"])
+
     def test_selection_survives_undo(self):
         self.service.enable(self.tex)
         self.service.add_layer(self.tex)
