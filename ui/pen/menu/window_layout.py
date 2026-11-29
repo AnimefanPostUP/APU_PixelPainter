@@ -53,7 +53,7 @@ class WindowLayout:
         return theme
 
     def log_shown(self, name):
-        """The window's status / log line is shown (its log corner button: Filling, Special)."""
+        """The window's status / log line is shown (its log corner button: Special)."""
         return bool(self._get(f'pen_{name}_log', False))
 
     def toggle_log(self, name):

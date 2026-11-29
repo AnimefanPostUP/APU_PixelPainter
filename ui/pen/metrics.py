@@ -10,7 +10,7 @@ import math
 BAR_SCALE = 1.5          # everything (menu, color selector, flyouts) is this much larger than the kit default
 # Each element's own size (resize triangle), relative to BAR_SCALE.
 SCALE_LIMITS = {'bar': (0.2, 2.0), 'color': (0.5, 2.0), 'mask': (0.4, 2.0), 'view': (0.4, 2.0),
-                'settings': (0.4, 2.0), 'library': (0.4, 2.0), 'extras': (0.4, 2.0),
+                'settings': (0.4, 2.0), 'library': (0.4, 2.0),
                 'brushes': (0.4, 2.0), 'backup': (0.4, 2.0), 'help': (0.4, 2.0),
                 'layers': (0.4, 2.0), 'log': (0.4, 2.0), 'brushlib': (0.4, 2.0), 'brushedit': (0.4, 2.0)}
 # The curve windows (ui/pen/windows/curve.py): one per menu that edits a curve -- the brush's
@@ -25,7 +25,6 @@ LAYOUT_STATE = {
     'pen_view_scale': 0.8, 'pen_view_pos': None,
     'pen_settings_scale': 0.8, 'pen_settings_pos': None,
     'pen_library_scale': 0.8, 'pen_library_pos': None,
-    'pen_extras_scale': 0.8, 'pen_extras_pos': None,
     'pen_brushes_scale': 0.8, 'pen_brushes_pos': None,
     'pen_backup_scale': 0.8, 'pen_backup_pos': None,
     'pen_layers_scale': 0.8, 'pen_layers_pos': None,
@@ -38,7 +37,7 @@ LAYOUT_STATE = {
 # Windows besides the menu and the color selector, opened from the Windows ring
 # (content: ui/pen/windows/, ui/pen/windows/settings.py, ui/pen/windows/palettes.py); shown while
 # the state 'pen_<name>_panel' is set. Movable, resizable, lockable; kept per project.
-TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'extras', 'brushes', 'backup', 'layers', 'help', 'log',
+TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'brushes', 'backup', 'layers', 'help', 'log',
                 'brushlib', 'brushedit', *CURVE_WINDOWS)
 POINTER_TYPES = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'LEFTMOUSE', 'MIDDLEMOUSE', 'RIGHTMOUSE',
                   'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'TIMER'}
@@ -205,7 +204,7 @@ WINDOW_RING_COVER = OUTER_RING[1]    # the backdrop reaches this far: hides both
 WINDOW_RING_START = 165.0            # Settings at the bottom left, by the Windows button
 WINDOW_RING_BACKDROP = (0.16, 0.16, 0.16, 0.97)
 # Its outer ring (over the dial's outer ring): further windows, WINDOW_OUTER_STEP degrees
-# each from WINDOW_OUTER_START -- Brushes right outside Extras, Backup outside Settings.
+# each from WINDOW_OUTER_START (its first slot, outside Special, stays empty) -- Backup outside Settings.
 WINDOW_OUTER_RING = OUTER_RING
 WINDOW_OUTER_START = 105.0
 WINDOW_OUTER_STEP = 60.0

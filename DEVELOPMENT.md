@@ -44,9 +44,9 @@ tools/                 all tool behaviour
   selection/           tool (SelectionTool), operators (Apply / Copy / Cancel / Stencil), geometry
   mask/                data (elements, chosen set, allowed()), geometry (pure numpy), guard
                        (enforcement during strokes), overlay (drawing), tool (MaskTool)
-  extras/              the Extras window's tools: tool (ExtrasTool, global), operations (Fill /
+  extras/              the Special window's Filling tools: tool (ExtrasTool, global), operations (Fill /
                        Edges / Ambient Occlusion), ao (per-texel ray casting)
-  special/             the Brushes window's tools (group 'SPECIAL'): particles, rust, noise_blur,
+  special/             the Special window's brushes (group 'SPECIAL'): particles, rust, noise_blur,
                        pull, repair; common (SpecialBrush base, island clip of pixel arrays)
   pen/                 tool (PenBarTool: lifecycle, events, drawing), actions/ (its actions by
                        concern: colors, settings, palettes, falloff, windows, mask, extras,
@@ -61,11 +61,12 @@ ui/
     metrics.py         the dial's rings, arcs, sizes and tints
     style.py           the shared pen look (PenButton, DangerButton, PlainGroup, ...)
     menu/              PenBar's concerns: dial, flyouts, drag_drop, window_layout, readouts
-    widgets/           the dial's widgets: color, blend, falloff_field, grid_corner, window_ring
+    widgets/           the dial's widgets: color, blend, falloff_field, grid_corner, window_ring;
+                       knob (the round slider of the Special window)
     help/              help mode: mode (HelpMode: hovered control, callout), window (the Help window's
                        options), texts
     windows/           frame (Window: move / lock / resize / extra corner button), parts, mask, view, settings,
-                       palettes, extras, brushes, curve (the curve windows), dialog (ConfirmDialog),
+                       palettes, brushes (the Special window), curve (the curve windows), dialog (ConfirmDialog),
                        shapes (window backgrounds), custom_brushes (Brushes + Brush Edit)
     icons/             icon painters: menu, settings, palettes, windows, extras, brushes, custom_brushes
   panels/              tool_settings (header / N-panel), settings_popup (tabbed settings popup)
@@ -465,9 +466,8 @@ placement, size and opacity -- WindowManager properties `pixel_painter_help_plac
   fall back to it too).
 * **A new control**: give it a `key` and add its text to `texts.py` (or pass `help=`).
   `tests/test_help.py` fails for any literal `key='...'` in `ui/pen` without a text.
-* **Logs**: the Filling and Special windows' status line has its own corner button left of
-  the X (`CornerButton('LOG')`, `Window(extra=...)`, state `pen_extras_log` /
-  `pen_brushes_log`, `PenBar.log_shown` / `toggle_log`).
+* **Logs**: the Special window's status line has its own corner button left of
+  the X (`CornerButton('LOG')`, `Window(extra=...)`, state `pen_brushes_log`, `PenBar.log_shown` / `toggle_log`).
 
 ## Message logs and the Log window (`model/message_log.py`, `ui/pen/windows/log.py`)
 
@@ -611,14 +611,14 @@ Limits painting to chosen UV islands or mesh parts (`pixel_painter_mask_enabled`
   canvas press toggles the element under the cursor, a drag sets the ones it
   passes to the same state; Esc / RMB end it. The pen bar does not remap the
   RMB lock while picking.
-* Overlay: `mask.overlay.draw_2d` (red / light red stripes at `pixel_painter_mask_opacity`, default 15%, via `stripe_colors`; Mask window: a short arc slider in the ring beside Show, `ArcSlider(knee=(0.5, 0.1))`: its first half covers 0 .. 10 %; a small GPU shader; Image Editor: blocked pixel runs, drawn by the core
+* Overlay: `mask.overlay.draw_2d` (red / light red stripes at `pixel_painter_mask_opacity`, default 15%, via `stripe_colors`; Mask window: a round `Knob(knee=(0.5, 0.1))` beside Show: its first half covers 0 .. 10 %; a small GPU shader; Image Editor: blocked pixel runs, drawn by the core
   before tool overlays) and `mask.overlay.draw_3d` (POST_VIEW, triangles whose UV
   center is blocked).
 
-## Filling window ("Extras" in code: `tools/extras/`, `ui/pen/windows/extras.py`)
+## Filling tools ("Extras" in code: `tools/extras/`; in the Special window)
 
 Tools that act on a whole *element* -- a UV island or a connected mesh part
-(`pixel_painter_extras_source`) -- opened from the Windows ring.
+(`pixel_painter_extras_source`) -- the second line of the Special window.
 
 * **Element map** (`core/view3d/elements.py`): built from the evaluated mesh cache
   (the active object, modifiers included). Triangles get element labels (UV islands:
@@ -635,7 +635,7 @@ Tools that act on a whole *element* -- a UV island or a connected mesh part
 * **ExtrasTool** (global, priority 140): while state `extras_mode` is `FILL` /
   `EDGES` / `AO`, a canvas press runs it on the hovered element (LMB: primary color
   first, RMB: secondary), Esc disarms. Arming disarms mask picking and vice versa.
-  *All* (the window's center) runs it with `label=None` (every element).
+  *All* (in the window's settings) runs it with `label=None` (every element).
 * **Operations** (`tools/extras/operations.py`): per-texel colors and opacities go
   through `paint.region_paint.blend_texels` with the brush's blend mode and the
   active tool's strength / alpha, filtered by `mask.data.allowed` and Alphalock; one
@@ -654,23 +654,14 @@ Tools that act on a whole *element* -- a UV island or a connected mesh part
   `cache.bvh.ray_cast` (Python calls: texels x samples), occlusion = hit share, shaped
   by the AO curve (`model/value_curve.py`: monotone cubic, presets `AO_PRESETS`,
   stored as JSON in `pixel_painter_extras_ao_curve`).
-* Window (`ui/pen/windows/extras.py`): a `TrimmedDial` with two rings -- inner: the
-  tools on top, the armed tool's choices below as deep icon + caption segments (like
-  Undo / Redo); outer: the source on top, a `ShownArcSlider` on each side
-  (`ArcSlider(short=True)`: only the label's first letter, upright; while dragged
-  `Readouts._draw_drag_readout` shows `ArcSlider.readout()` -- full name and value -- in
-  a pill beside the window, like the pen menu's S / A / M; the left one `reverse=True`,
-  so both grow upward), Edges' Placement (one button swapping
-  Symmetric / Pixel line) / Fade / Curve below. Tints by category (`TINT_EXTRAS_*` in
-  `ui/pen/metrics.py`): tools = the pen menu's tool blue, All red (`TINT_EXTRAS_ALL`), source, edge choices, options,
-  sliders. Mode-specific parts are `ShownSegment`s; `TrimmedDial` reserves height only
-  for the visible parts. *Curve* toggles the Extras curve window (the shown tool's
-  curve, `ExtrasActions.extras_curve_kind`; see *Curve windows*).
+* Window: see *Special window*. *Curve* toggles the Extras curve window (the shown tool's
+  curve, `ExtrasActions.extras_curve_kind`; see *Curve windows*). Tints by category
+  (`TINT_EXTRAS_*` in `ui/pen/metrics.py`).
 * Tests: `tests/test_extras.py` (curve, edge math, texel blending, AO placement).
 
 ## Special window ("Brushes" in code: `tools/special/`, `ui/pen/windows/brushes.py`)
 
-Special brushes, opened from the Windows ring's outer ring. They are ordinary
+The special brushes and the Filling tools (above), opened from the Windows ring. The brushes are ordinary
 `StrokeTool`s in `TOOLS` (per-tool size / strength / alpha / M, falloff, pen pressure,
 mask, undo all as usual) with `group = 'SPECIAL'`: the pen menu's tool ring and the tool
 pie list only `group == 'MAIN'` (`ToolRegistry.in_group`), they sit past Shift+9.
@@ -715,10 +706,17 @@ whole pixel arrays to the UV island (`island_keep`). The pixel math is pure NumP
   `candidate_offsets`); SOURCE: RMB sets state `repair_source`, the next stroke fixes
   `repair_offset` (aligned), read from the stroke snapshot; `overlays/special.py` marks
   the source (Image Editor).
-* Window: a `Dial` -- center = the shown brush (tap: select / back), inner ring top the
-  five brushes (Particles, Rust, Noise Blur, Pull, Repair; `BrushesActions.toggle_special`: tapping the selected one returns to
-  state `brushes_return`), bottom the shown brush's two settings (`ShownArcSlider` /
-  option buttons). Edge mode: the brushes work in image space (no seam crossing).
+* Window: one rectangular body (`body_shapes`). Left a `Grid` of square `PenButton`s on
+  two lines -- the five brushes (`BrushesActions.toggle_special`: tapping the selected one
+  returns to state `brushes_return`), then Fill / Edges / AO (`toggle_extras_mode`). A
+  tall button (`BRUSHES_EXPAND`, state `pen_brushes_expanded`) extends it to the right by
+  the settings: a `ColumnGrid` two cells high, filled column by column with the visible
+  options of the shown tool (`BrushesActions.special_window_tool`, state `special_shown`:
+  the tool last tapped; a selected special brush wins unless a Filling tool is armed) --
+  options several tools share first, those of one tool last. Sliders are `Knob`s
+  (`ui/pen/widgets/knob.py`: a 270 degree track, a tap on it sets the value, a drag opens
+  the `RadialDrag`). Tests: `tests/test_special_window.py`. Edge mode: the brushes work in
+  image space (no seam crossing).
 
 ## Custom brushes (`brushes/`, `model/custom_brushes.py`, `ui/pen/windows/custom_brushes.py`)
 

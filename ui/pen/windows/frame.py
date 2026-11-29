@@ -1,6 +1,6 @@
 """Floating windows of the pen UI: :class:`Window` (move by the background, padlock,
-X, resize triangle, an extra corner button: the pen menu's help mode '?', the Filling /
-Special windows' log), its corner buttons, the menu layer.
+X, resize triangle, an extra corner button: the pen menu's help mode '?', the Special
+window's log), its corner buttons, the menu layer.
 """
 
 import math

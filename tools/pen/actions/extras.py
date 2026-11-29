@@ -5,7 +5,7 @@ from ....model import value_curve
 from ...extras import tool as extras_tool
 from .mask import next_source
 
-EXTRAS_TOOLS = ('FILL', 'EDGES', 'AO')
+from .brushes import FILLING_TOOLS as EXTRAS_TOOLS
 
 
 class ExtrasActions:
@@ -26,7 +26,8 @@ class ExtrasActions:
         ctx.redraw()
 
     def toggle_extras_mode(self, mode):
-        """Arm ``mode`` (tapping the armed one disarms it)."""
+        """Arm ``mode`` (tapping the armed one disarms it); the Special window shows it."""
+        self._c().state['special_shown'] = mode
         self._arm_extras(None if self.extras_mode() == mode else mode)
 
     def extras_tool(self):

@@ -122,7 +122,7 @@ everything here works with press, drag and release only.
   and its *Help mode* toggle is on, the control or window under the pointer is explained in
   a box (a line to the control; title, description, notes). The window sets the box's
   placement (Fixed / Dynamic / Corner), size and opacity. Controls keep working.
-  The Filling / Special windows' status line is behind their own log button instead.
+  The Special window's status line is behind their own log button instead.
   While a crash left texture backups the user has not looked at, a red *!* takes the
   *?*'s place: it opens the Backup window on the newest of them (then the *?* is back).
 * **Brushes** (``ui/pen/windows/custom_brushes.py``, Windows ring > outer ring): the
@@ -156,7 +156,6 @@ from .menu.flyouts import Flyouts
 from .menu.drag_drop import ColorDragDrop
 from .menu.window_layout import WindowLayout
 from .windows.dialog import ConfirmDialog
-from .windows.extras import build_extras_window
 from .windows.brushes import build_brushes_window
 from .windows.backup import BackupMenu
 from .windows.layers import LayersMenu
@@ -255,19 +254,18 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
                                          shape=body_shapes)
         self.color_overlay = Overlay(self.color_window, modal=False, animate=False)
 
-        # Mask / View / Settings / Palettes / Extras windows (opened from the Windows ring);
+        # Mask / View / Settings / Palettes / Special windows (opened from the Windows ring);
         # the last field: the window's log button, left of the X -- True: shows / hides its
-        # status line (Filling, Special); a channel name: opens the Log window on that
+        # status line (Special); a channel name: opens the Log window on that
         # channel's messages, with the unread dot (ui/pen/windows/log.py).
         builders = {
-            'mask': (build_mask_window, window_shapes, False),
+            'mask': (build_mask_window, body_shapes, False),
             'view': (build_view_window, window_shapes, False),
             'settings': (lambda bar: build_body_window("Settings", self.settings_menu.content, paint_gear),
                          body_shapes, False),
             'library': (lambda bar: build_body_window("Palettes", self.library_menu.content, paint_library),
                         body_shapes, False),
-            'extras': (build_extras_window, window_shapes, True),
-            'brushes': (build_brushes_window, window_shapes, True),
+            'brushes': (build_brushes_window, body_shapes, True),
             'backup': (lambda bar: build_body_window("Backup", self.backup_menu.content, paint_backup),
                        body_shapes, False),
             'layers': (lambda bar: build_body_window("Layers", self.layers_menu.content, paint_layers),

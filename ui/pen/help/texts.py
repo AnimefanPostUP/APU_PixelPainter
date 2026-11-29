@@ -30,7 +30,7 @@ WINDOWS = {
                     "The change applies when the pen lifts."),
     'MASK_PANEL': ("Mask",
                    "Limits painting to chosen UV islands or mesh parts; everything else is protected.",
-                   "Works for every tool, also the Filling window."),
+                   "Works for every tool, also the Filling tools of the Special window."),
     'VIEW_PANEL': ("View",
                    "Turns the 3D view with taps instead of the mouse wheel / middle button.",
                    "In the Image Editor only Fit, Center, zoom and 1:1 apply."),
@@ -41,13 +41,12 @@ WINDOWS = {
                       "The palette library: palettes stored for every project (palettes.json), "
                       "copied in and out of the project's 24 palettes.",
                       "Drag palettes between the library list and the palette band."),
-    'EXTRAS_PANEL': ("Filling",
-                     "Tools that act on a whole UV island or mesh part at once: Fill, Edges and "
-                     "Ambient Occlusion.",
-                     "They use the blend mode, strength, alpha and the mask."),
-    'BRUSHES_PANEL': ("Special Brushes",
-                      "Brushes with their own behavior: Particles, Rust, Noise Blur, Pull and Repair.",
-                      "Size, strength, alpha, M and the falloff stay on the pen menu, per brush."),
+    'BRUSHES_PANEL': ("Special",
+                      "Top line: brushes with their own behavior -- Particles, Rust, Noise Blur, Pull, Repair. "
+                      "Bottom line: the Filling tools, acting on a whole UV island or mesh part at once -- "
+                      "Fill, Edges, Ambient Occlusion.",
+                      "The arrow on the right shows / hides the settings of the tool last tapped.",
+                      "Size, strength, alpha, M and the falloff stay on the pen menu, per tool."),
     'HELP_PANEL': ("Help",
                    "Its Help mode toggle switches the explanations on / off -- they stay on when you "
                    "close the window: point at anything to see what it does.",
@@ -86,7 +85,7 @@ WINDOWS = {
                            "How far jittered stamps land from the stroke: x = random number, y = "
                            "share of the jitter radius."),
     'CURVE_EXTRAS_PANEL': ("Filling Curve",
-                           "The curve of the tool shown in the Filling window: Fill's fade-out, "
+                           "The curve of the tool shown in the Special window: Fill's fade-out, "
                            "the Edges falloff or the AO occlusion curve."),
 }
 
@@ -122,7 +121,6 @@ FRAME = {
     'SET_HELP_PLACEMENT_CORNER': ("Corner", "The box is always in the editor's bottom-right corner."),
     'SET_HELP_SIZE': ("Size", "How large the help box's text is."),
     'SET_HELP_OPACITY': ("Opacity", "How opaque the help box's background is (lower: see the canvas through it)."),
-    'EXTRAS_LOG': ("Log", "Shows / hides the status line under the circle: the result of the last run."),
     'LAYERS_LOG': ("Log",
                    "Opens the Log window with the Layers window's messages.",
                    "The dot: blinks orange on a warning (then stays orange), red on an error; "
@@ -131,9 +129,9 @@ FRAME = {
     'LOG_NEXT': ("Older", "The page of older messages."),
     'LOG_CLEAR': ("Clear", "Deletes every message of this log (asks first)."),
     'LOG_ENTRY': ("Message", "Time, kind (info / warning / error), how often it came, and the text."),
-    'BRUSHES_LOG': ("Log", "Shows / hides the status line under the circle: a hint for the shown brush."),
-    'EXTRAS_STATUS': ("Status", "The result of the last Filling run, or what to do next."),
-    'BRUSHES_STATUS': ("Status", "A one-line hint for the shown brush."),
+    'BRUSHES_LOG': ("Log", "Shows / hides the status line under the tools: a hint for the shown brush, "
+                           "or the result of the last Filling run."),
+    'BRUSHES_STATUS': ("Status", "A hint for the shown brush, or the result of the last Filling run / what to do next."),
     'CONFIRM_YES': ("Confirm", "Does what the question above asks."),
     'CONFIRM_NO': ("Cancel", "Keeps everything as it is (ESC, right click or a tap outside do the same)."),
 }
@@ -214,7 +212,7 @@ MENU = {
              "Tap: grid on / off. Drag up / down: its opacity.",
              "The number is the opacity in percent."),
     'WINDOWS': ("Windows",
-                "Opens the Windows ring: Settings, Mask, View, Color, Palettes, Filling, Special, "
+                "Opens the Windows ring: Settings, Mask, View, Color, Palettes, Special, "
                 "Backup and Layers.",
                 "Keep the pen down, slide onto an entry and lift -- or lift and tap one."),
     'WINDOW_RING': ("Windows Ring", "Tap a window to open / close it; tap outside to close the ring."),
@@ -223,8 +221,8 @@ MENU = {
     'RING_VIEW': ("View", "Opens the View window: turn the 3D view with taps."),
     'RING_COLOR': ("Color", "Shows / hides the color selector."),
     'RING_PALETTES': ("Palettes", "Opens the palette library."),
-    'RING_EXTRAS': ("Filling", "Opens the Filling window: Fill, Edges and AO on whole islands / parts."),
-    'RING_BRUSHES': ("Special", "Opens the special brushes: Particles, Rust, Noise Blur, Pull, Repair."),
+    'RING_BRUSHES': ("Special", "Opens the Special window: the special brushes (Particles, Rust, Noise Blur, "
+                                "Pull, Repair) and the Filling tools (Fill, Edges, AO on whole islands / parts)."),
     'RING_BACKUP': ("Backup", "Opens the texture backup window."),
     'RING_LAYERS': ("Layers", "Opens the Layers window: paint on layers, merge them into the texture."),
     'RING_BRUSHLIB': ("Brushes", "Opens the Brushes window: every tool and your custom brushes, Edit and "
@@ -265,7 +263,7 @@ MASK = {
     'MASKWIN_SHOW': ("Show", "Red stripes over the protected pixels."),
     'MASKWIN_INVERT': ("Invert", "Protects the chosen islands / parts instead of the others."),
     'MASKWIN_GROW': ("Grow", "Extra pixels around each chosen island / part (covers seams)."),
-    'MASKWIN_CLEAR': ("Clear", "Forgets all chosen islands / parts (asks first)."),
+    'MASKWIN_CLEAR': ("Reset", "Forgets all chosen islands / parts (asks first)."),
     'MASKWIN_SOURCE': ("Source",
                        "What you choose: UV islands, connected mesh parts or sharp areas (split at "
                        "edges sharper than the Sharp angle). A tap steps."),
@@ -328,14 +326,14 @@ FILLING = {
                          "Which edges count: sharper than the Angle, All, or those marked sharp. "
                          "A tap steps."),
     'EXTRAS_SHARP_ANGLE': ("Sharp Angle", "Edges sharper than this split the mesh into sharp areas."),
-    'EXTRAS_EMPTY_SECOND_SLIDER': ("Filling", "Fill has only one slider."),
 }
 
 # ---- Special brushes ---------------------------------------------------------------------
 
 SPECIAL = {
-    'BRUSHES_CENTER': ("Shown Brush",
-                       "Tap: use this brush; tap again while it is selected: back to the tool before."),
+    'BRUSHES_EXPAND': ("Settings",
+                       "Shows / hides the settings section on the right: the options of the tool last "
+                       "tapped, shared ones first. Knobs: tap the ring to set a value, drag for fine control."),
     'BRUSHES_RUST_SCALE': ("Scale", "Size of the rust patches."),
     'BRUSHES_RUST_COVERAGE': ("Coverage", "How much of the area rusts: low = scattered patches."),
     'BRUSHES_PARTICLE_COUNT': ("Count", "Bodies thrown per stamp."),

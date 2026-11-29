@@ -216,7 +216,7 @@ class PenTextsTest(unittest.TestCase):
         self.assertEqual(self.catalog.get('SET_GRID_SHOW').title, "Show Grid")
 
     def test_per_window_keys(self):
-        for key in ('MASK_LOCK', 'CURVE_JITTER_RESIZE', 'EXTRAS_CLOSE', 'CURVE_FALLOFF_EDITOR',
+        for key in ('MASK_LOCK', 'CURVE_JITTER_RESIZE', 'BRUSHES_CLOSE', 'CURVE_FALLOFF_EDITOR',
                     'CURVE_EXTRAS_QUICK_2', 'PALETTE_23', 'HISTORY_0', 'LIB_ROW_3', 'BACKUP_RESTORE_1'):
             self.assertIsNotNone(self.catalog.get(key), key)
         self.assertEqual(self.catalog.get('ALPHA_LOCK').title, "Alphalock")   # not '*_LOCK'

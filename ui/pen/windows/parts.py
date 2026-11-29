@@ -5,10 +5,9 @@ Compact, icon-first layouts in the pen menu's style (tinted fills with a darker
 rim, accent outline on hover, accent band when selected, round shapes; no boxed
 groups); the explanations are in the pen menu's help mode (``ui/pen/help/``).
 
-* Mask (tools/mask/): a circle menu -- Edit (choose islands / parts on the
-  canvas) in the middle; around it Mask (on / off), Invert, Show (stripes),
-  Clear; outside, Grow (an arc slider, below) and the source (UV Islands /
-  Mesh Parts, on top -- only while editing).
+* Mask (tools/mask/, ``mask.py``): square buttons and round knobs on two lines --
+  Mask, Show, Opacity; Reset, Grow, Invert, Edit -- and, only while editing, the
+  source above the Sharp Angle on the right.
 * View (tools/pen/view_nav.py through the actions): two small dials -- a round
   button in the middle, eight segments around it.
   Orient: Front in the middle, Top / Bottom / Left / Right around it like the
@@ -274,6 +273,44 @@ class ShownSegment(_Shown, RingSegment):
 
 
 class ShownDial(_Shown, Dial):
+    pass
+
+
+class ColumnGrid(Widget):
+    """``rows`` high, filled column by column (top to bottom, then the next column to the
+    right) with the visible children, each in a uniform ``cell`` (unscaled px). Empty
+    (zero size) while nothing is visible."""
+
+    def __init__(self, children=(), *, rows=2, cell=38.0, gap=4.0, **kwargs):
+        super().__init__(**kwargs)
+        self.rows = rows
+        self.cell = cell
+        self.gap = gap
+        for child in children:
+            self.add(child)
+
+    def _items(self):
+        return [c for c in self.children if c.visible]
+
+    def measure(self, theme):
+        n = len(self._items())
+        if not n:
+            return 0.0, 0.0
+        cols = math.ceil(n / self.rows)
+        cell, gap = theme.px(self.cell), theme.px(self.gap)
+        return cols * cell + (cols - 1) * gap, self.rows * cell + (self.rows - 1) * gap
+
+    def arrange(self, rect, theme):
+        self.rect = rect
+        cell, gap = theme.px(self.cell), theme.px(self.gap)
+        for i, child in enumerate(self._items()):
+            col, row = divmod(i, self.rows)
+            x = rect.x0 + col * (cell + gap)
+            y = rect.y1 - (row + 1) * cell - row * gap
+            child.arrange(Rect.from_size(x, y, cell, cell), theme)
+
+
+class ShownColumnGrid(_Shown, ColumnGrid):
     pass
 
 

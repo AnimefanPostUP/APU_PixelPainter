@@ -101,13 +101,12 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_settings_locked': False,
         'pen_library_panel':   False,  # the Palettes window is shown
         'pen_library_locked':  False,
-        'pen_extras_panel':    False,  # the Extras window is shown
-        'pen_extras_locked':   False,
-        'pen_extras_log':      False,  # the Filling window's status line (its log button)
-        'pen_brushes_panel':   False,  # the Brushes window (special brushes) is shown
+        'pen_brushes_panel':   False,  # the Special window (special brushes + Filling) is shown
         'pen_brushes_locked':  False,
         'pen_brushes_log':     False,  # the Special window's status line (its log button)
-        'brushes_last':        None,   # the special brush the Brushes window shows (last selected)
+        'pen_brushes_expanded': False,  # the Special window's settings section is shown
+        'brushes_last':        None,   # the special brush last selected
+        'special_shown':       None,   # the tool the Special window shows the settings of (last tapped)
         'brushes_return':      None,   # the main tool to go back to when the special brush is tapped again
         'pen_help_panel':    False,  # the Help window (the pen menu's '?'): while open, the hovered control is explained
         'pen_help_locked':   False,
@@ -148,8 +147,8 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_mask_panel', 'pen_mask_locked', 'pen_view_panel', 'pen_view_locked',
                         'pen_view_autofit', 'pen_view_compact', 'pen_help_panel', 'pen_help_locked',
                         'pen_settings_panel', 'pen_settings_locked', 'pen_library_panel', 'pen_library_locked',
-                        'pen_extras_panel', 'pen_extras_locked', 'pen_extras_log',
-                        'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log', 'brushes_last',
+                        'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log', 'pen_brushes_expanded',
+                        'brushes_last', 'special_shown',
                         'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked',
                         'pen_log_panel', 'pen_log_locked', 'pen_log_channel',
                         'pen_brushlib_panel', 'pen_brushlib_locked', 'pen_brushedit_panel', 'pen_brushedit_locked',
@@ -164,8 +163,7 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                    'pen_view_panel', 'pen_view_locked', 'pen_view_autofit',
                    'pen_view_compact', 'pen_settings_panel', 'pen_settings_locked',
                    'pen_library_panel', 'pen_library_locked',
-                   'pen_extras_panel', 'pen_extras_locked', 'pen_extras_log',
-                   'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log',
+                   'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log', 'pen_brushes_expanded',
                    'pen_backup_panel', 'pen_backup_locked', 'pen_help_panel', 'pen_help_locked',
                    'pen_layers_panel', 'pen_layers_locked', 'pen_log_panel', 'pen_log_locked',
                    'pen_log_channel', 'pen_brushlib_panel', 'pen_brushlib_locked',
