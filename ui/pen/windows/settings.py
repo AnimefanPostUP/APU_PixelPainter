@@ -358,13 +358,10 @@ class SettingsMenu:
                            key='SET_RESET_PEN_UI', on_click=a.reset_layout)
         menu = Column([side, reset, self._hint(("Reset: default size and position of the",
                                                  "pen menu and the color selector."))], gap=6.0)
-        pressure = Column([
-            Row([self._toggle(f"pen_pressure_{c}", label, size=(66.0, 26.0)) for c, label in CHANNELS], gap=4.0),
-            self._slider('pen_pressure_min', "Minimum pressure", fill_color=(*TINT_PEN, 1.0)),
-        ], gap=6.0)
         return [
             self._group("Pen Menu", menu, tint, icon_pen),
-            self._group("Pen Pressure Affects", pressure, tint, icon_pressure),
+            self._group("Pen Pressure", self._hint(("Pen pressure is set in the Modifiers window",
+                                                     "(Stroke > Pressure).")), tint, icon_pressure),
             self._group("Save Image (top right)", self._save_settings(), tint, paint_save(None)),
             self._group("How to Use", self._hint(USAGE), tint, paint_eyedropper),
         ]

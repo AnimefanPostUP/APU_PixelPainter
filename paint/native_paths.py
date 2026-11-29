@@ -28,7 +28,9 @@ _KERNEL_CACHE_SIZE = 64
 
 
 def usable(env):
-    return env.expand_stamp is None and native.enabled()
+    """The C# path fits: no seam expansion, no per-pixel color / dither (paint_pixels does those)."""
+    return (env.expand_stamp is None and native.enabled()
+            and getattr(env, 'pixel_color', None) is None and getattr(env, 'pixel_keep', None) is None)
 
 
 # ---------------------------------------------------------------------------

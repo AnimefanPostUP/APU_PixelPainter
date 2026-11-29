@@ -57,41 +57,78 @@ class ColorJitterTest(unittest.TestCase):
         self.assertAlmostEqual(mods.shift_rgb((0.5, 0.5, 0.5), (0.0, 0.0, 0.9))[0], 1.0)   # clamped
 
 
-class BiColorTest(unittest.TestCase):
-    def test_modes(self):
-        self.assertEqual(mods.bicolor_position(30, 20, 'ONCE'), 1.0)
-        self.assertAlmostEqual(mods.bicolor_position(30, 20, 'REPEAT'), 0.5)
-        self.assertAlmostEqual(mods.bicolor_position(30, 20, 'PINGPONG'), 0.5)
-        self.assertAlmostEqual(mods.bicolor_position(35, 20, 'PINGPONG'), 0.25)
-
-    def test_stamp_colors_along_the_stroke(self):
-        s = mods.Settings(amount=1.0, bicolor=True, bicolor_length=10, bicolor_mode='ONCE',
-                          gradient=((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), None))
+class EdgeColorTest(unittest.TestCase):
+    def test_center_to_edge(self):
+        s = mods.Settings(amount=1.0, edge=True, gradient=((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), None))
         self.assertTrue(s.active)
-        self.assertEqual(s.stamp(0, (1, 0, 0), 1, 1, 0.5)[0], (1.0, 0.0, 0.0))
-        self.assertEqual(s.stamp(10, (1, 0, 0), 1, 1, 0.5)[0], (0.0, 0.0, 1.0))
-        mid = s.stamp(5, (1, 0, 0), 1, 1, 0.5)[0]
-        self.assertAlmostEqual(mid[0], 0.5)
-        self.assertEqual(s.stamp(0, (0, 0, 1), 1, 1, 0.5, secondary=True)[0], (0.0, 0.0, 1.0))   # RMB: reversed
+        look = s.stamp(0, (1, 0, 0), 1, 1, 0.5)
+        self.assertEqual(look.edge(0.0), (1.0, 0.0, 0.0))
+        self.assertEqual(look.edge(1.0), (0.0, 0.0, 1.0))
+        rmb = s.stamp(0, (0, 0, 1), 1, 1, 0.5, secondary=True)       # the right button: toward the primary
+        self.assertEqual(rmb.edge(1.0), (1.0, 0.0, 0.0))
+        half = mods.Settings(amount=0.5, edge=True, gradient=((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), None))
+        self.assertAlmostEqual(half.stamp(0, (1, 0, 0), 1, 1, 0.5).edge(1.0)[2], 0.5)
 
 
-class SettingsTest(unittest.TestCase):
-    def test_amount_zero_is_off(self):
-        s = mods.Settings(amount=0.0, pattern=mods.DEFAULT_PATTERN, pattern_targets=('strength',), hue=90)
-        self.assertFalse(s.active)
+class StepTest(unittest.TestCase):
+    def test_repeat_and_pingpong(self):
+        index, direction, seen = 0, 1, []
+        for _ in range(6):
+            index, direction = mods.step_next(index, direction, 2, False)
+            seen.append(index)
+        self.assertEqual(seen, [1, 2, 0, 1, 2, 0])
+        index, direction, seen = 0, 1, []
+        for _ in range(6):
+            index, direction = mods.step_next(index, direction, 2, True)
+            seen.append(index)
+        self.assertEqual(seen, [1, 2, 1, 0, 1, 2])
 
-    def test_pattern_targets(self):
+    def test_position_and_flip(self):
+        self.assertAlmostEqual(mods.step_position(1, 4), 0.25)
+        self.assertAlmostEqual(mods.step_position(1, 4, flip=True), 0.75)
+        s = mods.Settings(amount=1.0, step=True, step_position=1.0,
+                          gradient=((1.0, 0.0, 0.0), (0.0, 0.0, 1.0), None))
+        self.assertEqual(s.stamp(0, (1, 0, 0), 1, 1, 0.5).color, (0.0, 0.0, 1.0))
+
+
+class StrokeModifiersTest(unittest.TestCase):
+    def test_fade(self):
+        self.assertAlmostEqual(mods.fade_factor(0, 10, 0, 0), 0.0)
+        self.assertAlmostEqual(mods.fade_factor(5, 10, 0, 0), 0.5)
+        self.assertAlmostEqual(mods.fade_factor(50, 10, 0, 0), 1.0)
+        self.assertAlmostEqual(mods.fade_factor(60, 0, 50, 20), 0.5)       # fading out
+        self.assertAlmostEqual(mods.fade_factor(80, 0, 50, 20), 0.0)
+
+    def test_speed(self):
+        self.assertAlmostEqual(mods.speed_factor(0, 1000), 1.0)
+        self.assertAlmostEqual(mods.speed_factor(500, 1000), 0.5)
+        self.assertAlmostEqual(mods.speed_factor(5000, 1000), 0.0)
+        self.assertAlmostEqual(mods.speed_factor(500, 1000, invert=True), 0.5)
+        self.assertAlmostEqual(mods.speed_factor(0, 1000, invert=True), 0.0)
+        self.assertAlmostEqual(mods.measure_speed(None, 100, 0.1), 1000.0)
+
+    def test_dither(self):
+        keep = [mods.dither_keep(x, y, 'CHECKER', 0.5) for y in range(2) for x in range(2)]
+        self.assertEqual(keep, [True, False, False, True])
+        quarter = sum(mods.dither_keep(x, y, 'BAYER', 0.25) for y in range(4) for x in range(4))
+        self.assertEqual(quarter, 4)
+        s = mods.Settings(amount=1.0, dither=True, dither_pattern='CHECKER')
+        self.assertTrue(s.active)
+        self.assertFalse(s.keep_pixel(1, 0))
+
+    def test_palette(self):
+        colors = [(1, 0, 0), (0, 1, 0), (0, 0, 1)]
+        self.assertEqual(mods.palette_color(colors, 'ALONG', 25, 10, 0), (0, 0, 1))
+        self.assertEqual(mods.palette_color(colors, 'STROKE', 0, 10, 4), (0, 1, 0))
+        self.assertIn(mods.palette_color(colors, 'RANDOM', 0, 10, 0), colors)
+        self.assertIsNone(mods.palette_color([None], 'ALONG', 0, 10, 0))
+
+    def test_size_and_random(self):
         s = mods.Settings(amount=1.0, pattern=mods.PATTERN_PRESETS[3][2], pattern_length=10,
-                          pattern_targets=('alpha', 'modifier'))
-        _c, strength, alpha, modifier = s.stamp(8, (1, 1, 1), 0.8, 1.0, 0.6)
-        self.assertEqual((strength, alpha, modifier), (0.8, 0.0, 0.0))
-
-    def test_distances(self):
-        d, total = mods.stamp_distances([(3, 4), (6, 8)], (0, 0), 10.0)
-        self.assertEqual(d, [15.0, 20.0])
-        self.assertEqual(total, 20.0)
-        d, _ = mods.stamp_distances([(1, 1)], None, 0.0)
-        self.assertEqual(d, [0.0])
+                          pattern_targets=('size',))
+        self.assertEqual(s.stamp(8, (1, 1, 1), 1, 1, 0.5).size, 0.0)
+        r = mods.Settings(amount=1.0, random_ranges={'strength': 0.5}, random_draw={'strength': -1.0})
+        self.assertAlmostEqual(r.stamp(0, (1, 1, 1), 0.8, 1, 0.5).strength, 0.4)
 
 
 if __name__ == '__main__':

@@ -431,22 +431,51 @@ class PixelPainterSettingsService:
         return jitter_model.parse(getattr(context.window_manager, 'pixel_painter_gradient_curve',
                                           modifiers.DEFAULT_GRADIENT_TEXT))
 
-    def get_modifiers(self, context, amount, primary, secondary, tertiary_t):
+    def get_palette_colors(self, context):
+        """The active palette's colors (the scene's palettes; [] without)."""
+        from ..model import color_palette
+        try:
+            project = color_palette.decode_project(getattr(context.scene, 'pixel_painter_palettes', "") or "")
+            active = color_palette.active_palette(project)
+            return [c for c in (active["colors"] if active else ()) if c is not None]
+        except Exception:
+            return []
+
+    def get_modifiers(self, context, amount, primary, secondary, state):
         """The stroke modifiers for one step (:class:`model.modifiers.Settings`); ``amount``:
-        the tool's Modifier value."""
+        the tool's Modifier value; ``state``: the stroke's (step / palette counters, the
+        per-stroke random draw, the running speed)."""
         from ..model import jitter as jitter_model
-        from ..model import modifiers
+        from ..model import modifiers as m
         wm = context.window_manager
-        g = lambda name, default: getattr(wm, f'pixel_painter_{name}', default)
-        pattern = jitter_model.parse(g('mod_pattern_curve', modifiers.DEFAULT_PATTERN_TEXT))             if g('mod_pattern', False) else None
-        targets = [t for t in modifiers.PATTERN_TARGETS if g(f'mod_pattern_{t}', t == 'strength')]
-        return modifiers.Settings(
-            amount=amount, pattern=pattern, pattern_length=g('mod_pattern_length', 16), pattern_targets=targets,
+        g = lambda name, default=None: getattr(wm, f'pixel_painter_{name}', default)
+        targets = lambda prefix, names, default: [t for t in names if g(f'{prefix}_{t}', t == default)]
+        pattern = jitter_model.parse(g('mod_pattern_curve', m.DEFAULT_PATTERN_TEXT)) if g('mod_pattern', False)             else None
+        step = bool(g('mod_step', False))
+        count = g('mod_step_count', 4)
+        random_ranges = {}
+        if g('mod_random', False):
+            random_ranges = {c: g(f'mod_random_{c}', 0.0) for c in m.RANDOM_CHANNELS}
+        return m.Settings(
+            amount=amount, pattern=pattern, pattern_length=g('mod_pattern_length', 16),
+            pattern_targets=targets('mod_pattern', m.PATTERN_TARGETS, 'strength'),
             hue=g('mod_hue', 0.0), saturation=g('mod_saturation', 0.0), value=g('mod_value', 0.0),
             color_curve=jitter_model.parse(g('mod_color_curve', '')),
-            bicolor=g('mod_bicolor', False), bicolor_length=g('mod_bicolor_length', 32),
-            bicolor_mode=g('mod_bicolor_mode', 'PINGPONG'),
-            gradient=(tuple(primary)[:3], tuple(secondary)[:3], self.get_gradient_curve(context)))
+            edge=g('mod_edge', False),
+            gradient=(tuple(primary)[:3], tuple(secondary)[:3], self.get_gradient_curve(context)),
+            step=step, step_position=m.step_position(state.get('mod_step_index', 0), count, g('mod_step_flip', False)),
+            size_jitter=g('mod_size_jitter', 0.0),
+            fade=g('mod_fade', False), fade_in=g('mod_fade_in', 0), fade_out_after=g('mod_fade_out_after', 0),
+            fade_out=g('mod_fade_out', 0), fade_targets=targets('mod_fade', m.FADE_TARGETS, 'strength'),
+            speed=g('mod_speed', False), speed_value=state.get('mod_speed') or 0.0,
+            speed_max=g('mod_speed_max', 2000), speed_invert=g('mod_speed_invert', False),
+            speed_targets=targets('mod_speed', m.SPEED_TARGETS, 'size'),
+            dither=g('mod_dither', False), dither_pattern=g('mod_dither_pattern', 'CHECKER'),
+            dither_level=g('mod_dither_level', 0.5), dither_invert=g('mod_dither_invert', False),
+            palette=self.get_palette_colors(context) if g('mod_palette', False) else None,
+            palette_mode=g('mod_palette_mode', 'ALONG'), palette_length=g('mod_palette_length', 8),
+            palette_stroke=state.get('mod_palette_index', 0),
+            random_ranges=random_ranges, random_draw=state.get('mod_random_draw') or {})
 
     def get_jitter_curve(self, context):
         """The shared distribution curve's anchors (model/jitter.py)."""

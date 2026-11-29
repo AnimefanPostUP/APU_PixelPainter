@@ -314,8 +314,17 @@ class ModifierActions:
     def jitter_text(self, v=None):
         return "Off"
 
-    def bicolor_mode(self):
-        return 'PINGPONG'
+    def wm_choice(self, name, ids, default):
+        return self.wm.get(name, default)
+
+    def step_text(self):
+        return "Step 0 / 4"
+
+    def step_rgb(self):
+        return (1.0, 0.0, 0.0)
+
+    def colors(self):
+        return (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
 
     def modifier_amount(self):
         return 0.5
@@ -351,7 +360,10 @@ class ModifiersWindowTest(unittest.TestCase):
     def test_icons_left_settings_right(self):
         self.layout()
         icons = [self.group.find(f'MOD_PAGE_{p}') for p in modifiers_win.PAGE_IDS]
-        self.assertEqual(len({round(i.rect.cx) for i in icons}), 1)          # one column
+        self.assertEqual(len({round(i.rect.cx) for i in icons}), 2)          # two columns
+        stroke = [self.group.find(f'MOD_PAGE_{p}') for p in ('SPACING', 'PATTERN', 'FADE', 'SPEED', 'PRESSURE')]
+        color = [self.group.find(f'MOD_PAGE_{p}') for p in ('COLOR', 'EDGE', 'STEP', 'PALETTE')]
+        self.assertGreater(min(i.rect.cy for i in stroke), max(i.rect.cy for i in color))   # grouped, in order
         self.assertTrue(self.shown('MOD_SPACING_VALUE'))                     # the default page
         self.assertFalse(self.shown('MOD_HUE'))
         self.assertGreater(self.group.find('MOD_SPACING_VALUE').rect.x0, icons[0].rect.x1)

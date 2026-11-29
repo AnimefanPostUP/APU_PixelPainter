@@ -126,6 +126,9 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_modifiers_panel': False,  # the Modifiers window (spacing pattern, jitter, Bi-Color)
         'pen_modifiers_locked': False,
         'pen_modifiers_page':  'SPACING',  # the modifier whose settings the window shows
+        'mod_step_index':      0,      # Step: the gradient position (steps of 1 / x) ...
+        'mod_step_dir':        1,      # ... and its direction (Ping-Pong)
+        'mod_palette_index':   0,      # Palette (one color per stroke): the color of the next stroke
         'pen_gradient_panel': False,   # the Gradient window (the gradient's points)
         'pen_gradient_locked': False,
         'pen_brushlib_panel':  False,  # the Brushes window (custom brushes, brushes/) is shown
@@ -164,7 +167,8 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_toolsettings_panel', 'pen_toolsettings_locked', 'brushes_last',
                         'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked', 'pen_layers_rows',
                         'pen_animation_panel', 'pen_animation_locked', 'pen_modifiers_panel', 'pen_modifiers_locked',
-                        'pen_modifiers_page', 'pen_gradient_panel', 'pen_gradient_locked',
+                        'pen_modifiers_page', 'mod_step_index', 'mod_step_dir', 'mod_palette_index',
+                        'pen_gradient_panel', 'pen_gradient_locked',
                         'pen_log_panel', 'pen_log_locked', 'pen_log_channel',
                         'pen_brushlib_panel', 'pen_brushlib_locked', 'pen_brushedit_panel', 'pen_brushedit_locked',
                         'pen_brushedit_tab', 'pen_brushlib_tools_open', 'pen_brushlib_custom_open',

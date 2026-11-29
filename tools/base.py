@@ -70,6 +70,10 @@ class DrawEnvironment:
     # The spacing's Constant toggle: every pixel once per stroke, no build-up (the brushes
     # keep the stroke's strongest weight per pixel). Works with Distance and Time.
     constant: bool = False
+    # The stroke modifiers per pixel (model/modifiers.py): ``(x, y) -> rgb`` (Edge Color) and
+    # ``(x, y) -> bool`` (Dither: may it be painted). Set: the Python paths paint (paint_pixels).
+    pixel_color: Optional[Callable[[int, int], object]] = None
+    pixel_keep: Optional[Callable[[int, int], bool]] = None
 
     def expand(self, x, y, pixels, weights=None):
         """Footprint of a stamp at ``(x, y)`` -> ``(pixels, weights)`` lists to write."""

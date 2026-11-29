@@ -3,17 +3,40 @@
 Everything here is scaled by the *amount* -- the tool's Modifier value (M, 0..1; pen
 pressure applied). The general spacing (when a stroke stamps) is not.
 
-* **Gradient** (Bi-Color's colors: primary -> secondary): a distribution curve turns a
-  position 0..1 into the mix 0 (primary) .. 1 (secondary) -- :func:`gradient_factor`.
-* **Spacing pattern**: a curve over ``length`` px of the stroke (repeating), its y scaling
-  the stamp's Strength / Alpha / Modifier (:func:`pattern_factor`).
-* **Jitter**: the stamp's place (``model/jitter.py``, its radius times the amount) and its
-  color: Hue / Saturation / Value shift by up to their range, the size of the shift
-  distributed by a curve (x = the shift's size as a share of the range, y = how likely) --
+Stroke (when / how strong):
+
+* **Pattern**: a curve over ``length`` px of the stroke (repeating), its y scaling the
+  stamp's Size / Strength / Alpha / Modifier (:func:`pattern_factor`).
+* **Fade**: the stroke ramps up over its first ``fade_in`` px and, ``fade_out_after`` px in,
+  ramps down over ``fade_out`` px (:func:`fade_factor`) -- Size / Strength / Alpha.
+* **By Speed**: faster strokes get less (or, inverted, more) Size / Strength / Alpha / M:
+  the factor falls from 1 at rest to 0 at ``speed_max`` px / s (:func:`speed_factor`).
+
+Shape and place:
+
+* **Jitter** (``model/jitter.py``): the stamp's place, its radius times the amount; *Scatter*
+  stamps every spacing step ``count`` times (each jittered on its own).
+* **Size**: the stamp's radius varies by up to ``size_jitter`` (a share of it) either way.
+* **Dither**: stamps paint only the pixels of a checker / 4 x 4 Bayer pattern, ``level`` of
+  them (:func:`dither_keep`).
+
+Color:
+
+* **Color Jitter**: Hue / Saturation / Value shift by up to their range, the size of the
+  shift distributed by a curve (x = its share of the range, y = how likely) --
   :func:`color_shift`, :func:`shift_rgb`.
-* **Bi-Color**: the gradient laid along the stroke -- over ``length`` px once, repeating or
-  back and forth (:func:`bicolor_position`); the left button starts at the primary color,
-  the right one at the secondary.
+* **Edge Color**: inside every stamp the color shifts from its center toward the other
+  color (the left button: toward the secondary, the right one: the primary) at its outer
+  pixels, shaped by the gradient's distribution curve (x = 0 center .. 1 edge) --
+  :func:`edge_color`.
+* **Step**: every stroke paints the gradient's color at a position that moves on by 1 / x
+  after the stroke (repeating, or back and forth with Ping-Pong; Flip starts at the
+  secondary end) -- :func:`step_next`, :func:`step_position`.
+* **Palette**: the stamps take the active palette's colors -- along the stroke every
+  ``length`` px, the next one each stroke, or at random (:func:`palette_color`).
+
+* **Random** (per stroke): every stroke starts with random offsets of Hue / Saturation /
+  Value / Size / Strength / Alpha, up to their ranges (:func:`random_offsets`).
 
 Curves are anchors ``(x, y)`` in 0..1, linear in between (texts "x,y;x,y" like the jitter
 curve: :func:`model.jitter.parse` / ``format_points``).
@@ -27,8 +50,8 @@ from . import jitter
 
 # ---- the gradient's distribution -----------------------------------------------------------
 
-# A curve: x = the position on the gradient (0 .. 1), y = the mix there (0 primary .. 1
-# secondary). Linear: the even gradient.
+# A curve: x = the position (0 .. 1), y = the mix there (0 primary .. 1 secondary). Step
+# reads it along the gradient, Edge Color from a stamp's center (0) to its edge (1).
 GRADIENT_PRESETS = (
     ('LINEAR', "Linear", ((0.0, 0.0), (1.0, 1.0))),
     ('EASE_IN', "Ease In", ((0.0, 0.0), (0.5, 0.15), (1.0, 1.0))),
@@ -42,8 +65,8 @@ DEFAULT_GRADIENT_TEXT = jitter.format_points(DEFAULT_GRADIENT)
 
 
 def gradient_factor(x, points=None):
-    """The mix primary (0) .. secondary (1) at position ``x`` of the gradient (its
-    distribution curve ``points``; None: even)."""
+    """The mix primary (0) .. secondary (1) at position ``x`` (the distribution curve
+    ``points``; None: even)."""
     x = max(0.0, min(1.0, float(x)))
     if not points:
         return x
@@ -54,9 +77,13 @@ def mix(a, b, f):
     return tuple(p + (q - p) * f for p, q in zip(a[:3], b[:3]))
 
 
-# ---- spacing pattern ----------------------------------------------------------------------
+def _clamp01(v):
+    return max(0.0, min(1.0, float(v)))
 
-PATTERN_TARGETS = ('strength', 'alpha', 'modifier')
+
+# ---- pattern --------------------------------------------------------------------------------
+
+PATTERN_TARGETS = ('size', 'strength', 'alpha', 'modifier')
 PATTERN_PRESETS = (
     ('PULSE', "Pulse", ((0.0, 1.0), (0.5, 0.2), (1.0, 1.0))),
     ('RAMP', "Ramp", ((0.0, 0.1), (1.0, 1.0))),
@@ -75,10 +102,71 @@ def pattern_factor(points, distance, length, amount=1.0):
     px), pulled toward 1 as the amount drops (0: no effect)."""
     length = max(1.0, float(length))
     y = jitter.evaluate(points, (float(distance) % length) / length)
-    return 1.0 - max(0.0, min(1.0, amount)) * (1.0 - y)
+    return 1.0 - _clamp01(amount) * (1.0 - y)
 
 
-# ---- color jitter -------------------------------------------------------------------------
+# ---- fade ------------------------------------------------------------------------------------
+
+FADE_TARGETS = ('size', 'strength', 'alpha')
+FADE_LENGTH = (0, 1024)
+
+
+def fade_factor(distance, fade_in, fade_out_after, fade_out, amount=1.0):
+    """1 in the stroke's middle; ramps from 0 over the first ``fade_in`` px, and down to 0
+    over ``fade_out`` px once ``fade_out_after`` px are painted (0: no fade out)."""
+    d = max(0.0, float(distance))
+    f = 1.0
+    if fade_in > 0:
+        f = min(f, d / float(fade_in))
+    if fade_out > 0 and fade_out_after >= 0:
+        f = min(f, 1.0 - (d - float(fade_out_after)) / float(fade_out))
+    f = _clamp01(f)
+    return 1.0 - _clamp01(amount) * (1.0 - f)
+
+
+# ---- by speed --------------------------------------------------------------------------------
+
+SPEED_TARGETS = ('size', 'strength', 'alpha', 'modifier')
+SPEED_RANGE = (100, 20000)          # px / s at which the effect is complete
+SPEED_SMOOTHING = 0.35              # share of a new measurement in the running speed
+
+
+def measure_speed(previous, distance, dt):
+    """The running stroke speed (px / s) after ``distance`` px in ``dt`` seconds."""
+    if dt <= 1e-4:
+        return previous or 0.0
+    now = float(distance) / dt
+    return now if previous is None else previous + (now - previous) * SPEED_SMOOTHING
+
+
+def speed_factor(speed, speed_max, invert=False, amount=1.0):
+    """1 at rest .. 0 at ``speed_max`` (inverted: 0 at rest .. 1 fast), pulled toward 1 as
+    the amount drops."""
+    f = _clamp01(float(speed) / max(1.0, float(speed_max)))
+    f = f if invert else 1.0 - f
+    return 1.0 - _clamp01(amount) * (1.0 - f)
+
+
+# ---- dither ----------------------------------------------------------------------------------
+
+DITHER_PATTERNS = (
+    ('CHECKER', "Checker", "Every other pixel, like a chessboard"),
+    ('BAYER', "Bayer", "An ordered 4 x 4 pattern: the level sets how many pixels"),
+)
+DITHER_PATTERN_IDS = tuple(p for p, _l, _d in DITHER_PATTERNS)
+_BAYER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
+
+
+def dither_keep(x, y, pattern, level, invert=False):
+    """Does the dither pattern let pixel ``(x, y)`` be painted (``level``: the share kept)?"""
+    if pattern == 'CHECKER':
+        keep = (x + y) % 2 == 0
+    else:
+        keep = _BAYER[y % 4][x % 4] < _clamp01(level) * 16.0
+    return keep != bool(invert)
+
+
+# ---- color jitter -----------------------------------------------------------------------------
 
 HUE_RANGE = 180.0           # degrees, either way
 COLOR_CURVE_DEFAULT = jitter.DEFAULT_CURVE
@@ -107,9 +195,9 @@ def _magnitude(points, rng):
 
 def color_shift(points, hue, saturation, value, amount=1.0, rng=random):
     """``(dh, ds, dv)`` for one stamp: hue in turns (``hue`` degrees at most), saturation /
-    value in 0..1 units (``saturation`` / ``value`` at most); each with a random sign and
-    a size drawn from the curve, times the amount."""
-    amount = max(0.0, min(1.0, amount))
+    value in 0..1 units; each with a random sign and a size drawn from the curve, times the
+    amount."""
+    amount = _clamp01(amount)
     out = []
     for limit, scale in ((hue, 1.0 / 360.0), (saturation, 1.0), (value, 1.0)):
         if limit <= 0.0 or amount <= 0.0:
@@ -121,39 +209,83 @@ def color_shift(points, hue, saturation, value, amount=1.0, rng=random):
 
 
 def shift_rgb(rgb, shift):
-    """``rgb`` with the HSV ``shift`` (from :func:`color_shift`) applied (hue wraps,
-    saturation / value clamp)."""
+    """``rgb`` with the HSV ``shift`` applied (hue wraps, saturation / value clamp)."""
     dh, ds, dv = shift
     if not (dh or ds or dv):
         return tuple(rgb[:3])
-    h, s, v = colorsys.rgb_to_hsv(*(max(0.0, min(1.0, c)) for c in rgb[:3]))
-    return colorsys.hsv_to_rgb((h + dh) % 1.0, max(0.0, min(1.0, s + ds)), max(0.0, min(1.0, v + dv)))
+    h, s, v = colorsys.rgb_to_hsv(*(_clamp01(c) for c in rgb[:3]))
+    return colorsys.hsv_to_rgb((h + dh) % 1.0, _clamp01(s + ds), _clamp01(v + dv))
 
 
-# ---- Bi-Color -----------------------------------------------------------------------------
+# ---- edge color ------------------------------------------------------------------------------
 
-BICOLOR_MODES = (
-    ('ONCE', "Once", "Primary to secondary over the length, then the secondary"),
-    ('REPEAT', "Repeat", "Primary to secondary, again and again"),
-    ('PINGPONG', "Ping-Pong", "Primary to secondary and back"),
+def edge_color(color, target, d, curve, amount=1.0):
+    """The color of a stamp's pixel at ``d`` (0 center .. 1 edge): ``color`` shifted toward
+    ``target`` by the distribution curve."""
+    return mix(color, target, _clamp01(amount) * gradient_factor(d, curve))
+
+
+# ---- step ------------------------------------------------------------------------------------
+
+STEP_COUNT = (2, 64)
+
+
+def step_next(index, direction, count, pingpong):
+    """``(index, direction)`` after a stroke: one step of 1 / ``count`` on; at the end it
+    starts over -- or, with Ping-Pong, turns around."""
+    count = max(1, int(count))
+    index, direction = int(index), (1 if direction >= 0 else -1)
+    if not pingpong:
+        return (index + 1) % (count + 1), 1
+    nxt = index + direction
+    if nxt > count or nxt < 0:
+        direction = -direction
+        nxt = index + direction
+    return max(0, min(count, nxt)), direction
+
+
+def step_position(index, count, flip=False):
+    """The gradient position (0 primary .. 1 secondary) of step ``index`` of ``count``
+    (Flip: counted from the secondary end)."""
+    p = _clamp01(int(index) / max(1, int(count)))
+    return 1.0 - p if flip else p
+
+
+# ---- palette ---------------------------------------------------------------------------------
+
+PALETTE_MODES = (
+    ('ALONG', "Along", "The next color every Length pixels of the stroke"),
+    ('STROKE', "Stroke", "One color per stroke, the next one with each stroke"),
+    ('RANDOM', "Random", "A random color for every stamp"),
 )
-BICOLOR_MODE_IDS = tuple(m for m, _l, _d in BICOLOR_MODES)
-BICOLOR_LENGTH = (2, 1024)
+PALETTE_MODE_IDS = tuple(m for m, _l, _d in PALETTE_MODES)
+PALETTE_LENGTH = (1, 512)
 
 
-def bicolor_position(distance, length, mode):
-    """Where on the gradient (0..1) a stamp ``distance`` px along the stroke lands."""
-    length = max(1.0, float(length))
-    d = max(0.0, float(distance)) / length
-    if mode == 'ONCE':
-        return min(1.0, d)
-    if mode == 'REPEAT':
-        return d % 1.0
-    phase = d % 2.0
-    return phase if phase <= 1.0 else 2.0 - phase
+def palette_color(colors, mode, distance, length, stroke_index, rng=random):
+    """The palette color of a stamp, or None without colors."""
+    colors = [c for c in colors if c is not None]
+    if not colors:
+        return None
+    if mode == 'RANDOM':
+        return tuple(rng.choice(colors)[:3])
+    if mode == 'STROKE':
+        return tuple(colors[int(stroke_index) % len(colors)][:3])
+    k = int(max(0.0, float(distance)) // max(1.0, float(length)))
+    return tuple(colors[k % len(colors)][:3])
 
 
-# ---- the stamps of a step -----------------------------------------------------------------
+# ---- random per stroke ------------------------------------------------------------------------
+
+RANDOM_CHANNELS = ('hue', 'saturation', 'value', 'size', 'strength', 'alpha')
+
+
+def random_offsets(rng=random):
+    """``{channel: -1 .. 1}``: the random draw of one stroke (scaled by the ranges later)."""
+    return {channel: rng.uniform(-1.0, 1.0) for channel in RANDOM_CHANNELS}
+
+
+# ---- the stamps of a step ---------------------------------------------------------------------
 
 def stamp_distances(steps, start, travelled):
     """``(distances, travelled)``: the stroke distance at each stamp (``start``: the last
@@ -169,54 +301,121 @@ def stamp_distances(steps, start, travelled):
     return out, d
 
 
+class Stamp:
+    """One stamp's look: its color, strength, alpha, M, a factor on its radius, and per
+    pixel (Edge Color) a color function of the distance from its center ``d`` (0 .. 1)."""
+
+    __slots__ = ('color', 'strength', 'alpha', 'modifier', 'size', 'edge')
+
+    def __init__(self, color, strength, alpha, modifier, size=1.0, edge=None):
+        self.color, self.strength, self.alpha, self.modifier = tuple(color[:3]), strength, alpha, modifier
+        self.size = size
+        self.edge = edge          # d -> rgb, or None
+
+
 class Settings:
     """The modifiers' settings for one stroke step (read once, see ``StrokeTool.paint``)."""
 
     def __init__(self, amount=0.0, pattern=None, pattern_length=16, pattern_targets=(),
                  hue=0.0, saturation=0.0, value=0.0, color_curve=COLOR_CURVE_DEFAULT,
-                 bicolor=False, bicolor_length=32, bicolor_mode='PINGPONG', gradient=None):
-        self.amount = max(0.0, min(1.0, float(amount)))
+                 edge=False, gradient=None, step=False, step_position=0.0,
+                 size_jitter=0.0, fade=False, fade_in=0, fade_out_after=0, fade_out=0, fade_targets=(),
+                 speed=False, speed_value=0.0, speed_max=2000, speed_invert=False, speed_targets=(),
+                 dither=False, dither_pattern='CHECKER', dither_level=0.5, dither_invert=False,
+                 palette=None, palette_mode='ALONG', palette_length=8, palette_stroke=0,
+                 random_ranges=None, random_draw=None):
+        self.amount = _clamp01(amount)
         self.pattern = pattern                       # anchors, or None: off
         self.pattern_length = pattern_length
         self.pattern_targets = tuple(t for t in pattern_targets if t in PATTERN_TARGETS)
         self.hue, self.saturation, self.value = float(hue), float(saturation), float(value)
         self.color_curve = color_curve
-        self.bicolor = bool(bicolor)
-        self.bicolor_length = bicolor_length
-        self.bicolor_mode = bicolor_mode
-        self.gradient = gradient                     # (primary, secondary, distribution) for Bi-Color
+        self.edge = bool(edge)
+        self.gradient = gradient                     # (primary, secondary, distribution)
+        self.step = bool(step)
+        self.step_position = float(step_position)
+        self.size_jitter = float(size_jitter)
+        self.fade = bool(fade)
+        self.fade_in, self.fade_out_after, self.fade_out = fade_in, fade_out_after, fade_out
+        self.fade_targets = tuple(t for t in fade_targets if t in FADE_TARGETS)
+        self.speed = bool(speed)
+        self.speed_value, self.speed_max, self.speed_invert = float(speed_value), speed_max, bool(speed_invert)
+        self.speed_targets = tuple(t for t in speed_targets if t in SPEED_TARGETS)
+        self.dither = bool(dither)
+        self.dither_pattern, self.dither_level, self.dither_invert = dither_pattern, dither_level, dither_invert
+        self.palette = [c for c in (palette or ()) if c is not None]
+        self.palette_mode, self.palette_length, self.palette_stroke = palette_mode, palette_length, palette_stroke
+        self.random_ranges = {k: float(v) for k, v in (random_ranges or {}).items() if v}
+        self.random_draw = random_draw or {}
+
+    # ---- what is on ---------------------------------------------------------------------
 
     @property
     def colors(self):
         """Something changes the stamps' color."""
-        return self.bicolor or self.hue > 0.0 or self.saturation > 0.0 or self.value > 0.0
+        return (self.edge or self.step or bool(self.palette) or self.hue > 0.0 or self.saturation > 0.0
+                or self.value > 0.0 or any(self.random_ranges.get(c) for c in ('hue', 'saturation', 'value')))
 
     @property
     def active(self):
         """Something changes from stamp to stamp (else the step paints as before)."""
         if self.amount <= 0.0:
             return False
-        return self.colors or (self.pattern is not None and bool(self.pattern_targets))
+        return (self.colors or self.dither or self.size_jitter > 0.0 or bool(self.random_ranges)
+                or (self.pattern is not None and bool(self.pattern_targets))
+                or (self.fade and bool(self.fade_targets)) or (self.speed and bool(self.speed_targets)))
+
+    def keep_pixel(self, x, y):
+        """Dither: may pixel ``(x, y)`` be painted? (None when no dither.)"""
+        if not self.dither or self.amount <= 0.0:
+            return None
+        level = 1.0 - self.amount * (1.0 - _clamp01(self.dither_level))
+        return dither_keep(x, y, self.dither_pattern, level, self.dither_invert)
+
+    # ---- one stamp ----------------------------------------------------------------------
 
     def stamp(self, distance, color, strength, alpha, modifier, secondary=False, rng=random):
-        """``(color, strength, alpha, modifier)`` of a stamp ``distance`` px along the stroke."""
+        """The :class:`Stamp` ``distance`` px along the stroke."""
         amount = self.amount
-        if self.pattern is not None and self.pattern_targets:
-            f = pattern_factor(self.pattern, distance, self.pattern_length, amount)
-            if 'strength' in self.pattern_targets:
-                strength *= f
-            if 'alpha' in self.pattern_targets:
-                alpha *= f
-            if 'modifier' in self.pattern_targets:
-                modifier *= f
-        if self.bicolor and self.gradient is not None:
-            primary, secondary_rgb, distribution = self.gradient
-            x = bicolor_position(distance, self.bicolor_length, self.bicolor_mode)
-            if secondary:
-                x = 1.0 - x
-            target = mix(primary, secondary_rgb, gradient_factor(x, distribution))
-            color = mix(color, target, amount)
+        factors = {'size': 1.0, 'strength': 1.0, 'alpha': 1.0, 'modifier': 1.0}
+        primary, secondary_rgb, curve = self.gradient or ((1.0, 1.0, 1.0), (0.0, 0.0, 0.0), None)
+        if self.step:
+            color = mix(color, mix(primary, secondary_rgb, gradient_factor(self.step_position, curve)), amount)
+        if self.palette:
+            picked = palette_color(self.palette, self.palette_mode, distance, self.palette_length,
+                                   self.palette_stroke, rng)
+            if picked is not None:
+                color = mix(color, picked, amount)
+        rnd, draw = self.random_ranges, self.random_draw
+        if any(rnd.get(c) for c in ('hue', 'saturation', 'value')):
+            color = shift_rgb(color, (draw.get('hue', 0.0) * rnd.get('hue', 0.0) / 360.0 * amount,
+                                      draw.get('saturation', 0.0) * rnd.get('saturation', 0.0) * amount,
+                                      draw.get('value', 0.0) * rnd.get('value', 0.0) * amount))
         if self.hue > 0.0 or self.saturation > 0.0 or self.value > 0.0:
             color = shift_rgb(color, color_shift(self.color_curve, self.hue, self.saturation, self.value,
                                                  amount, rng))
-        return tuple(color[:3]), strength, alpha, modifier
+        if self.pattern is not None and self.pattern_targets:
+            f = pattern_factor(self.pattern, distance, self.pattern_length, amount)
+            for t in self.pattern_targets:
+                factors[t] *= f
+        if self.fade and self.fade_targets:
+            f = fade_factor(distance, self.fade_in, self.fade_out_after, self.fade_out, amount)
+            for t in self.fade_targets:
+                factors[t] *= f
+        if self.speed and self.speed_targets:
+            f = speed_factor(self.speed_value, self.speed_max, self.speed_invert, amount)
+            for t in self.speed_targets:
+                factors[t] *= f
+        if self.size_jitter > 0.0:
+            factors['size'] *= max(0.0, 1.0 + rng.uniform(-1.0, 1.0) * self.size_jitter * amount)
+        for t in ('size', 'strength', 'alpha'):
+            if rnd.get(t):
+                factors[t] *= max(0.0, 1.0 + draw.get(t, 0.0) * rnd[t] * amount)
+        edge = None
+        if self.edge:
+            target = primary if secondary else secondary_rgb
+            base = tuple(color[:3])
+            edge = lambda d, b=base, t=target: edge_color(b, t, d, curve, amount)
+        return Stamp(color, max(0.0, min(1.0, strength * factors['strength'])),
+                     max(0.0, min(1.0, alpha * factors['alpha'])), modifier * factors['modifier'],
+                     factors['size'], edge)

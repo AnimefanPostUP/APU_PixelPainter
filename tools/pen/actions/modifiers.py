@@ -57,17 +57,45 @@ class ModifierActions:
         self._set_curve('gradient_curve', points)
 
     def gradient_rgb(self, x):
-        """Bi-Color's gradient color at ``x`` (0 primary .. 1 secondary), by its distribution."""
+        """The gradient color at ``x`` (0 primary .. 1 secondary), by its distribution curve."""
         primary, secondary = self.colors()
         return modifier_model.mix(primary, secondary,
                                   modifier_model.gradient_factor(x, self.gradient_curve_points()))
 
-    # ---- Bi-Color mode --------------------------------------------------------------------
+    # ---- choices that step with a tap -------------------------------------------------------
 
-    def bicolor_mode(self):
-        mode = self.wm_get('mod_bicolor_mode', 'PINGPONG')
-        return mode if mode in modifier_model.BICOLOR_MODE_IDS else 'PINGPONG'
+    def wm_choice(self, name, ids, default):
+        value = self.wm_get(name, default)
+        return value if value in ids else default
 
-    def next_bicolor_mode(self):
-        ids = modifier_model.BICOLOR_MODE_IDS
-        self.wm_set('mod_bicolor_mode', ids[(ids.index(self.bicolor_mode()) + 1) % len(ids)])
+    def next_wm_choice(self, name, ids, default):
+        current = self.wm_choice(name, ids, default)
+        self.wm_set(name, ids[(ids.index(current) + 1) % len(ids)])
+
+    # ---- Step: the gradient position that moves on after each stroke -------------------------
+
+    def step_index(self):
+        return int(self._c().state.get('mod_step_index', 0) or 0)
+
+    def step_text(self):
+        count = int(self.wm_get('mod_step_count', 4) or 4)
+        index = min(self.step_index(), count)
+        position = modifier_model.step_position(index, count, bool(self.wm_get('mod_step_flip', False)))
+        return f"Step {index} / {count}: {position * 100:.0f}% of the gradient"
+
+    def step_reset(self):
+        """Back to the start (the primary end; with Flip the secondary one)."""
+        state = self._c().state
+        state['mod_step_index'], state['mod_step_dir'] = 0, 1
+        self._c().redraw()
+
+    def step_rgb(self):
+        """The color the next stroke paints with Step."""
+        count = int(self.wm_get('mod_step_count', 4) or 4)
+        x = modifier_model.step_position(min(self.step_index(), count), count, bool(self.wm_get('mod_step_flip', False)))
+        return self.gradient_rgb(x)
+
+    # ---- pen pressure (moved here from the Settings window) ----------------------------------
+
+    def pressure_on(self):
+        return any(self.wm_get(f'pen_pressure_{c}', False) for c in ('size', 'strength', 'alpha', 'modifier'))

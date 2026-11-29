@@ -1122,10 +1122,11 @@ class StrokeModifierTest(NativeTestCase):
     """``StrokeTool.paint`` with the stroke modifiers: every stamp its own color / strength
     (Bi-Color along the stroke, the spacing pattern), the amount = the tool's M."""
 
-    def stroke(self, mods, modifier=1.0, w=30, h=9):
+    def stroke(self, mods, modifier=1.0, w=30, h=9, radius=0):
         mods_model = _mod('model.modifiers')
         img = FakeImage(w, h, np.zeros(w * h * 4, dtype=np.float32))
         wm = SimpleNamespace(pixel_painter_circle_falloff='CONSTANT', pixel_painter_modifier=modifier,
+                             pixel_painter_mod_scatter=1,
                              pixel_painter_protect_transparent=False, pixel_painter_mask_enabled=False)
         brush = SimpleNamespace(color=(1.0, 0.0, 0.0), secondary_color=(0.0, 0.0, 1.0), blend='MIX')
         context = SimpleNamespace(window_manager=wm, tool_settings=SimpleNamespace(
@@ -1135,7 +1136,7 @@ class StrokeModifierTest(NativeTestCase):
             get_tool_strength = staticmethod(lambda *a, **k: 1.0)
             get_tool_alpha = staticmethod(lambda *a, **k: 1.0)
             get_tool_modifier = staticmethod(lambda *a, **k: modifier)
-            get_tool_size = staticmethod(lambda *a, **k: 0)
+            get_tool_size = staticmethod(lambda *a, **k: radius)
             get_tool_spacing = staticmethod(lambda *a, **k: ('FREE', 1))
             get_tool_spacing_constant = staticmethod(lambda *a, **k: False)
             get_tool_jitter = staticmethod(lambda *a, **k: 0)
@@ -1144,7 +1145,7 @@ class StrokeModifierTest(NativeTestCase):
             get_brush_secondary_rgb = staticmethod(lambda c: brush.secondary_color)
 
             @staticmethod
-            def get_modifiers(context, amount, primary, secondary, t):
+            def get_modifiers(context, amount, primary, secondary, state):
                 return mods_model.Settings(amount=amount, gradient=(primary, secondary, None), **mods)
 
         state = {'last_paint_cx': 1, 'last_paint_cy': 4, 'last_paint_mouse': None, 'use_secondary': False,
@@ -1159,17 +1160,22 @@ class StrokeModifierTest(NativeTestCase):
         pixel_io.end_stroke()
         return img.arr.reshape(h, w, 4)
 
-    def test_bicolor_runs_along_the_stroke(self):
-        px = self.stroke({'bicolor': True, 'bicolor_length': 26, 'bicolor_mode': 'ONCE'})
-        start, end = px[4, 2], px[4, 27]
-        self.assertGreater(start[0], 0.9)
-        self.assertLess(start[2], 0.1)
-        self.assertGreater(end[2], 0.9)
-        self.assertLess(end[0], 0.1)
+    def test_step_colors_the_stroke(self):
+        px = self.stroke({'step': True, 'step_position': 1.0})
+        self.assertGreater(px[4, 10][2], 0.9)          # the gradient's end: the secondary color
+        px = self.stroke({'step': True, 'step_position': 1.0}, modifier=0.0)
+        self.assertGreater(px[4, 10][0], 0.9)          # M = 0: no step, the primary color
 
-    def test_amount_is_the_modifier_value(self):
-        px = self.stroke({'bicolor': True, 'bicolor_length': 26, 'bicolor_mode': 'ONCE'}, modifier=0.0)
-        self.assertGreater(px[4, 27][0], 0.9)          # M = 0: no Bi-Color, all primary
+    def test_edge_color_inside_the_stamps(self):
+        px = self.stroke({'edge': True}, radius=3)
+        center, rim = px[4, 15], px[1, 15]
+        self.assertGreater(center[0], center[2])        # red at the stamps' centers
+        self.assertGreater(rim[2], rim[0])              # blue toward their edge
+
+    def test_dither_skips_pixels(self):
+        px = self.stroke({'dither': True, 'dither_pattern': 'CHECKER'})
+        row = px[4, 3:27, 3]
+        self.assertTrue((row > 0.5).any() and (row < 0.5).any())
 
     def test_pattern_scales_the_strength(self):
         dash = _mod('model.modifiers').PATTERN_PRESETS[3][2]       # on half, off half

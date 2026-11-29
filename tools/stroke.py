@@ -1,6 +1,7 @@
 """Stroke tools: press-drag-release painting plus the standard modifier subtools."""
 
 import dataclasses
+import math
 import time
 
 from ..core import history
@@ -23,6 +24,20 @@ from .subtools.tool_switch import ShiftToolSwitch, TemporaryToolSwitch
 
 REGION_MARGIN = 2        # px added around a step's stamps for its written region
 _ANYWHERE = object()     # _stroke_region: some step could write anywhere
+
+
+def _edge_colors(edge, center, radius):
+    """Edge Color: ``(x, y) -> (rgb, d)`` of a stamp at ``center`` -- its color by the
+    distance ``d`` from the center (0) to the edge (1) -- or None."""
+    if edge is None:
+        return None
+    cx, cy = center
+    reach = max(1.0, radius + 0.5)
+
+    def color(x, y):
+        d = min(1.0, math.hypot(x - cx, y - cy) / reach)
+        return edge(d), d
+    return color
 
 
 def _memoize_steps(env):
@@ -135,6 +150,11 @@ class StrokeTool(ToolBase):
         state['spacing_last_time'] = None
         state['modifier_distance'] = 0.0      # stroke distance of the last stamp (model/modifiers.py)
         state['modifier_last'] = None         # ... and where it was
+        state['mod_speed'] = None             # the running stroke speed (px / s; By Speed)
+        state['mod_speed_time'] = None
+        state['mod_painted'] = False          # the stroke painted a stamp (Step / Palette move on after it)
+        state['mod_random_draw'] = modifier_model.random_offsets()   # Random: this stroke's draw
+        state['mod_edge_best'] = {}           # Edge Color: per pixel the nearest stamp center so far
         state.pop('spacing_due', None)
         state['use_secondary'] = button == 'RMB'
         state['last_paint_cx'] = None
@@ -210,11 +230,27 @@ class StrokeTool(ToolBase):
         self.on_release(ctx)
         self._buttons.discard(button)
         history.commit_all()  # one Blender undo step per stroke (reads the working buffer)
+        self._advance_modifiers(ctx)
         if not self._buttons:
             pixel_io.end_stroke()
             mask_guard.GUARD.reset()   # drop the stroke's reference copy
         self._reset_stroke_state(ctx)
         ctx.redraw()
+
+    def _advance_modifiers(self, ctx):
+        """After a stroke that painted: Step moves the gradient position on, Palette (one color
+        per stroke) takes the next color (model/modifiers.py)."""
+        state, wm = ctx.state, ctx.wm
+        if not (self.supports_modifiers and state.get('mod_painted')):
+            return
+        state['mod_painted'] = False
+        if getattr(wm, 'pixel_painter_mod_step', False):
+            state['mod_step_index'], state['mod_step_dir'] = modifier_model.step_next(
+                state.get('mod_step_index', 0), state.get('mod_step_dir', 1),
+                getattr(wm, 'pixel_painter_mod_step_count', 4), getattr(wm, 'pixel_painter_mod_step_pingpong', False))
+        if getattr(wm, 'pixel_painter_mod_palette', False) and \
+                getattr(wm, 'pixel_painter_mod_palette_mode', 'ALONG') == 'STROKE':
+            state['mod_palette_index'] = int(state.get('mod_palette_index', 0)) + 1
 
     def _reset_stroke_state(self, ctx):
         state = ctx.state
@@ -384,8 +420,7 @@ class StrokeTool(ToolBase):
         if self.supports_modifiers and self.respects_pixel_spacing:
             try:
                 mods = settings.get_modifiers(context, modifier, settings.get_brush_rgb(context),
-                                              settings.get_brush_secondary_rgb(context),
-                                              tertiary_color.position(state))
+                                              settings.get_brush_secondary_rgb(context), state)
             except Exception:
                 mods = None
             if mods is not None and not mods.active:
@@ -394,16 +429,32 @@ class StrokeTool(ToolBase):
         if mods is not None:
             planned = list(env.interpolation_steps())      # computed once (3D: a screen-space walk)
             env.interpolation_steps = lambda: list(planned)
+            before = state.get('modifier_distance', 0.0)
             distances, state['modifier_distance'] = modifier_model.stamp_distances(
-                planned, state.get('modifier_last'), state.get('modifier_distance', 0.0))
+                planned, state.get('modifier_last'), before)
             if planned:
                 state['modifier_last'] = planned[-1]
+            # By Speed: the running speed from the distance painted since the last step.
+            now = time.perf_counter()
+            last = state.get('mod_speed_time')
+            if last is not None:
+                state['mod_speed'] = modifier_model.measure_speed(state.get('mod_speed'),
+                                                                  state['modifier_distance'] - before, now - last)
+            state['mod_speed_time'] = now
+            mods.speed_value = state.get('mod_speed') or 0.0
         if self.respects_pixel_spacing:
             # Jitter: every stamp lands at random near its place on the path (model/jitter.py);
             # its radius scaled by the Modifier value like every modifier.
             jitter = settings.get_tool_jitter(context, mode)
             if jitter > 0 and self.supports_modifiers:
                 jitter = int(round(jitter * max(0.0, min(1.0, modifier))))
+            scatter = int(getattr(wm, 'pixel_painter_mod_scatter', 1) or 1) if self.supports_modifiers else 1
+            if jitter > 0 and scatter > 1:
+                # Scatter: every stamp several times, each jittered on its own.
+                many = [p for p in env.interpolation_steps() for _k in range(scatter)]
+                env.interpolation_steps = lambda: list(many)
+                if distances is not None:
+                    distances = [d for d in distances for _k in range(scatter)]
             if jitter > 0:
                 jittered = jitter_model.jitter_steps(env.interpolation_steps(), jitter,
                                                      settings.get_jitter_curve(context), w, h)
@@ -418,16 +469,20 @@ class StrokeTool(ToolBase):
             if allowed is not None:
                 mask_guard.GUARD.before_step(img)
             if mods is not None:
-                # Every stamp its own color / strength / alpha / modifier: one on_draw each.
+                # Every stamp its own look (color, strength, alpha, M, size; per pixel: Edge
+                # Color, Dither): one on_draw each.
                 secondary = bool(state.get('use_secondary'))
                 base = tuple(env.color)[:3]
-                stamps = steps()
-                for i, stamp in enumerate(stamps):
+                keep = mods.keep_pixel if mods.dither else None
+                for i, stamp in enumerate(steps()):
                     d = distances[i] if distances is not None and i < len(distances) else 0.0
-                    color, strength_i, alpha_i, modifier_i = mods.stamp(
-                        d, base, env.opacity, env.alpha_opacity, env.modifier, secondary)
-                    self.on_draw(dataclasses.replace(env, color=color, opacity=strength_i, alpha_opacity=alpha_i,
-                                                     modifier=modifier_i, interpolation_steps=lambda p=stamp: [p]))
+                    look = mods.stamp(d, base, env.opacity, env.alpha_opacity, env.modifier, secondary)
+                    radius = env.radius if look.size == 1.0 else pen_pressure.scale_radius(env.radius, look.size)
+                    self.on_draw(dataclasses.replace(
+                        env, color=look.color, opacity=look.strength, alpha_opacity=look.alpha,
+                        modifier=look.modifier, radius=radius, interpolation_steps=lambda p=stamp: [p],
+                        pixel_color=_edge_colors(look.edge, stamp, radius), pixel_keep=keep))
+                state['mod_painted'] = True
                 env.mark_painted()
             elif spacing == 'TIME' and self.respects_pixel_spacing:
                 # Each timed stamp builds up on the ones before (a draw step keeps only the

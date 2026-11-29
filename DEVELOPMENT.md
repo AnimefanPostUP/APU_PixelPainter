@@ -678,18 +678,23 @@ strongest -- with its color (the Python weighted path repaints only the pixels w
 rose, from the snapshot: `_restore`, like the native kernel). `uses_value('modifier')` is
 on for those tools (M is their amount).
 
-* **Spacing pattern**: a curve (`curve_pattern`, kind `pattern`) over `mod_pattern_length` px,
-  repeating; scales Strength / Alpha / M (`pattern_factor`).
-* **Jitter**: place (`model/jitter.py`) and color -- Hue / Saturation / Value up to their
-  ranges, the shift's size drawn from `curve_color` (kind `colorjit`; `color_shift`, `shift_rgb`).
-* **Bi-Color**: the gradient along the stroke over `mod_bicolor_length` px (Once / Repeat /
-  Ping-Pong, `bicolor_position`); the right button runs it the other way.
-* **Gradient** (`pixel_painter_gradient_curve`, curve window `curve_gradient`, kind `gradient`):
-  Bi-Color's gradient from the primary to the secondary color, shaped by a distribution curve
-  (`gradient_factor`: x = along it, y = the mix). The tertiary color and the pen menu's
-  gradient slider stay the even mix.
-* UI: the Modifiers window -- an icon per modifier on the left (Spacing, Pattern, Jitter,
-  Color, Bi-Color; a green dot while it is on), the tapped one's settings on the right
+* **The modifiers** (`model/modifiers.py`, `Settings.stamp` -> a `Stamp`: color, strength,
+  alpha, M, a size factor, per pixel the Edge Color function): Pattern (`curve_pattern`; Size /
+  Strength / Alpha / M), Fade (in / out by stroke distance), By Speed (`mod_speed`: the running
+  speed in state, `measure_speed`), Pen Pressure (its properties, shown here), Jitter (place;
+  `mod_scatter` repeats each stamp before jittering), Size jitter, Dither (`env.pixel_keep`),
+  Color jitter (`curve_color`), Edge Color (`env.pixel_color`: `(rgb, d)` by the distance from
+  the stamp's center; `paint_pixels` gives each pixel the nearest stamp's color --
+  `mod_edge_best`), Step (state `mod_step_index` / `mod_step_dir`, moved on after a stroke that
+  painted: `StrokeTool._advance_modifiers`, `step_next`), Palette (the active palette;
+  Along / Stroke -- `mod_palette_index` -- / Random), Random (`random_offsets` drawn at
+  `begin_stroke`). Per-pixel modifiers take the Python paths (`native_paths.usable`).
+* **Gradient** (`pixel_painter_gradient_curve`, `curve_gradient`): the distribution from the
+  primary to the secondary color -- Step reads it along the gradient, Edge Color from a stamp's
+  center to its edge. The tertiary color and the pen menu's gradient slider stay the even mix.
+* UI: the Modifiers window -- the modifiers' icons on the left, two columns by group (Stroke,
+  Shape, Color, Random -- `GROUPS`, each in its tint; a green dot while one is on), the tapped
+  one's settings on the right
   (`pen_modifiers_page`) -- and the Gradient window. Their round buttons are the pen menu's
   `extra` with the '?' (`PenBar._build_corner_buttons`, `frame.AnchorCluster`): Modifiers above
   the top-right corner (for now), Gradient right above the Windows button

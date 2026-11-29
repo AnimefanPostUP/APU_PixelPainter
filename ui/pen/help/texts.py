@@ -58,49 +58,85 @@ WINDOWS = {
     'ANIM_FPS': ("Speed", "Frames per second while playing (stored with the texture)."),
     'ANIM_FRAMES': ("Frames", "Every frame, laid out like the N x N sheet: tap one to show it, drag across to scrub."),
     'MODIFIERS_PANEL': ("Modifiers",
-                        "What changes from stamp to stamp of a stroke, for every brush: a spacing pattern "
-                        "(Strength / Alpha / M), jitter of the place and of the color, Bi-Color.",
-                        "The amount is the tool's M value (0: off); the general spacing is not scaled.",
-                        "Only stamp brushes use them (Square, Circle, Spray, Eraser)."),
-    'MOD_PAGE_SPACING': ("Spacing", "Shows the general spacing on the right: when the stroke stamps "
-                                    "(not scaled by M)."),
-    'MOD_PAGE_PATTERN': ("Spacing Pattern", "Shows the pattern's settings on the right: Strength / Alpha / M "
-                                            "along the stroke.", "A green dot: it is on."),
-    'MOD_PAGE_JITTER': ("Jitter", "Shows the jitter's settings on the right: where stamps land.",
-                        "A green dot: it is on."),
-    'MOD_PAGE_COLOR': ("Color Jitter", "Shows the color jitter on the right: hue / saturation / brightness "
-                                       "shifts per stamp.", "A green dot: it is on."),
-    'MOD_PAGE_BICOLOR': ("Bi-Color", "Shows Bi-Color's settings on the right: the gradient along the stroke.",
-                         "A green dot: it is on."),
+                        "What changes from stamp to stamp (and stroke to stroke), for every brush. On the left "
+                        "the modifiers by group -- Stroke, Shape, Color, Random -- a tap shows one's settings "
+                        "on the right; a green dot: it is on.",
+                        "The amount is the tool's M value (0: off); the general spacing and the pen pressure "
+                        "are not scaled.", "Only stamp brushes use them (Square, Circle, Spray, Eraser)."),
+    'MOD_PAGE_SPACING': ("Spacing", "When the stroke stamps (not scaled by M)."),
+    'MOD_PAGE_PATTERN': ("Pattern", "Size / Strength / Alpha / M follow a curve along the stroke, repeating."),
+    'MOD_PAGE_FADE': ("Fade In / Out", "The stroke ramps up at its start and down after a length."),
+    'MOD_PAGE_SPEED': ("By Speed", "Faster strokes get thinner / lighter / sparser (or, inverted, more)."),
+    'MOD_PAGE_PRESSURE': ("Pen Pressure", "What the pen's pressure scales: Size, Strength, Alpha, M."),
+    'MOD_PAGE_JITTER': ("Jitter", "Where stamps land around the stroke; Scatter: several per step."),
+    'MOD_PAGE_SIZE': ("Size Jitter", "Every stamp a random size around the brush size."),
+    'MOD_PAGE_DITHER': ("Dither", "Stamps paint only the pixels of a checker / Bayer pattern."),
+    'MOD_PAGE_COLOR': ("Color Jitter", "Hue / saturation / brightness shift per stamp."),
+    'MOD_PAGE_EDGE': ("Edge Color", "Inside every stamp the color shifts toward the other color at its edge."),
+    'MOD_PAGE_STEP': ("Step", "Every stroke paints the next color along the gradient."),
+    'MOD_PAGE_PALETTE': ("Palette Cycling", "Stamps take the active palette's colors."),
+    'MOD_PAGE_RANDOM': ("Random", "Every stroke starts with random color / size / strength / alpha offsets."),
     'MOD_SPACING_MODE': ("Spacing Mode", "Distance: a stamp every N pixels. Time: a stamp every N ms while held."),
     'MOD_SPACING_VALUE': ("Spacing", "The distance (px) or interval (ms) between stamps. Not scaled by M."),
     'MOD_SPACING_CONSTANT': ("Constant", "Every pixel once per stroke, no build-up."),
-    'MOD_PATTERN': ("Spacing Pattern", "Stamps follow a pattern along the stroke (its curve, repeating every "
-                                       "Length pixels)."),
+    'MOD_PATTERN': ("Pattern On", "Stamps follow the pattern's curve, repeating every Length pixels."),
     'MOD_PATTERN_CURVE': ("Pattern Curve", "Opens the pattern's curve with presets (Pulse, Dash, Dots ...)."),
     'MOD_PATTERN_LENGTH': ("Pattern Length", "Pixels of stroke one repeat of the pattern spans."),
-    'MOD_PATTERN_STRENGTH': ("Pattern: Strength", "The pattern scales the stamps' strength."),
-    'MOD_PATTERN_ALPHA': ("Pattern: Alpha", "The pattern scales the stamps' alpha."),
-    'MOD_PATTERN_MODIFIER': ("Pattern: Modifier", "The pattern scales the stamps' M value (e.g. the spray's "
-                                                  "density)."),
+    'MOD_FADE': ("Fade On", "The stroke ramps up over In pixels; after After pixels it ramps down over Out."),
+    'MOD_FADE_IN': ("Fade In", "Pixels of stroke over which it ramps up (0: none)."),
+    'MOD_FADE_OUT_AFTER': ("Fade Out After", "Pixels of stroke before the fade out starts."),
+    'MOD_FADE_OUT': ("Fade Out", "Pixels of stroke over which it ramps down to nothing (0: none)."),
+    'MOD_SPEED': ("By Speed On", "The faster the stroke, the less of what is chosen below (Invert: the more)."),
+    'MOD_SPEED_MAX': ("Full Effect Speed", "Pixels per second at which the effect is complete."),
+    'MOD_SPEED_INVERT': ("Invert", "Faster strokes get more instead of less."),
+    'MOD_PRESSURE_MIN': ("Minimum Pressure", "The multiplier at the lightest touch (0: pressure is the "
+                                             "multiplier)."),
     'MOD_JITTER_RADIUS': ("Jitter Radius", "Stamps land at random within this many pixels of the stroke (x M)."),
     'MOD_JITTER_CURVE': ("Jitter Distribution", "Opens the curve: how far jittered stamps land."),
+    'MOD_SCATTER': ("Scatter", "Stamps per spacing step, each jittered on its own (needs a jitter radius)."),
+    'MOD_SIZE_JITTER': ("Size Jitter", "Each stamp's radius varies by up to this share of it, either way (x M)."),
+    'MOD_DITHER': ("Dither On", "Stamps paint only the pixels of the pattern."),
+    'MOD_DITHER_PATTERN': ("Dither Pattern", "Checker (every other pixel) or Bayer (an ordered 4 x 4 pattern, "
+                                             "Level sets how many pixels). A tap steps."),
+    'MOD_DITHER_LEVEL': ("Dither Level", "Bayer: the share of pixels painted."),
+    'MOD_DITHER_INVERT': ("Invert", "The other pixels of the pattern."),
     'MOD_HUE': ("Hue Jitter", "Each stamp shifts its hue by up to this many degrees (x M)."),
     'MOD_SATURATION': ("Saturation Jitter", "Each stamp shifts its saturation by up to this much (x M)."),
     'MOD_VALUE': ("Brightness Jitter", "Each stamp shifts its brightness by up to this much (x M)."),
     'MOD_COLOR_CURVE': ("Color Jitter Shifts", "Opens the curve: how big the color shifts are (mostly small / "
                                                "even / mostly big)."),
-    'MOD_BICOLOR': ("Bi-Color", "The stroke runs along the gradient from the primary to the secondary color by "
-                                "its distance (the right button: the other way)."),
-    'MOD_BICOLOR_LENGTH': ("Bi-Color Length", "Pixels of stroke from one end of the gradient to the other."),
-    'MOD_BICOLOR_MODE': ("Bi-Color Mode", "Once (then stays), Repeat or Ping-Pong. A tap steps."),
-    'MOD_OPEN_GRADIENT': ("Gradient", "Opens the Gradient window: the gradient's distribution curve."),
+    'MOD_EDGE': ("Edge Color On", "Inside every stamp the color shifts from its center toward the other color "
+                                  "at the outer pixels (left button: toward the secondary, right: the primary).",
+                 "The Gradient's distribution curve shapes it (x = center .. edge)."),
+    'MOD_EDGE_GRADIENT': ("Gradient", "Opens the Gradient window: its distribution curve."),
+    'MOD_STEP': ("Step On", "Every stroke paints the gradient's color at a position that moves on by 1 / x "
+                            "after it."),
+    'MOD_STEP_COUNT': ("Step Size", "1 / x of the gradient per stroke."),
+    'MOD_STEP_PINGPONG': ("Ping-Pong", "Back and forth instead of starting over at the end."),
+    'MOD_STEP_FLIP': ("Flip", "Start at the secondary color instead of the primary."),
+    'MOD_STEP_RESET': ("Reset", "Back to the start; the dot shows the next stroke's color."),
+    'MOD_STEP_GRADIENT': ("Gradient", "Opens the Gradient window: its distribution curve."),
+    'MOD_PALETTE': ("Palette On", "Stamps take the active palette's colors."),
+    'MOD_PALETTE_MODE': ("Palette Mode", "Along: the next color every Length pixels. Stroke: one color per "
+                                         "stroke, the next each stroke. Random: per stamp. A tap steps."),
+    'MOD_PALETTE_LENGTH': ("Palette Length", "Pixels of stroke per color (Along)."),
+    'MOD_RANDOM': ("Random On", "Every stroke starts with random offsets, up to the ranges below (x M)."),
+    'MOD_RANDOM_HUE': ("Random Hue", "Each stroke shifts its hue by up to this many degrees."),
+    'MOD_RANDOM_SATURATION': ("Random Saturation", "Each stroke shifts its saturation by up to this much."),
+    'MOD_RANDOM_VALUE': ("Random Brightness", "Each stroke shifts its brightness by up to this much."),
+    'MOD_RANDOM_SIZE': ("Random Size", "Each stroke changes its size by up to this share."),
+    'MOD_RANDOM_STRENGTH': ("Random Strength", "Each stroke changes its strength by up to this share."),
+    'MOD_RANDOM_ALPHA': ("Random Alpha", "Each stroke changes its alpha by up to this share."),
+    **{f'MOD_{group}_{t}': (f"{label}: {t.title()}", f"{label} changes the stamps' {t.lower()}.")
+       for group, label in (('PATTERN', "The pattern"), ('FADE', "The fade"), ('SPEED', "The speed"),
+                            ('PRESSURE', "The pen pressure"))
+       for t in ('SIZE', 'STRENGTH', 'ALPHA', 'MODIFIER')},
     'GRADIENT_PANEL': ("Gradient",
-                       "Bi-Color's gradient from the primary to the secondary color, shaped by its "
-                       "distribution curve.", "Bi-Color (Modifiers) paints along it."),
-    'GRADIENT_BAR': ("Gradient", "The gradient as Bi-Color paints it."),
-    'GRADIENT_CURVE': ("Distribution", "Opens the curve: x = along the gradient, y = how far from the primary "
-                                       "toward the secondary color."),
+                       "The gradient from the primary to the secondary color, shaped by its distribution curve.",
+                       "Step paints along it; Edge Color reads it from a stamp's center to its edge."),
+    'GRADIENT_BAR': ("Gradient", "The gradient with its distribution curve."),
+    'GRADIENT_CURVE': ("Distribution", "Opens the curve: x = the position, y = how far from the primary toward "
+                                       "the secondary color."),
     'TOOLSETTINGS_PANEL': ("Tool Settings",
                            "The options of the selected tool -- or of the Filling tool tapped last in the "
                            "Special window -- shared ones first.",
@@ -247,13 +283,14 @@ MENU = {
                      "Moves every stamp randomly up to this radius from the stroke. Drag to open "
                      "the radial slider."),
     'JITTER_CURVE': ("Modifiers",
-                     "Opens the Modifiers window: the jitter's distribution, color jitter, the spacing "
-                     "pattern and Bi-Color."),
+                     "Opens the Modifiers window: the jitter, the spacing pattern, color modifiers, "
+                     "random and more."),
     'MENU_MODIFIERS': ("Modifiers",
-                       "Opens the Modifiers window: spacing pattern, jitter (place and color), Bi-Color -- "
+                       "Opens the Modifiers window: pattern, fade, speed, pressure, jitter, size, dither, color, "
+                       "edge color, step, palette, random -- "
                        "what changes from stamp to stamp.", "Their amount is the tool's M value."),
     'MENU_GRADIENT': ("Gradient",
-                      "Opens the Gradient window: Bi-Color's gradient and its distribution curve."),
+                      "Opens the Gradient window: the gradient's distribution curve (Step, Edge Color)."),
     'GRADIENT': ("Tertiary Color",
                  "A third color between primary and secondary: press / drag along the bar picks it "
                  "and the pen paints with it.",

@@ -165,53 +165,93 @@ def _jitter_property(name):
 def _modifier_properties():
     """The stroke modifiers (model/modifiers.py) and the gradient's distribution curve: shared
     by every tool, scaled by the tool's Modifier value (M)."""
-    props = {'gradient_curve': bpy.props.StringProperty(
-        name="Gradient Distribution",
-        description="Bi-Color's gradient: x = along it, y = the mix from the primary to the secondary color "
-                    "(\"x,y;x,y\")",
-        default=modifier_model.DEFAULT_GRADIENT_TEXT, update=_persist)}
-    lo, hi = modifier_model.PATTERN_LENGTH
-    blo, bhi = modifier_model.BICOLOR_LENGTH
-    props.update({
-        'mod_pattern': bpy.props.BoolProperty(
-            name="Spacing Pattern", description="Stamps follow a pattern along the stroke (Strength / Alpha / M)",
-            default=False, update=_persist),
-        'mod_pattern_curve': bpy.props.StringProperty(
-            name="Pattern", description="The pattern over its length: x = along it, y = the factor (\"x,y;x,y\")",
-            default=modifier_model.DEFAULT_PATTERN_TEXT, update=_persist),
-        'mod_pattern_length': bpy.props.IntProperty(
-            name="Pattern Length", description="Pixels of stroke the pattern spans (then repeats)",
-            min=lo, max=hi, default=16, update=_persist),
-        'mod_pattern_strength': bpy.props.BoolProperty(
-            name="Pattern: Strength", description="The pattern scales the stamps' strength", default=True,
-            update=_persist),
-        'mod_pattern_alpha': bpy.props.BoolProperty(
-            name="Pattern: Alpha", description="The pattern scales the stamps' alpha", default=False,
-            update=_persist),
-        'mod_pattern_modifier': bpy.props.BoolProperty(
-            name="Pattern: Modifier", description="The pattern scales the stamps' Modifier value", default=False,
-            update=_persist),
+    m = modifier_model
+
+    def flag(name, description, default=False):
+        return bpy.props.BoolProperty(name=name, description=description, default=default, update=_persist)
+
+    def count(name, description, lo, hi, default):
+        return bpy.props.IntProperty(name=name, description=description, min=lo, max=hi, default=default,
+                                     update=_persist)
+
+    def factor(name, description, default=0.0):
+        return _factor(name, default, description=description, update=_persist)
+
+    def curve(name, description, default):
+        return bpy.props.StringProperty(name=name, description=description + ' ("x,y;x,y")', default=default,
+                                        update=_persist)
+
+    def choice(name, items, default):
+        return bpy.props.EnumProperty(name=name, items=[(i, label, desc) for i, label, desc in items],
+                                      default=default, update=_persist)
+
+    props = {
+        'gradient_curve': curve("Gradient Distribution", "The mix from the primary (0) to the secondary color (1): "
+                                "Step along the gradient, Edge Color from a stamp's center to its edge",
+                                m.DEFAULT_GRADIENT_TEXT),
+        # pattern
+        'mod_pattern': flag("Pattern", "Stamps follow a pattern along the stroke"),
+        'mod_pattern_curve': curve("Pattern", "The pattern over its length: x = along it, y = the factor",
+                                   m.DEFAULT_PATTERN_TEXT),
+        'mod_pattern_length': count("Pattern Length", "Pixels of stroke the pattern spans (then repeats)",
+                                    *m.PATTERN_LENGTH, 16),
+        # fade
+        'mod_fade': flag("Fade", "The stroke ramps up at its start and down after a length"),
+        'mod_fade_in': count("Fade In", "Pixels of stroke over which it ramps up (0 = none)", *m.FADE_LENGTH, 24),
+        'mod_fade_out_after': count("Fade Out After", "Pixels of stroke before it starts to fade out",
+                                    *m.FADE_LENGTH, 96),
+        'mod_fade_out': count("Fade Out", "Pixels of stroke over which it ramps down (0 = none)", *m.FADE_LENGTH, 0),
+        # by speed
+        'mod_speed': flag("By Speed", "Faster strokes get less size / strength / alpha / M"),
+        'mod_speed_max': count("Speed", "Pixels per second at which the effect is complete", *m.SPEED_RANGE, 2000),
+        'mod_speed_invert': flag("Speed: Inverted", "Faster strokes get more instead of less"),
+        # shape and place
+        'mod_size_jitter': factor("Size Jitter", "Stamps vary their radius by up to this share either way"),
+        'mod_scatter': count("Scatter", "Stamps per spacing step, each jittered on its own (needs a jitter "
+                                        "radius)", 1, 8, 1),
+        'mod_dither': flag("Dither", "Stamps paint only the pixels of a dither pattern"),
+        'mod_dither_pattern': choice("Dither Pattern", m.DITHER_PATTERNS, 'CHECKER'),
+        'mod_dither_level': factor("Dither Level", "The share of pixels the Bayer pattern keeps", 0.5),
+        'mod_dither_invert': flag("Dither: Inverted", "The other pixels of the pattern"),
+        # color
         'mod_hue': bpy.props.FloatProperty(
             name="Hue Jitter", description="Stamps shift their hue by up to this many degrees (0 = off)",
-            min=0.0, max=modifier_model.HUE_RANGE, default=0.0, update=_persist),
-        'mod_saturation': _factor("Saturation Jitter", 0.0, update=_persist,
-                                  description="Stamps shift their saturation by up to this much (0 = off)"),
-        'mod_value': _factor("Brightness Jitter", 0.0, update=_persist,
-                             description="Stamps shift their brightness (HSV value) by up to this much (0 = off)"),
-        'mod_color_curve': bpy.props.StringProperty(
-            name="Color Jitter Distribution",
-            description="How big the color shifts are: x = the shift's size, y = how likely (\"x,y;x,y\")",
-            default=jitter_model.format_points(modifier_model.COLOR_CURVE_DEFAULT), update=_persist),
-        'mod_bicolor': bpy.props.BoolProperty(
-            name="Bi-Color", description="The stroke runs along the gradient from the primary to the secondary "
-                                         "color by its distance", default=False, update=_persist),
-        'mod_bicolor_length': bpy.props.IntProperty(
-            name="Bi-Color Length", description="Pixels of stroke from the primary to the secondary color",
-            min=blo, max=bhi, default=32, update=_persist),
-        'mod_bicolor_mode': bpy.props.EnumProperty(
-            name="Bi-Color Mode", items=[(m, label, desc) for m, label, desc in modifier_model.BICOLOR_MODES],
-            default='PINGPONG', update=_persist),
-    })
+            min=0.0, max=m.HUE_RANGE, default=0.0, update=_persist),
+        'mod_saturation': factor("Saturation Jitter", "Stamps shift their saturation by up to this much (0 = off)"),
+        'mod_value': factor("Brightness Jitter", "Stamps shift their brightness by up to this much (0 = off)"),
+        'mod_color_curve': curve("Color Jitter Distribution",
+                                 "How big the color shifts are: x = the shift's size, y = how likely",
+                                 jitter_model.format_points(m.COLOR_CURVE_DEFAULT)),
+        'mod_edge': flag("Edge Color", "Inside every stamp the color shifts toward the other color at its outer "
+                                       "pixels (the gradient's distribution)"),
+        'mod_step': flag("Step", "Every stroke paints the gradient's color at a position that moves on after it"),
+        'mod_step_count': count("Step Size 1 / x", "The position moves on by 1 / x of the gradient per stroke",
+                                *m.STEP_COUNT, 4),
+        'mod_step_pingpong': flag("Step: Ping-Pong", "Back and forth instead of starting over"),
+        'mod_step_flip': flag("Step: Flip", "Start at the secondary color instead of the primary"),
+        'mod_palette': flag("Palette", "Stamps take the active palette's colors"),
+        'mod_palette_mode': choice("Palette Mode", m.PALETTE_MODES, 'ALONG'),
+        'mod_palette_length': count("Palette Length", "Pixels of stroke per palette color (Along)",
+                                    *m.PALETTE_LENGTH, 8),
+        # random per stroke
+        'mod_random': flag("Random", "Every stroke starts with random offsets of its color, size, strength, "
+                                     "alpha"),
+        'mod_random_hue': bpy.props.FloatProperty(
+            name="Random Hue", description="Each stroke shifts its hue by up to this many degrees",
+            min=0.0, max=m.HUE_RANGE, default=0.0, update=_persist),
+    }
+    for target in m.PATTERN_TARGETS:
+        props[f'mod_pattern_{target}'] = flag(f"Pattern: {target.title()}", f"The pattern scales the {target}",
+                                              target == 'strength')
+    for target in m.FADE_TARGETS:
+        props[f'mod_fade_{target}'] = flag(f"Fade: {target.title()}", f"The fade scales the {target}",
+                                           target == 'strength')
+    for target in m.SPEED_TARGETS:
+        props[f'mod_speed_{target}'] = flag(f"By Speed: {target.title()}", f"The speed scales the {target}",
+                                            target == 'size')
+    for channel in ('saturation', 'value', 'size', 'strength', 'alpha'):
+        props[f'mod_random_{channel}'] = factor(f"Random {channel.title()}",
+                                                f"Each stroke changes its {channel} by up to this much")
     return props
 
 
