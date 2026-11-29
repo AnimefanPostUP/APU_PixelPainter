@@ -1,10 +1,22 @@
 """Texture layers, Blender side.
 
 A texture with layers (the *composite*) stores its :class:`~model.layer_stack.LayerStack`
-as JSON in an ID property. Every layer -- and every layer mask -- is an image of its own
-(same size and color space, a fake user, packed into the .blend on save), found by a uid
-ID property. The composite's pixels are always the merged result, so materials, the
-Image Editor and saving keep using the texture as before: the finished texture.
+in the property group ``Image.pixel_painter_stack`` (``layers/storage.py``,
+``layers/properties.py``): every layer with real references to its image and mask, and
+their uids. Every layer -- and every layer mask -- is an image of its own (same size and
+color space, a fake user, packed into the .blend on save), carrying its uid as an ID
+property. The composite's pixels are always the merged result, so materials, the Image
+Editor and saving keep using the texture as before: the finished texture.
+
+* **IDs**: :func:`repair` (on load, on *Refresh*, after enabling the add-on) moves stacks
+  of older files (JSON) into the property group and makes uids and references agree:
+  every texture / layer / mask uid belongs to exactly one image (an appended or copied
+  texture gets its own uids, a layer image two textures share is copied), a reference
+  that lost its image finds it by uid again. :func:`ensure_image_uid` gives any texture
+  a uid (the backup does, so a restore finds it after a rename).
+* **Editing in Blender**: the N-panel shows the property group itself; a change made
+  there calls :func:`on_user_edit` / :func:`on_user_rename` / :func:`on_user_reference`
+  (a layer's image swapped for another one of the same size), which check it and merge.
 
 * **Painting**: :func:`paint_target` turns the shown texture into the image the tools
   paint (the active layer, or its mask while *Edit Mask* is on); ``get_paint_image``
@@ -39,6 +51,7 @@ from ..model import layer_stack as ls
 from ..model.layer_stack import OWNER_KEY, STACK_KEY, UID_KEY, Layer, LayerStack
 from ..paint import layer_composite as lc
 from ..utils import pixel_io
+from . import storage
 
 STATUS = {'text': "", 'time': 0.0}   # last message (the Layers window's status line)
 PUSH_DELAY = 0.5                     # seconds without changes before a slider's undo step
@@ -110,15 +123,32 @@ def _ensure_uid(img):
 # Stacks
 # ---------------------------------------------------------------------------
 
-_peek = {}         # composite key -> (raw json, stack)
+def ensure_image_uid(img):
+    """The uid of ``img`` -- any texture -- given to it when it has none (None for an
+    image that cannot be changed: linked)."""
+    uid = uid_of(img)
+    if uid:
+        return uid
+    if is_protected(img):
+        return None
+    uid = ls.new_uid()
+    img[UID_KEY] = uid
+    _index[uid] = img.name
+    return uid
+
+
+def set_image_uid(img, uid):
+    img[UID_KEY] = uid
+    _index[uid] = img.name
+
+
+_peek = {}         # composite key -> (storage signature, stack)
 _selection = {}    # stack uid -> (active layer uid, edit mask): session state, survives undo
 
 
 def _raw(img):
-    try:
-        return img.get(STACK_KEY)
-    except Exception:
-        return None
+    """``img`` stores a layer stack (kept under its old name: many callers)."""
+    return storage.present(img)
 
 
 def _apply_selection(stack):
@@ -140,13 +170,13 @@ def peek(img):
     """The stack of the composite ``img`` (shared, read only), or None."""
     if img is None:
         return None
-    raw = _raw(img)
-    if not raw:
+    sig = storage.signature(img)
+    if sig is None:
         return None
     key = _key(img)
     hit = _peek.get(key)
-    if hit is None or hit[0] != raw:
-        hit = (raw, LayerStack.from_json(raw))
+    if hit is None or hit[0] != sig:
+        hit = (sig, storage.read(img))
         _peek[key] = hit
     stack = hit[1]
     return _apply_selection(stack) if stack is not None else None
@@ -154,13 +184,14 @@ def peek(img):
 
 def load(img):
     """A private copy of ``img``'s stack to edit (then :func:`_store`), or None."""
-    raw = _raw(img)
-    stack = LayerStack.from_json(raw) if raw else None
+    stack = storage.read(img) if img is not None else None
     return _apply_selection(stack) if stack is not None else None
 
 
 def _store(img, stack):
-    img[STACK_KEY] = stack.to_json()
+    storage.write(img, stack, find_image)
+    _peek.pop(_key(img), None)
+    _known.add(_key(img))
     layer = stack.active_layer
     if layer is not None:
         _selection[stack.uid] = (layer.uid, stack.edit_mask)
@@ -1180,7 +1211,7 @@ def apply_layers(target):
         for uid in stack.image_uids():
             _orphan(uid)
         _selection.pop(stack.uid, None)
-        del target[STACK_KEY]
+        storage.clear(target)
         _peek.pop(_key(target), None)
         invalidate()
         _push_now("Apply Layers")
@@ -1191,8 +1222,24 @@ def apply_layers(target):
 # Handlers: undo / redo, load, save
 # ---------------------------------------------------------------------------
 
+def _sync_selection():
+    """After an undo the stored active layer is the one of that step, the painted one is
+    the session's (:data:`_selection`): store that, so the N-panel shows it."""
+    for img in list(bpy.data.images):
+        if not _raw(img) or is_protected(img):
+            continue
+        stack = peek(img)
+        if stack is None:
+            continue
+        try:
+            storage.set_selection(img, stack.active, stack.edit_mask)
+        except Exception:
+            pass
+
+
 def _refresh_soon():
     refresh_all()
+    _sync_selection()
     return None
 
 
@@ -1234,10 +1281,58 @@ def _find_suspects():
                    "(Layers > Refresh merges anyway)")
 
 
+_known = set()          # keys of the composites checked since the file was loaded
+_image_count = [-1]     # len(bpy.data.images) the last time the depsgraph handler looked
+
+
+def _remember_composites():
+    _known.clear()
+    for img in list(bpy.data.images):
+        if _raw(img):
+            _known.add(_key(img))
+
+
 def _load_refresh():
+    try:
+        repair()
+    except Exception:
+        import traceback
+        traceback.print_exc()
     _find_suspects()
     refresh_all()
+    _remember_composites()
     return None
+
+
+def check_new_composites():
+    """Textures with layers that came in since the last look (appended / linked from
+    another file -- Blender has no handler for that): repair their IDs, merge them."""
+    fresh = [img for img in list(bpy.data.images) if _raw(img) and _key(img) not in _known]
+    if fresh:
+        try:
+            repair()
+        except Exception:
+            import traceback
+            traceback.print_exc()
+        for img in fresh:
+            try:
+                refresh(img, only_if_changed=True)
+            except Exception:
+                pass
+    _remember_composites()
+    return None
+
+
+@persistent
+def _on_depsgraph_update(*_args):
+    try:
+        n = len(bpy.data.images)
+    except Exception:
+        return
+    grew = _image_count[0] >= 0 and n > _image_count[0]
+    _image_count[0] = n
+    if grew and not bpy.app.timers.is_registered(check_new_composites):
+        bpy.app.timers.register(check_new_composites, first_interval=0.2)
 
 
 @persistent
@@ -1248,6 +1343,8 @@ def _on_load_post(*_args):
     _index.clear()
     _index_count[0] = -1
     _suspect.clear()
+    _known.clear()
+    _image_count[0] = -1
     if not bpy.app.timers.is_registered(_load_refresh):
         bpy.app.timers.register(_load_refresh, first_interval=0.1)
 
@@ -1332,6 +1429,7 @@ _HANDLERS = (
     ('redo_post', _on_undo_redo_post),
     ('load_post', _on_load_post),
     ('save_pre', _on_save_pre),
+    ('depsgraph_update_post', _on_depsgraph_update),
 )
 
 
@@ -1340,6 +1438,8 @@ def register():
     for attr, fn in _HANDLERS:
         getattr(bpy.app.handlers, attr).append(fn)
     pixel_io.set_upload_listener(on_upload)
+    if not bpy.app.timers.is_registered(_load_refresh):      # the file open now (add-on enabled)
+        bpy.app.timers.register(_load_refresh, first_interval=0.5)
 
 
 def unregister():
@@ -1439,6 +1539,11 @@ def run(target, action, index=None):
     elif action == 'DELETE_MASK':
         delete_mask(target, index)
     elif action == 'REFRESH':
+        notes = repair()
+        stack = peek(target)
+        if stack is None:
+            set_status("The texture has no layers")
+            return
         stack_uids = set(stack.image_uids())
         _suspect.difference_update(stack_uids)     # the user accepts the layers as they are
         missing = missing_layers(target)
@@ -1446,7 +1551,7 @@ def run(target, action, index=None):
             set_property_free_missing(target, missing)
         refresh(target)
         if not missing_layers(target):
-            set_status("Merged again")
+            set_status("Merged again" + (f" ({'; '.join(notes)})" if notes else ""))
 
 
 def set_property_free_missing(target, names):
@@ -1486,7 +1591,7 @@ def bundle(img):
     if stack is None:
         return None
     base = {'bundle': target.name, 'bundle_uid': stack.uid}
-    members = [(target, dict(base, role='composite', stack=_raw(target)))]
+    members = [(target, dict(base, role='composite', stack=stack.to_json()))]
     for layer in stack.layers:
         for uid, role in ((layer.uid, 'layer'), (layer.mask, 'mask')):
             member = find_image(uid) if uid else None
@@ -1539,9 +1644,217 @@ def install_stack(target, stack_json, stack_uid):
             if uid not in keep:
                 _orphan(uid)
     target[UID_KEY] = stack_uid
-    target[STACK_KEY] = stack_json
     _index[stack_uid] = target.name
+    _index_count[0] = -1
+    if new is not None:
+        new.uid = stack_uid
+        storage.write(target, new, find_image)
     _peek.pop(_key(target), None)
     _selection.pop(stack_uid, None)
-    _index_count[0] = -1
     refresh(target)
+
+
+# ---------------------------------------------------------------------------
+# IDs and references: older files, copies, appends (load, Refresh)
+# ---------------------------------------------------------------------------
+
+def _copy_member(target, stack, src, layer_name, is_mask):
+    """A new layer / mask image of ``target`` holding ``src``'s pixels."""
+    w, h = target.size
+    pixels = None
+    try:
+        if tuple(src.size) == (w, h):
+            pixels = pixel_io.read(src)
+    except Exception:
+        pixels = None
+    fill = (1.0, 1.0, 1.0, 1.0) if is_mask else (0.0, 0.0, 0.0, 0.0)
+    return _new_image(target, stack, _image_name(target, layer_name, is_mask), pixels=pixels, fill=fill)
+
+
+def repair():
+    """Make the stored stacks and the images' uids agree (see the module docstring).
+    Returns notes of what was changed (for the status line)."""
+    notes = []
+    images = list(bpy.data.images)
+    migrated = 0
+    for img in images:                                    # older files: JSON -> property group
+        g = storage.group(img)
+        raw = storage.legacy(img)
+        if g is None or not raw or len(g.layers) or is_protected(img):
+            continue
+        stack = LayerStack.from_json(raw)
+        if stack is not None:
+            storage.write(img, stack, find_image)
+            migrated += 1
+    if migrated:
+        notes.append(f"{migrated} texture(s) moved to the new layer storage")
+    _rebuild_index()
+    taken = {}       # uid -> the one image it belongs to
+    claimed = set()  # keys of images that are a layer / mask of a texture
+    copied = 0
+    for target in images:
+        stack = storage.read(target) if _raw(target) else None
+        if stack is None:
+            continue
+        refs = storage.images(target)
+        if is_protected(target):                          # linked: nothing can change, claim its ids
+            for uid in [stack.uid, *stack.image_uids()]:
+                if uid:
+                    member = find_image(uid)
+                    taken.setdefault(uid, member if member is not None else target)
+                    if member is not None and member is not target:
+                        claimed.add(_key(member))
+            continue
+        changed = False
+        if not stack.uid or taken.get(stack.uid, target) is not target:
+            stack.uid = ls.new_uid()                       # a copied / appended texture: its own id
+            changed = True
+        if uid_of(target) != stack.uid:
+            target[UID_KEY] = stack.uid
+        taken[stack.uid] = target
+        resolved = {}
+        for i, layer in enumerate(stack.layers):
+            pointers = refs[i] if i < len(refs) else (None, None)
+            for is_mask in (False, True):
+                uid = layer.mask if is_mask else layer.uid
+                pointer = pointers[1 if is_mask else 0]
+                if is_mask and not uid and pointer is None:
+                    continue
+                img = pointer if pointer is not None else (find_image(uid) if uid else None)
+                if img is None:
+                    continue                               # missing: the merge reports it
+                if img is target or _key(img) in claimed:  # shared with another layer / texture
+                    img = _copy_member(target, stack, img, layer.name, is_mask)
+                    new_uid = uid_of(img)
+                    copied += 1
+                elif uid and taken.get(uid, img) is img:
+                    new_uid = uid
+                else:
+                    new_uid = ls.new_uid()
+                if uid_of(img) != new_uid:
+                    img[UID_KEY] = new_uid
+                if img.get(OWNER_KEY) != stack.uid:
+                    img[OWNER_KEY] = stack.uid
+                if not img.use_fake_user:
+                    img.use_fake_user = True
+                taken[new_uid] = img
+                claimed.add(_key(img))
+                resolved[new_uid] = img
+                if new_uid != uid:
+                    if is_mask:
+                        layer.mask = new_uid
+                    else:
+                        layer.uid = new_uid
+                    changed = True
+                if pointer is not img:
+                    changed = True
+        if changed:
+            storage.write(target, stack, lambda u: resolved[u] if u in resolved else find_image(u))
+    renamed = 0
+    for img in images:                                    # other images: one uid, one image
+        uid = uid_of(img)
+        if not uid:
+            continue
+        owner = taken.get(uid)
+        if owner is None:
+            taken[uid] = img
+        elif owner is not img and _key(img) not in claimed and not is_protected(img):
+            img[UID_KEY] = ls.new_uid()
+            renamed += 1
+    if copied:
+        notes.append(f"{copied} shared layer image(s) copied")
+    if renamed:
+        notes.append(f"{renamed} duplicate ID(s) renewed")
+    _index.clear()
+    _index_count[0] = -1
+    _peek.clear()
+    invalidate()
+    return notes
+
+
+# ---------------------------------------------------------------------------
+# Changes made in Blender's UI (the N-panel shows the property group)
+# ---------------------------------------------------------------------------
+
+def _user_changed(target):
+    _peek.pop(_key(target), None)
+    storage.touch(target)
+    raw = storage.read(target)            # the group as the user left it (its own selection)
+    if raw is not None and raw.active_layer is not None:
+        _selection[raw.uid] = (raw.active_layer.uid, raw.edit_mask and raw.active_layer.has_mask)
+
+
+def on_user_edit(target):
+    """A layer's opacity / mode / visibility / lock / mask switch, or the active layer,
+    was changed in the N-panel: merge again (Blender records the undo step itself)."""
+    if storage.writing() or not _raw(target):
+        return
+    _user_changed(target)
+    with _Op():
+        remerge(target)
+
+
+def on_user_rename(target, ref):
+    """A layer was renamed in the N-panel: its images follow."""
+    if storage.writing() or not _raw(target):
+        return
+    name = " ".join(str(ref.name or "").split())[:40]
+    for uid, mask in ((ref.uid, False), (ref.mask_uid, True)):
+        img = find_image(uid) if uid else None
+        if img is not None and name:
+            try:
+                img.name = _image_name(target, name, mask)
+                _index[uid] = img.name
+            except Exception:
+                pass
+    _user_changed(target)
+
+
+def _uid_in_use(uid, img):
+    return any(other is not img and uid_of(other) == uid for other in bpy.data.images)
+
+
+def on_user_reference(target, ref, is_mask):
+    """A layer's image (or mask) was swapped for another image in the N-panel. Accepted
+    when that image has the texture's size and is no other layer's / texture's: it
+    becomes the layer's image (the old one is orphaned, kept for undo). Else the
+    reference goes back and the status line says why."""
+    if storage.writing() or not _raw(target):
+        return
+    new = ref.mask if is_mask else ref.image
+    old_uid = ref.mask_uid if is_mask else ref.uid
+    old = find_image(old_uid) if old_uid else None
+    what = "mask" if is_mask else "image"
+
+    def refuse(reason):
+        storage.set_reference(ref, is_mask, old)
+        set_status(reason)
+
+    if new == old:
+        return
+    if new is None:
+        refuse(f"Remove the layer's {what} with " + ("Delete Mask" if is_mask else "Delete") + ", not here")
+        return
+    if new == target or _raw(new):
+        refuse(f"'{new.name}' is a texture with layers: it cannot be a layer")
+        return
+    w, h = target.size
+    if tuple(new.size) != (w, h):
+        refuse(f"'{new.name}' is {new.size[0]} x {new.size[1]}: a layer must be {w} x {h} like the texture")
+        return
+    owner = composite_of(new)
+    if owner is not None:
+        refuse(f"'{new.name}' already belongs to '{owner.name}'")
+        return
+    stack = storage.read(target)
+    uid = uid_of(new)
+    if not uid or _uid_in_use(uid, new):
+        uid = ls.new_uid()
+    with _Op():
+        adopt(new, uid, stack.uid)
+        if old_uid and old is not None:
+            _orphan(old_uid)
+        storage.set_reference(ref, is_mask, new, uid)
+        _user_changed(target)
+        refresh(target)
+    set_status(f"'{new.name}' is now the {what} of layer '{ref.name}'")

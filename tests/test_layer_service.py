@@ -40,13 +40,45 @@ class _Pixels:
         self.img.is_dirty = True
 
 
+class FakeRef(SimpleNamespace):
+    """A layer of the property group (``layers/properties.py``)."""
+
+    def __init__(self):
+        super().__init__(uid="", name="", image=None, opacity=1.0, blend='MIX', visible=True, locked=False,
+                         mask_uid="", mask=None, mask_enabled=True)
+
+
+class FakeRefs(list):
+    def add(self):
+        ref = FakeRef()
+        self.append(ref)
+        return ref
+
+    def remove(self, index):
+        del self[index]
+
+
+class FakeStackGroup(SimpleNamespace):
+    """``Image.pixel_painter_stack``."""
+
+    def __init__(self):
+        super().__init__(version=0, uid="", active=0, edit_mask=False, revision=0, layers=FakeRefs())
+
+
 class FakeImage(dict):
     """ID properties are the dict items."""
 
     __hash__ = object.__hash__
 
+    def __eq__(self, other):       # an ID: equal to itself only (not by its ID properties)
+        return self is other
+
+    def __ne__(self, other):
+        return self is not other
+
     def __init__(self, name, w, h, float_buffer=False):
         super().__init__()
+        self.pixel_painter_stack = FakeStackGroup()
         self.name = name
         self.size = (w, h)
         self._px = np.zeros(w * h * 4, dtype=np.float32)
@@ -132,7 +164,8 @@ def _install_fake_bpy():
     sys.modules['bpy'] = bpy
     handlers = types.ModuleType('bpy.app.handlers')
     handlers.persistent = lambda fn: fn
-    for name in ('undo_pre', 'redo_pre', 'undo_post', 'redo_post', 'load_pre', 'load_post', 'save_pre'):
+    for name in ('undo_pre', 'redo_pre', 'undo_post', 'redo_post', 'load_pre', 'load_post', 'save_pre',
+                 'depsgraph_update_post'):
         setattr(handlers, name, [])
     app = types.ModuleType('bpy.app')
     app.handlers = handlers
@@ -208,6 +241,23 @@ class LayerServiceTest(unittest.TestCase):
 
     def target_paint_image(self):
         return self.service.paint_target(self.tex)
+
+    @staticmethod
+    def snapshot(img):
+        """The stored stack as Blender's undo keeps it."""
+        g = img.pixel_painter_stack
+        return ({k: v for k, v in vars(g).items() if k != 'layers'}, [dict(vars(r)) for r in g.layers])
+
+    @staticmethod
+    def put_back(img, snap):
+        """What Blender's undo restores."""
+        fields, refs = snap
+        g = img.pixel_painter_stack
+        for k, v in fields.items():
+            setattr(g, k, v)
+        del g.layers[:]
+        for r in refs:
+            g.layers.add().__dict__.update(r)
 
     # ---- tests ---------------------------------------------------------------------
 
@@ -317,10 +367,10 @@ class LayerServiceTest(unittest.TestCase):
         self.service.add_layer(self.tex)
         layer = self.target_paint_image()
         self.paint(layer, 0, 1, (1.0, 0.0, 1.0, 1.0))
-        saved = self.tex[self.service.STACK_KEY]
+        saved = self.snapshot(self.tex)
         self.service.delete_layer(self.tex)
         np.testing.assert_allclose(self.tex.view()[0, 1], self.original[0, 1], atol=1e-6)
-        self.tex[self.service.STACK_KEY] = saved            # what Blender's undo restores
+        self.put_back(self.tex, saved)                      # what Blender's undo restores
         self.service._on_undo_redo_post()
         self.bpy.app.timers.run_all()
         np.testing.assert_allclose(self.tex.view()[0, 1], (1.0, 0.0, 1.0, 1.0), atol=1e-6)
@@ -353,9 +403,9 @@ class LayerServiceTest(unittest.TestCase):
         self.service.enable(self.tex)
         self.service.add_layer(self.tex)
         self.service.add_layer(self.tex)
-        saved = self.tex[self.service.STACK_KEY]            # active: the top layer
+        saved = self.snapshot(self.tex)                     # active: the top layer
         self.service.select_layer(self.tex, 0)
-        self.tex[self.service.STACK_KEY] = saved
+        self.put_back(self.tex, saved)
         self.service._on_undo_redo_post()
         self.assertEqual(self.service.peek(self.tex).active, 0)
 
@@ -487,7 +537,7 @@ class LayerServiceTest(unittest.TestCase):
         self.assertEqual(names, sorted(["Dirty", "Tex", *members]))   # no orphan, no saved image
         metas = {img.name: meta for img, meta in collected}
         self.assertEqual(metas["Tex"]['role'], 'composite')
-        self.assertEqual(metas["Tex"]['stack'], self.tex[self.service.STACK_KEY])
+        self.assertEqual(metas["Tex"]['stack'], self.service.peek(self.tex).to_json())
         self.assertIsNone(metas["Dirty"])
         self.assertEqual({metas[n]['bundle_uid'] for n in members}, {stack.uid})
 
@@ -499,19 +549,24 @@ class LayerServiceTest(unittest.TestCase):
             img.is_dirty = False
         self.assertEqual(self.backup.BackupService._collect([self.tex], False), [])   # all saved
 
-    def _write_save(self):
+    def _write_save(self, png=False, images=None):
+        """A save of what the backup would send. ``png``: as the add-on sends it (8-bit
+        textures as bytes -> PNG files), else every texture as float32."""
         import tempfile
         import zlib
         root = tempfile.mkdtemp(prefix="pp_bundle_test_")
         self.addCleanup(__import__('shutil').rmtree, root, True)
-        images = []
-        for img, meta in self.backup.BackupService._collect(self.bpy.data.images, False):
+        out = []
+        collected = self.backup.BackupService._collect(self.bpy.data.images if images is None else images, False)
+        for img, meta in collected:
             arr = self.pixel_io.read(img)
-            header = self.backup.image_meta(img, arr.nbytes, zlib.crc32(arr.tobytes()), "")
+            payload, fields = self.backup.encode_pixels(img, arr) if png else (arr, {})
+            header = self.backup.image_meta(img, payload.nbytes, zlib.crc32(arr.tobytes()), "")
+            header.update(fields)
             header.update(meta or {})
-            images.append((header, self.store_mod.compress(arr.tobytes())))
+            out.append(self.store_mod.encode(header, payload.tobytes()))
         self.backup.SERVICE._root = root
-        return self.store_mod.Store(root).write_save(images, 'crash')
+        return self.store_mod.Store(root).write_save(out, 'crash')
 
     def test_restore_bundle_in_place(self):
         self._bundle_setup()
@@ -598,6 +653,250 @@ class LayerServiceTest(unittest.TestCase):
         np.testing.assert_allclose(copy.view(), self.tex.view(), atol=1e-6)
         self.assertEqual(len(self.service.peek(self.tex)), len(original))   # the original untouched
 
+
+
+    # ---- storage: the property group, older files, IDs ------------------------------------
+
+    def test_stack_lives_in_the_property_group(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.service.add_mask(self.tex)
+        stack = self.service.peek(self.tex)
+        g = self.tex.pixel_painter_stack
+        self.assertNotIn(self.service.STACK_KEY, self.tex)          # no JSON any more
+        self.assertEqual(g.uid, stack.uid)
+        self.assertEqual(g.uid, self.tex[self.service.UID_KEY])
+        self.assertEqual([r.name for r in g.layers], ["Background", "Layer 1"])
+        for ref, layer in zip(g.layers, stack.layers):
+            self.assertIs(ref.image, self.service.find_image(layer.uid))   # real references
+        self.assertIs(g.layers[1].mask, self.service.find_image(stack.layers[1].mask))
+        self.assertIsNone(g.layers[0].mask)
+
+    def test_older_file_with_json_is_moved_to_the_property_group(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (1, 0, 0, 1))
+        stack = self.service.peek(self.tex)
+        g = self.tex.pixel_painter_stack
+        del g.layers[:]                                             # what an older version saved
+        self.tex[self.service.STACK_KEY] = stack.to_json()
+        self.service._peek.clear()
+        self.assertEqual(len(self.service.peek(self.tex)), 2)       # read as it is
+        self.service._on_load_post()
+        self.bpy.app.timers.run_all()
+        self.assertNotIn(self.service.STACK_KEY, self.tex)
+        self.assertEqual([r.uid for r in g.layers], [l.uid for l in stack.layers])
+        self.assertIs(g.layers[1].image, self.service.find_image(stack.layers[1].uid))
+        np.testing.assert_allclose(self.tex.view()[0, 0], (1, 0, 0, 1))
+
+    def _duplicate(self, share_images):
+        """A second texture with the same stored stack (an appended copy of the file's
+        texture: its own images with the same uids; or a copied texture: the same images)."""
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (1, 0, 0, 1))
+        twin = self.bpy.data.images.new("Tex.001", 4, 3)
+        twin.view()[:] = self.tex.view()
+        for key in (self.service.UID_KEY,):
+            twin[key] = self.tex[key]
+        src, dst = self.tex.pixel_painter_stack, twin.pixel_painter_stack
+        dst.uid, dst.active = src.uid, src.active
+        for ref in src.layers:
+            new = dst.layers.add()
+            new.__dict__.update(vars(ref))
+            if not share_images:
+                img = self.bpy.data.images.new(ref.image.name + ".001", 4, 3)
+                img._px[:] = ref.image._px
+                img.pack()                                       # appended: its pixels came packed
+                for key in (self.service.UID_KEY, self.service.OWNER_KEY):
+                    img[key] = ref.image[key]
+                new.image = img
+        return twin
+
+    def _assert_separate(self, twin):
+        a, b = self.service.peek(self.tex), self.service.peek(twin)
+        self.assertNotEqual(a.uid, b.uid)
+        self.assertFalse(set(a.image_uids()) & set(b.image_uids()))
+        for stack, owner in ((a, self.tex), (b, twin)):
+            for uid in stack.image_uids():
+                self.assertIs(self.service.composite_of(self.service.find_image(uid)), owner)
+        np.testing.assert_allclose(twin.view(), self.tex.view())
+        self.paint(self.service.paint_target(twin), 1, 1, (0, 1, 0, 1))     # painting one ...
+        np.testing.assert_allclose(self.tex.view()[1, 1], self.original[1, 1])   # ... leaves the other
+
+    def test_appended_twice_each_texture_gets_its_own_ids(self):
+        twin = self._duplicate(share_images=False)
+        notes = self.service.repair()
+        self.assertTrue(any("ID" in n for n in notes) or notes == [], notes)
+        self._assert_separate(twin)
+
+    def test_copied_texture_gets_its_own_layer_images(self):
+        twin = self._duplicate(share_images=True)
+        notes = self.service.repair()
+        self.assertIn("2 shared layer image(s) copied", notes)
+        self.assertIsNot(twin.pixel_painter_stack.layers[0].image, self.tex.pixel_painter_stack.layers[0].image)
+        self._assert_separate(twin)
+
+    def test_appended_texture_is_checked_without_a_reload(self):
+        self.service._remember_composites()
+        twin = self._duplicate(share_images=False)
+        twin.view()[:] = 0.0                                          # its file held a stale texture
+        self.service._image_count[0] = 1
+        self.service._on_depsgraph_update()                           # more images: look again
+        self.bpy.app.timers.run_all()
+        self._assert_separate(twin)
+
+    def test_lost_reference_is_found_by_uid(self):
+        self.service.enable(self.tex)
+        ref = self.tex.pixel_painter_stack.layers[0]
+        image = ref.image
+        ref.image = None
+        self.service.repair()
+        self.assertIs(ref.image, image)
+
+    def test_plain_copies_get_their_own_uid(self):
+        a = self.bpy.data.images.new("A", 2, 2)
+        uid = self.service.ensure_image_uid(a)
+        self.assertEqual(self.service.ensure_image_uid(a), uid)       # kept
+        b = self.bpy.data.images.new("B", 2, 2)
+        b[self.service.UID_KEY] = uid                                 # img.copy()
+        self.service.repair()
+        self.assertEqual(self.service.uid_of(a), uid)
+        self.assertNotEqual(self.service.uid_of(b), uid)
+
+    # ---- editing in Blender's UI ---------------------------------------------------------
+
+    def test_panel_edit_merges(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (1, 0, 0, 1))
+        ref = self.tex.pixel_painter_stack.layers[1]
+        ref.opacity = 0.0
+        self.service.on_user_edit(self.tex)
+        np.testing.assert_allclose(self.tex.view()[0, 0], self.original[0, 0], atol=1e-6)
+        self.tex.pixel_painter_stack.active = 0                      # picked in the list
+        self.service.on_user_edit(self.tex)
+        self.assertIs(self.target_paint_image(), self.tex.pixel_painter_stack.layers[0].image)
+
+    def test_panel_rename_renames_the_images(self):
+        self.service.enable(self.tex)
+        ref = self.tex.pixel_painter_stack.layers[0]
+        ref.name = "Paper"
+        self.service.on_user_rename(self.tex, ref)
+        self.assertEqual(ref.image.name, "Tex.Paper")
+        self.assertEqual(self.service.peek(self.tex).layers[0].name, "Paper")
+
+    def test_panel_swaps_a_layer_image(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        ref = self.tex.pixel_painter_stack.layers[1]
+        old = ref.image
+        art = self.bpy.data.images.new("Art", 4, 3)
+        art.view()[:] = (0.0, 0.0, 1.0, 1.0)
+        ref.image = art
+        self.service.on_user_reference(self.tex, ref, False)
+        self.assertIs(self.service.find_image(ref.uid), art)
+        self.assertIs(self.service.composite_of(art), self.tex)
+        self.assertFalse(old.use_fake_user)                          # orphaned, kept for undo
+        np.testing.assert_allclose(self.tex.view()[0, 0], (0, 0, 1, 1))
+        small = self.bpy.data.images.new("Small", 2, 2)
+        ref.image = small
+        self.service.on_user_reference(self.tex, ref, False)
+        self.assertIs(ref.image, art)                                # refused: put back
+        self.assertIn("4 x 3", self.service.STATUS['text'])
+
+    def test_panel_cannot_take_another_textures_layer(self):
+        self.service.enable(self.tex)
+        other = self.bpy.data.images.new("Other", 4, 3)
+        self.service.enable(other)
+        ref = self.tex.pixel_painter_stack.layers[0]
+        mine = ref.image
+        ref.image = other.pixel_painter_stack.layers[0].image
+        self.service.on_user_reference(self.tex, ref, False)
+        self.assertIs(ref.image, mine)
+        self.assertIn("already belongs to 'Other'", self.service.STATUS['text'])
+
+    # ---- backup: PNG files with their IDs, restore by uid ----------------------------------
+
+    def _quantize(self, *images):
+        for img in images:                                           # 8-bit textures hold bytes
+            img._px[:] = np.round(img._px * 255.0) / 255.0
+
+    def test_byte_texture_backup_is_a_png_with_its_ids(self):
+        self._bundle_setup()
+        self._quantize(*self.bpy.data.images)
+        save = self._write_save(png=True)
+        store = self.store_mod.Store(self.backup.SERVICE._root)
+        files = sorted(os.listdir(store.save_dir(save['id'])))
+        self.assertTrue(files and all(f.endswith('.png') for f in files), files)
+        comp = next(e for e in save['images'] if e.get('role') == 'composite')
+        meta, rows = self.store_mod.read_png(os.path.join(store.save_dir(save['id']), comp['file']))
+        stack = self.service.peek(self.tex)
+        self.assertEqual(meta['image_uid'], stack.uid)
+        self.assertEqual(meta['bundle_uid'], stack.uid)
+        self.assertEqual(meta['format'], self.store_mod.FORMAT)
+        self.assertEqual(meta['save']['id'], save['id'])
+        top = np.frombuffer(rows, dtype=np.uint8).reshape(3, 4, 4)[0]          # PNG: top row first
+        np.testing.assert_allclose(top / 255.0, self.tex.view()[2], atol=1e-6)
+
+    def test_png_backup_restores_exactly_into_the_renamed_texture(self):
+        self._bundle_setup()
+        self._quantize(*self.bpy.data.images)
+        save = self._write_save(png=True)
+        saved_tex = self.tex.view().copy()
+        layer = self.service.find_image(self.service.peek(self.tex).layers[1].uid)
+        saved_layer = layer.view().copy()
+        self.paint(layer, 0, 0, (0, 0, 1, 1))
+        self.tex.name = "Renamed"                                    # found by its uid
+        restored, errors = self.restore.restore(save['id'], "Tex")
+        self.assertEqual(errors, [])
+        self.assertEqual(restored, [self.tex])
+        np.testing.assert_array_equal(layer.view(), saved_layer)                 # exact
+        np.testing.assert_allclose(self.tex.view(), saved_tex, atol=1e-6)
+
+    def test_plain_texture_restore_by_uid(self):
+        self._quantize(self.tex)
+        self.tex.is_dirty = True
+        save = self._write_save(png=True, images=[self.tex])
+        uid = self.service.uid_of(self.tex)
+        self.assertTrue(uid)                                         # given by its first backup
+        saved = self.tex.view().copy()
+        self.tex.view()[:] = 0.0
+        self.tex.name = "Body"
+        impostor = self.bpy.data.images.new("Tex", 4, 3)             # same name, another texture
+        self.service.ensure_image_uid(impostor)
+        restored, errors = self.restore.restore(save['id'], "Tex")
+        self.assertEqual((restored, errors), ([self.tex], []))
+        np.testing.assert_array_equal(self.tex.view(), saved)
+        np.testing.assert_array_equal(impostor.view(), 0.0)
+
+    def test_deleted_texture_returns_with_its_uid(self):
+        self._quantize(self.tex)
+        self.tex.is_dirty = True
+        save = self._write_save(png=True, images=[self.tex])
+        uid = self.service.uid_of(self.tex)
+        self.bpy.data.images._items.remove(self.tex)
+        self.service._index.clear()
+        restored, errors = self.restore.restore(save['id'], "Tex")
+        self.assertEqual(errors, [])
+        self.assertEqual(restored[0].name, "Tex")
+        self.assertEqual(self.service.uid_of(restored[0]), uid)
+        np.testing.assert_array_equal(restored[0].view(), self.tex.view())
+
+    def test_deleted_layered_texture_returns_with_its_ids(self):
+        self._bundle_setup()
+        self._quantize(*self.bpy.data.images)
+        save = self._write_save(png=True)
+        stack = self.service.peek(self.tex)
+        for uid in [stack.uid, *stack.image_uids()]:
+            self.bpy.data.images._items.remove(self.service.find_image(uid))
+        self.service._index.clear()
+        self.service._index_count[0] = -1
+        restored, errors = self.restore.restore(save['id'], "Tex")
+        self.assertEqual(errors, [])
+        back = self.service.peek(restored[0])
+        self.assertEqual(back.uid, stack.uid)
+        self.assertEqual(back.image_uids(), stack.image_uids())
 
     # ---- data safety ---------------------------------------------------------------------
 

@@ -114,8 +114,7 @@ class Cache:
             key = header.get('key')
             if not key:
                 return
-            meta = {k: v for k, v in header.items() if k not in ('op', 'key')}
-            data = store.compress(payload)
+            meta, data = store.encode(header, payload)    # 8-bit textures: PNG image data
             with self.lock:
                 self.images[key] = (meta, data)
                 self.changed = True

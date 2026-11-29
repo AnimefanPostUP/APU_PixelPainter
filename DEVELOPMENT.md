@@ -79,7 +79,8 @@ utils/                 blender_utils, math_utils, native (C# loader), pixel_io, 
 native/                the C# backend (see below)
 backup/                texture backup: helper (separate process), protocol, store (stdlib only),
                        service (Blender side), restore -- see below
-layers/                texture layers: service (stacks on images, paint target, merging, handlers)
+layers/                texture layers: service (stacks on images, paint target, merging, handlers,
+                       ID repair), storage + properties (the Image.pixel_painter_stack group)
 tests/                 pure-Python unit tests (python -m unittest discover -s tests)
 ```
 
@@ -689,16 +690,45 @@ the N-panel / header; the pen menu has its own version of it (`ui/pen/windows/se
 a setting added here should be added there too.
 To add a category, add an entry to `SETTINGS_TABS` and a drawer to `_TAB_DRAWERS`.
 
-## Texture layers (`layers/service.py`, `model/layer_stack.py`, `paint/layer_composite.py`)
+## Texture layers (`layers/service.py`, `layers/storage.py`, `layers/properties.py`, `model/layer_stack.py`, `paint/layer_composite.py`)
 
-Native (numpy), no shader nodes. A texture with layers -- the *composite* -- keeps its
-stack as JSON in the ID property `pixel_painter_layers` (`model.layer_stack.LayerStack`:
-layers bottom to top, each with name, opacity, blend mode, visible, locked, mask). Every
-layer and every mask is its own image (same size / color space / depth, a fake user),
-found by the ID property `pixel_painter_layer_uid` (renaming images is safe; layer / mask
-images also carry `pixel_painter_layer_of` = the composite's uid). The composite's pixels
-are always the merged result, so materials, the Image Editor, saving and the backup keep
-using the texture unchanged: *Apply* just drops the stack.
+Native (numpy), no shader nodes: layers belong to the texture, not to a material (one
+texture in several materials -- or in none, painted in the Image Editor -- has one stack).
+A texture with layers -- the *composite* -- keeps its stack in the property group
+`Image.pixel_painter_stack` (`layers/properties.py`; read / written only through
+`layers/storage.py`, which turns it into a `model.layer_stack.LayerStack` and back):
+`uid`, `version`, `active`, `edit_mask`, a `revision` counter and `layers[]` bottom to
+top, each with `uid`, name, opacity, blend mode, visible, locked, `mask_uid`, mask
+enabled -- and **real ID references** `image` / `mask`. Blender therefore counts the
+layer images as used, appending / linking the texture brings them along, and the user sees
+and edits the stack in the N-panel. Every layer and every mask is its own image (same size
+/ color space / depth, a fake user) carrying the ID property `pixel_painter_layer_uid`
+(renaming images is safe; layer / mask images also carry `pixel_painter_layer_of` = the
+composite's uid, which is also the composite's own `pixel_painter_layer_uid`);
+`find_image(uid)` finds them. The composite's pixels are always the merged result, so
+materials, the Image Editor, saving and the backup keep using the texture unchanged:
+*Apply* just drops the stack.
+
+* **Storage**: `storage.read` / `write` / `clear`; `peek` caches by `storage.signature`
+  (the revision). Without the registered group (the tests' fake `bpy`) `write` keeps the
+  JSON ID property `pixel_painter_layers` -- the format of older files, which `read`
+  still understands.
+* **IDs** (`service.repair`: on load, after the add-on is enabled, on *Refresh*, and for
+  textures that appear without a load -- `depsgraph_update_post` notices more images,
+  `check_new_composites` looks at composites not seen yet, e.g. appended ones): stacks of
+  older files move from JSON into the group; every texture / layer / mask uid ends up on
+  exactly one image -- a second composite with a taken uid (appended twice, copied) gets
+  new ones, a layer image two textures (or two layers) share is copied for the second,
+  other images with a taken uid get a new one; a reference without its image finds it by
+  uid. `ensure_image_uid` gives any texture a uid (the backup does it for what it sends).
+* **Editing in Blender**: the N-panel (`ui/operators/layers.py`) draws the group itself
+  (`PIXELPAINTER_UL_layers`, top layer first; the active layer's mode, opacity, image and
+  mask references, its IDs). Property update callbacks (inactive while `storage` writes)
+  call `service.on_user_edit` (merge again; the active layer becomes the session's),
+  `on_user_rename` (the images follow) and `on_user_reference`: another image as a layer's
+  image / mask is accepted when it has the texture's size and belongs to no other stack
+  (adopted: uid, owner, fake user; the old image orphaned), else the reference is put back
+  and the status line says why. Blender records these undo steps itself.
 
 * **Paint target**: `blender_utils.get_paint_image` = `layers.paint_target(get_display_image)`:
   the active layer, or its mask while *Edit Mask* is on. Every tool, the Filling window,
@@ -716,11 +746,12 @@ using the texture unchanged: *Apply* just drops the stack.
   Structural edits re-merge everything (`refresh`); property edits re-merge from the cache
   (`remerge`).
 * **Undo**: layer pixels are ordinary history steps of the layer images. Structural edits
-  push a global undo step (`history.push_undo`), which restores the stack JSON; sliders push
+  push a global undo step (`history.push_undo`), which restores the property group; sliders push
   one step after `PUSH_DELAY` without changes. Removed layers' images are only orphaned (no
   fake user), so undoing a removal finds them; they disappear after saving and reopening.
   The active layer / Edit Mask is session state (`_selection`, by layer uid): undo does not
-  switch layers. `undo_post` / `redo_post` (registered after `core.history`'s) and
+  switch layers (after an undo the group's `active` is set back to it, so the N-panel
+  agrees). `undo_post` / `redo_post` (registered after `core.history`'s) and
   `load_post` re-merge (on load only when the texture differs: no false "modified").
 * **Saving**: `save_pre` packs every layer / mask image that is not packed or is dirty
   (PNG, or OpenEXR for float images); a failed pack goes to the status line.
@@ -756,7 +787,10 @@ using the texture unchanged: *Apply* just drops the stack.
   `image.pixel_painter_layer` (`action`, `index`) and the N-panel block in
   `ui/operators/layers.py`. Actions by name: `layers.service.run` / `ACTIONS`.
 * Tests: `tests/test_layers.py` (stack, merging), `tests/test_layer_service.py` (the service
-  against a fake `bpy`), `tests/test_layers_window.py` (the window without drawing).
+  against a fake `bpy` whose images have a fake property group: storage, migration, ID
+  repair, N-panel edits), `tests/test_layers_window.py` (the window without drawing). The
+  RNA side (update callbacks, ID references, save / reopen, undo, append twice, migration)
+  was checked in Blender 4.2 headless.
 
 ## Texture backup (`backup/`, `ui/pen/windows/backup.py`, `ui/operators/backup.py`)
 
@@ -776,16 +810,26 @@ to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, def
 * **Protocol** (`backup/protocol.py`): a JSON header line + `nbytes` raw bytes; ops
   `config`, `image`, `forget`, `detach`, `quit`.
 * **Store** (`backup/store.py`): `<Blender config>/apu_pixel_painter/backup/` with
-  `index.json` (every save and its files: name, size, dtype, crc, colorspace, ...;
-  newest first), `saves/<id>/NNN.bin` (zlib float32 RGBA), `helper.log`. Index writes
-  are atomic and go through a lock file (several Blender instances share the cache).
-  `prune(keep, days)`: newest `keep` (1..5), none older than `days` (0 = no limit),
-  unlisted folders older than `ORPHAN_AGE`.
+  `index.json` (every save and its files: name, size, dtype, crc, colorspace, uids, ...;
+  newest first), `saves/<id>/NNN.png` (8-bit textures: a plain RGBA PNG, rows top to
+  bottom, filter 0, written by the stdlib -- `encode` builds the image data when the
+  helper receives the bytes, `png_bytes` wraps it) or `NNN.bin` + `NNN.json` (float
+  textures: zlib float32, Blender's row order), `helper.log`. **Every file describes
+  itself**: the PNG's `iTXt` chunk `pixel_painter` / the `.json` holds its index entry
+  (`format` 2, name, `image_uid`, bundle fields, size, color space, ...) plus `save` (id,
+  time, reason, .blend). So `load_index` rebuilds a missing / unreadable `index.json` from
+  the folders (written back by `saves()`), and `prune` adopts an unlisted folder older than
+  `ORPHAN_AGE` that describes a save (else removes it) -- a broken index never deletes the
+  backups. Chunk CRCs are checked on reading. Saves of format 1 (`.bin` only) still read.
+  Index writes are atomic and go through a lock file (several Blender instances share the
+  cache). `prune(keep, days)`: newest `keep` (1..5), none older than `days` (0 = no limit).
 * **Service** (`backup/service.py`, `SERVICE`): a persistent 1 s timer follows the
   setting (starts / restarts / stops the helper) and every `pixel_painter_backup_interval`
   s syncs: images `wants()` (type IMAGE / UV_TEST, `is_dirty`, or packed while the
   .blend is dirty) whose history stamp (`core.history.STAMP_KEY`) or size changed are
-  read (`pixel_io.read`) and queued; every `RECHECK_EVERY`-th sync compares the crc of
+  read (`pixel_io.read`) and queued -- 8-bit textures as exact bytes, top row first
+  (`encode_pixels`: Blender stores them as bytes), float ones as float32; each with its
+  `image_uid` (`layers.service.ensure_image_uid`) and `format`; every `RECHECK_EVERY`-th sync compares the crc of
   the rest (Blender's own brushes). Saved / removed images are `forget`-ed. A `_Sender`
   thread writes the pipe (latest message per image wins); no sync during a stroke.
   A second timer (`pixel_painter_backup_active_interval`, default 5 s, 0 = off) runs
@@ -803,10 +847,14 @@ to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, def
   Layer images of deleted layers (`layers.service.is_orphan`, kept only for undo) are
   skipped. `bundle.group` turns a save's entries into rows (one per bundle, members in
   stack order), used by the Backup window, the settings popup and restore.
-* **Restore** (`backup/restore.py`): same name + size (and not *as copy*): pixels
-  replaced through `history.begin` / `commit` (undoable); otherwise a new image (the
-  saved name, or `<name> (backup <time>)`; new images get a fake user, are packed at once
-  and record their pixels as a history step -- safe across saving and undo / redo). A plain
+* **Restore** (`backup/restore.py`): the target is found by uid (`find_target`: the image
+  carrying `image_uid` / the bundle's uid -- a renamed texture is found; old backups and
+  images without a uid by name; same name but another uid = another texture, left alone).
+  Found with the same size (and not *as copy*): pixels replaced through `history.begin` /
+  `commit` (undoable); otherwise a new image (the saved name, or `<name> (backup <time>)`;
+  new images get a fake user, are packed at once and record their pixels as a history
+  step -- safe across saving and undo / redo). A texture that is gone comes back under its
+  saved uid(s) unless restored as a copy (and no image has them). A plain
   backup of a texture that has layers now is restored as a copy (the next merge would replace
   it). A bundle restores as a whole
   (`restore_bundle`): in place, layer images are found by uid (replaced) or created, and
@@ -820,9 +868,10 @@ to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, def
 * **UI**: the Backup window (Windows ring, outer ring after Brushes; `BackupMenu`, a body
   window like Palettes; actions in `tools/pen/actions/backup.py`) and the settings
   popup's *Backup* tab.
-* Tests: `tests/test_backup.py` (protocol, store, the helper end to end with a stand-in
-  parent process), `tests/test_backup_bundle.py` (bundle rows, stack remap),
-  `tests/test_layer_service.py` (collecting bundles, restoring in place / as a copy).
+* Tests: `tests/test_backup.py` (protocol, store, PNG files and their metadata, index
+  rebuild, adopting folders, the helper end to end with a stand-in parent process),
+  `tests/test_backup_bundle.py` (bundle rows, stack remap), `tests/test_layer_service.py`
+  (collecting bundles, restoring in place / as a copy / by uid after a rename, PNG saves).
 
 ## Native backend (C#)
 

@@ -5,13 +5,18 @@ UI's Layers window calls the service directly).
   layer ``index``; -1 = the active one). The service pushes its own undo steps.
 * ``WindowManager.pixel_painter_layer_opacity`` / ``_blend``: the active layer's opacity and
   blend mode (not stored, not persisted: they read / write the shown texture's stack).
+* ``PIXELPAINTER_UL_layers``: the N-panel's layer list -- the texture's property group
+  ``Image.pixel_painter_stack`` itself (``layers/properties.py``), top layer first; below
+  it the active layer's own properties, its image / mask references and IDs. Changes
+  made there go through the service's ``on_user_*`` callbacks.
 """
 
 import bpy
 from bpy.props import EnumProperty, FloatProperty, IntProperty
-from bpy.types import Operator
+from bpy.types import Operator, UIList
 
 from ...layers import service as layers
+from ...layers import storage
 from ...model import blend_modes
 from ...utils import blender_utils
 
@@ -126,6 +131,46 @@ def unregister():
 
 # ---- N-panel ---------------------------------------------------------------------------------
 
+class PIXELPAINTER_UL_layers(UIList):
+    """The layers of the shown texture, top layer first"""
+    bl_idname = "PIXELPAINTER_UL_layers"
+
+    def draw_item(self, context, layout, data, item, icon, active_data, active_property, index=0, flt_flag=0):
+        row = layout.row(align=True)
+        missing = item.image is None
+        row.prop(item, "name", text="", emboss=False, icon='ERROR' if missing else 'IMAGE_RGB_ALPHA')
+        if item.mask is not None or item.mask_uid:
+            row.prop(item, "mask_enabled", text="", emboss=False,
+                     icon='MOD_MASK' if item.mask_enabled else 'GHOST_DISABLED')
+        row.prop(item, "visible", text="", emboss=False, icon='HIDE_OFF' if item.visible else 'HIDE_ON')
+        row.prop(item, "locked", text="", emboss=False, icon='LOCKED' if item.locked else 'UNLOCKED')
+
+    def filter_items(self, context, data, propname):
+        n = len(getattr(data, propname))
+        return [self.bitflag_filter_item] * n, [n - 1 - i for i in range(n)]
+
+
+def _draw_references(box, target, group):
+    """The active layer: its image and mask (real references: may be swapped for another
+    image of the texture's size) and the IDs the layers and the backup go by."""
+    if not 0 <= group.active < len(group.layers):
+        return
+    ref = group.layers[group.active]
+    col = box.column(align=True)
+    col.prop(ref, "blend", text="Mode")
+    col.prop(ref, "opacity", slider=True)
+    col = box.column(align=True)
+    col.prop(ref, "image", text="Image")
+    if ref.image is None:
+        col.label(text="Image missing: pick it again, or Refresh", icon='ERROR')
+    if ref.mask is not None or ref.mask_uid:
+        col.prop(ref, "mask", text="Mask")
+    sub = box.column(align=True)
+    sub.enabled = False
+    sub.label(text=f"Texture ID: {group.uid or '-'}")
+    sub.label(text=f"Layer ID: {ref.uid or '-'}" + (f"   Mask ID: {ref.mask_uid}" if ref.mask_uid else ""))
+
+
 def draw_layers_section(context, layout):
     """The N-panel's Layers block: the shown texture's stack (top layer first)."""
     target = shown_target(context)
@@ -143,23 +188,26 @@ def draw_layers_section(context, layout):
         else:
             header.operator(op, text="Enable", icon='ADD').action = 'ENABLE'
         return
-    col = box.column(align=True)
-    for i in reversed(range(len(stack))):
-        layer = stack.layers[i]
-        row = col.row(align=True)
-        sel = row.operator(op, text=layer.name, depress=(i == stack.active), icon='IMAGE_RGB_ALPHA')
-        sel.action, sel.index = 'SELECT', i
-        if layer.has_mask:
-            m = row.operator(op, text="", icon='MOD_MASK', depress=(i == stack.active and stack.edit_mask))
-            m.action, m.index = 'EDIT_MASK', i
-        v = row.operator(op, text="", icon='HIDE_OFF' if layer.visible else 'HIDE_ON')
-        v.action, v.index = 'VISIBLE', i
-        k = row.operator(op, text="", icon='LOCKED' if layer.locked else 'UNLOCKED')
-        k.action, k.index = 'LOCK', i
-    wm = context.window_manager
-    row = box.row(align=True)
-    row.prop(wm, "pixel_painter_layer_blend", text="")
-    row.prop(wm, "pixel_painter_layer_opacity", text="Opacity", slider=True)
+    group = storage.group(target)
+    if group is not None and len(group.layers):
+        box.template_list(PIXELPAINTER_UL_layers.bl_idname, "", group, "layers", group, "active",
+                          rows=4, maxrows=8)
+        _draw_references(box, target, group)
+    else:                               # not moved to the property group yet (a file just loaded)
+        col = box.column(align=True)
+        for i in reversed(range(len(stack))):
+            layer = stack.layers[i]
+            row = col.row(align=True)
+            sel = row.operator(op, text=layer.name, depress=(i == stack.active), icon='IMAGE_RGB_ALPHA')
+            sel.action, sel.index = 'SELECT', i
+            v = row.operator(op, text="", icon='HIDE_OFF' if layer.visible else 'HIDE_ON')
+            v.action, v.index = 'VISIBLE', i
+            k = row.operator(op, text="", icon='LOCKED' if layer.locked else 'UNLOCKED')
+            k.action, k.index = 'LOCK', i
+        wm = context.window_manager
+        row = box.row(align=True)
+        row.prop(wm, "pixel_painter_layer_blend", text="")
+        row.prop(wm, "pixel_painter_layer_opacity", text="Opacity", slider=True)
     row = box.row(align=True)
     for action, icon in (('ADD', 'ADD'), ('DUPLICATE', 'DUPLICATE'), ('DELETE', 'REMOVE'),
                          ('UP', 'TRIA_UP'), ('DOWN', 'TRIA_DOWN')):
@@ -181,8 +229,9 @@ def draw_layers_section(context, layout):
         row.operator(op, text="", icon='ARROW_LEFTRIGHT').action = 'INVERT_MASK'
         row.operator(op, text="", icon='CHECKMARK').action = 'APPLY_MASK'
         row.operator(op, text="", icon='X').action = 'DELETE_MASK'
+    box.operator(op, text="Refresh / Repair IDs", icon='FILE_REFRESH').action = 'REFRESH'
     if layers.STATUS['text']:
         box.label(text=layers.STATUS['text'], icon='INFO')
 
 
-classes = (PixelPainterLayerOperator,)
+classes = (PixelPainterLayerOperator, PIXELPAINTER_UL_layers)

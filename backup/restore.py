@@ -1,10 +1,15 @@
 """Restore textures from a backup save (``backup/store.py``) into the project.
 
-* An image with the saved name and size exists (and *as copy* is off): its pixels
-  are replaced -- one Pixel Painter undo step, so Ctrl+Z brings the current pixels
-  back.
+The texture a backup belongs to is found by its uid (``image_uid`` -- the ID property
+``pixel_painter_layer_uid`` every backed-up texture carries), so a renamed texture is
+still found; backups of format 1 (no uid) and textures without a uid are found by name.
+A texture of the same name but another uid is a different texture: it is left alone.
+
+* The texture exists with the saved size (and *as copy* is off): its pixels are
+  replaced -- one Pixel Painter undo step, so Ctrl+Z brings the current pixels back.
 * Otherwise a new image gets the pixels: the saved name, or
-  ``<name> (backup <time>)`` when that name is taken.
+  ``<name> (backup <time>)`` when that name is taken. Unless restored *as copy* it gets
+  the saved uid back (a deleted texture returns as itself), when no image has it.
 
 A texture with layers (a bundle, ``backup/bundle.py``) is restored as a whole: the
 composite, its layer and mask images and the layer stack.
@@ -12,6 +17,8 @@ composite, its layer and mask images and the layer stack.
 * The composite exists with the same size (and *as copy* is off): its pixels and those
   of its layer images (found by their layer uid, same size) are replaced (undoable);
   missing layer images are created; the stack comes back as it was saved.
+* The composite is gone (and *as copy* is off) and none of its uids is in use: it comes
+  back under its saved uids.
 * Otherwise: a new composite (named as above) with new layer / mask images under fresh
   uids, so it never shares layers with an existing texture.
 
@@ -78,13 +85,44 @@ def _replace(img, arr, history, pixel_io):
 
 
 def _pixels(store, save_id, entry):
-    if entry.get('dtype', 'float32') != 'float32' or int(entry.get('channels', 4)) != 4:
+    """The saved pixels as Blender wants them: flat float32, the bottom row first."""
+    dtype = entry.get('dtype', 'float32')
+    if dtype not in ('float32', 'uint8') or int(entry.get('channels', 4)) != 4:
         raise ValueError("unknown pixel format")
-    arr = np.frombuffer(store.read_pixels(save_id, entry), dtype=np.float32).copy()
+    data = store.read_pixels(save_id, entry)
+    if dtype == 'uint8':
+        arr = np.frombuffer(data, dtype=np.uint8).astype(np.float32) / 255.0
+    else:
+        arr = np.frombuffer(data, dtype=np.float32).copy()
     w, h = int(entry['width']), int(entry['height'])
     if arr.size != w * h * 4:
         raise ValueError(f"{arr.size} values for {w} x {h}")
+    if entry.get('rows') == 'top_down':
+        arr = np.ascontiguousarray(arr.reshape(h, w, 4)[::-1]).reshape(-1)
     return arr
+
+
+def _with_uid(uid):
+    from ..layers import service as layers
+    return [img for img in bpy.data.images if layers.uid_of(img) == uid] if uid else []
+
+
+def find_target(uid, name):
+    """The project's image a backup of ``uid`` / ``name`` belongs to, or None: the image
+    carrying ``uid`` (the one named ``name`` first, should two carry it); without a uid
+    (an old backup) the image named ``name`` -- unless that one carries another uid."""
+    from ..layers import service as layers
+    found = _with_uid(uid)
+    if found:
+        return next((img for img in found if img.name == name), found[0])
+    img = bpy.data.images.get(name)
+    if img is not None and uid and layers.uid_of(img):
+        return None            # same name, another texture
+    return img
+
+
+def _free_name(name, save):
+    return name if bpy.data.images.get(name) is None else _copy_name(name, save)
 
 
 def _new_uid():
@@ -100,21 +138,26 @@ def restore_bundle(store, save, row, as_copy, history, pixel_io):
     size = (int(comp_entry['width']), int(comp_entry['height']))
     arrays = {id(e): _pixels(store, save_id, e) for e in [comp_entry, *row['members']]}
     name = row['name']
-    existing = bpy.data.images.get(name)
+    existing = find_target(row['uid'], name)
     in_place = (not as_copy and existing is not None and existing.type in PIXEL_TYPES
                 and tuple(existing.size) == size)
     stack_json = comp_entry.get('stack') or ""
     if not stack_json:
         raise ValueError("the backup holds no layer list for it")
+    member_uids = [e['uid'] for e in row['members'] if e.get('uid')]
     if in_place:
         composite, stack_uid, uid_map = existing, row['uid'], {}
         _replace(composite, arrays[id(comp_entry)], history, pixel_io)
     else:
-        composite = _new_image(name if existing is None else _copy_name(name, save), comp_entry,
-                               arrays[id(comp_entry)], history, pixel_io)
-        stack_uid = _new_uid()
-        uid_map = {e['uid']: _new_uid() for e in row['members'] if e.get('uid')}
-        stack_json = bundle_mod.remap_stack(stack_json, uid_map, stack_uid)
+        returns = (not as_copy and existing is None and bool(row['uid'])
+                   and not any(_with_uid(u) for u in [row['uid'], *member_uids]))
+        composite = _new_image(_free_name(name, save), comp_entry, arrays[id(comp_entry)], history, pixel_io)
+        if returns:            # the texture was deleted: it comes back as itself
+            stack_uid, uid_map = row['uid'], {}
+        else:
+            stack_uid = _new_uid()
+            uid_map = {u: _new_uid() for u in member_uids}
+            stack_json = bundle_mod.remap_stack(stack_json, uid_map, stack_uid)
     for entry in row['members']:
         old_uid = entry.get('uid')
         uid = uid_map.get(old_uid, old_uid)
@@ -157,16 +200,20 @@ def restore(save_id, image_name="", as_copy=False):
             continue
         entry = row['entry']
         try:
+            from ..layers import service as layers
             arr = _pixels(store, save_id, entry)
             w, h = int(entry['width']), int(entry['height'])
-            img = bpy.data.images.get(name)
-            from ..layers import service as layers
+            uid = entry.get('image_uid') or ""
+            img = find_target(uid, name)
             layered = img is not None and layers.has_layers(img)    # the next merge would replace it
             if (not as_copy and not layered and img is not None and img.type in PIXEL_TYPES
                     and tuple(img.size) == (w, h)):
                 _replace(img, arr, history, pixel_io)
             else:
-                img = _new_image(name if img is None else _copy_name(name, save), entry, arr, history, pixel_io)
+                returns = not as_copy and img is None and bool(uid) and not _with_uid(uid)
+                img = _new_image(_free_name(name, save), entry, arr, history, pixel_io)
+                if returns:    # the texture was deleted: it comes back as itself
+                    layers.set_image_uid(img, uid)
             restored.append(img)
         except Exception as exc:
             errors.append(f"{name}: {exc}")

@@ -21,6 +21,11 @@ while ``pixel_painter_backup_enabled`` is on and keeps its RAM cache up to date.
   are kept in the backup, so a save holds a complete set (:meth:`BackupService._collect`);
   the active-image timer sends the whole bundle of the texture being painted. Layer images
   of deleted layers (kept only for undo) are not backed up.
+* **Pixels**: 8-bit textures go as 8-bit RGBA rows, top to bottom (exact: Blender stores
+  them as bytes; the helper keeps them as PNG image data, so each lands on disk as a PNG
+  that carries its metadata), float textures as float32 (:func:`encode_pixels`). Every
+  image is sent with its uid (``image_uid``, given to it on its first backup), so a
+  restore finds the texture again even when it was renamed.
 * Writing to the pipe happens on a thread (:class:`_Sender`; the latest message per
   image wins), so Blender only pays for reading the pixels.
 * ``unregister`` (also on a normal exit: Blender disables its add-ons) sends
@@ -41,6 +46,7 @@ import traceback
 import zlib
 
 import bpy
+import numpy as np
 
 from . import protocol
 from . import store as store_mod
@@ -161,7 +167,16 @@ def _layers():
 
 def image_meta(img, nbytes, crc, blend):
     meta = {'op': 'image', 'name': img.name, 'width': int(img.size[0]), 'height': int(img.size[1]),
-            'channels': 4, 'dtype': 'float32', 'nbytes': int(nbytes), 'crc': int(crc), 'blend': blend}
+            'channels': 4, 'dtype': 'float32', 'nbytes': int(nbytes), 'crc': int(crc), 'blend': blend,
+            'format': store_mod.FORMAT}
+    layers = _layers()
+    if layers is not None:
+        try:
+            uid = layers.ensure_image_uid(img)
+        except Exception:
+            uid = None
+        if uid:
+            meta['image_uid'] = uid
     for key, read in (('is_float', lambda: bool(img.is_float)),
                       ('colorspace', lambda: img.colorspace_settings.name),
                       ('alpha_mode', lambda: img.alpha_mode),
@@ -172,6 +187,21 @@ def image_meta(img, nbytes, crc, blend):
         except Exception:
             pass
     return meta
+
+
+def encode_pixels(img, arr):
+    """``(payload, metadata fields)`` for the pixels ``arr`` (flat float32, as Blender
+    keeps them: bottom row first). 8-bit textures: RGBA bytes, rows top to bottom (exact --
+    Blender stores them as bytes, rounding the same way); float textures: ``arr``."""
+    try:
+        is_float = bool(img.is_float)
+        w, h = (int(v) for v in img.size)
+    except Exception:
+        return arr, {'dtype': 'float32'}
+    if is_float or arr.size != w * h * 4:
+        return arr, {'dtype': 'float32'}
+    rows = np.floor(np.clip(arr, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8).reshape(h, w, 4)[::-1]
+    return np.ascontiguousarray(rows), {'dtype': 'uint8', 'rows': 'top_down'}
 
 
 class _Sender(threading.Thread):
@@ -401,12 +431,14 @@ class BackupService:
         if prev is not None and prev['crc'] == crc and prev['token'][1:] == token[1:]:
             prev['token'] = token
             return False
-        header = image_meta(img, arr.nbytes, crc, blend)
+        payload, fields = encode_pixels(img, arr)
+        header = image_meta(img, payload.nbytes, crc, blend)
+        header.update(fields)
         if extra:
             header.update(extra)
         header['key'] = key
-        self.sender.put(key, header, arr)
-        self.sent[key] = {'token': token, 'crc': crc, 'nbytes': int(arr.nbytes), 'name': img.name,
+        self.sender.put(key, header, payload)
+        self.sent[key] = {'token': token, 'crc': crc, 'nbytes': int(payload.nbytes), 'name': img.name,
                           'bundle': (extra or {}).get('bundle_uid')}
         return True
 

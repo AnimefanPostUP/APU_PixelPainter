@@ -120,6 +120,92 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(len(self.store.saves()), 1)
 
 
+def _png_meta(name, w=3, h=2):
+    return {'op': 'image', 'key': f"|{name}", 'name': name, 'width': w, 'height': h, 'channels': 4,
+            'dtype': 'uint8', 'rows': 'top_down', 'nbytes': w * h * 4, 'image_uid': 'u-' + name}
+
+
+class PngStoreTest(unittest.TestCase):
+    """8-bit textures as PNG files that describe themselves; the index rebuilt from them."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix='pp_backup_png_')
+        self.store = store.Store(self.root)
+        self.rows = bytes(range(24))                        # 3 x 2 RGBA
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def _save(self, now=1000.0, names=('Body',), keep=5):
+        images = [store.encode(_png_meta(n), self.rows) for n in names]
+        return self.store.write_save(images, 'crash', blend="C:/p.blend", keep=keep, now=now)
+
+    def test_png_round_trip_with_metadata(self):
+        save = self._save(names=('Body', 'Head'))
+        entry = save['images'][1]
+        self.assertEqual(entry['file'], '001.png')
+        self.assertEqual(entry['encoding'], 'png')
+        self.assertEqual(self.store.read_pixels(save['id'], entry), self.rows)
+        path = os.path.join(self.store.save_dir(save['id']), entry['file'])
+        with open(path, 'rb') as f:
+            self.assertEqual(f.read(8), store.PNG_SIGNATURE)        # a normal PNG file
+        meta, _rows = store.read_png(path, pixels=False)
+        self.assertEqual((meta['name'], meta['image_uid'], meta['format']), ('Head', 'u-Head', store.FORMAT))
+        self.assertEqual(meta['save']['id'], save['id'])
+        self.assertEqual(meta['save']['reason'], 'crash')
+
+    def test_float_textures_get_a_sidecar(self):
+        images = [store.encode(_meta('Hdr'), _pixels(4, 0.25).tobytes())]
+        save = self.store.write_save(images, 'crash', now=1000.0)
+        folder = self.store.save_dir(save['id'])
+        self.assertEqual(sorted(os.listdir(folder)), ['000.bin', '000.json'])
+        self.assertEqual(self.store.read_pixels(save['id'], save['images'][0]), _pixels(4, 0.25).tobytes())
+
+    def test_damaged_png_is_refused(self):
+        save = self._save()
+        path = os.path.join(self.store.save_dir(save['id']), '000.png')
+        with open(path, 'r+b') as f:
+            f.seek(-20, os.SEEK_END)
+            f.write(b'\xff')
+        with self.assertRaises(ValueError):
+            self.store.read_pixels(save['id'], save['images'][0])
+
+    def test_lost_index_is_rebuilt_from_the_files(self):
+        a = self._save(1000.0, names=('Body',))
+        b = self._save(2000.0, names=('Head', 'Arm'))
+        self.store.write_save([store.encode(_meta('Hdr'), _pixels(4, 0.5).tobytes())], 'manual', now=3000.0)
+        os.remove(self.store.index_path)
+        saves = self.store.saves()
+        self.assertEqual([s['id'] for s in saves][1:], [b['id'], a['id']])
+        self.assertEqual(saves[0]['reason'], 'manual')
+        self.assertEqual([e['name'] for e in saves[1]['images']], ['Head', 'Arm'])
+        self.assertEqual(self.store.read_pixels(b['id'], saves[1]['images'][1]), self.rows)
+        self.assertEqual(self.store.read_pixels(saves[0]['id'], saves[0]['images'][0]),
+                         _pixels(4, 0.5).tobytes())
+        self.assertTrue(os.path.exists(self.store.index_path))     # written back
+
+    def test_broken_index_never_deletes_the_saves(self):
+        a = self._save(1000.0)
+        with open(self.store.index_path, 'w') as f:
+            f.write("{broken")
+        old = time.time() - 2 * store.ORPHAN_AGE
+        os.utime(self.store.save_dir(a['id']), (old, old))
+        self.store.prune(5, 0, now=time.time())
+        self.assertEqual([s['id'] for s in self.store.saves()], [a['id']])
+        self.assertTrue(os.path.isdir(self.store.save_dir(a['id'])))
+
+    def test_unlisted_save_folder_is_adopted(self):
+        a = self._save(1000.0)
+        b = self._save(2000.0)
+        index = self.store.load_index()
+        index['saves'] = [s for s in index['saves'] if s['id'] != a['id']]   # died before the index
+        self.store._write_index(index)
+        old = time.time() - 2 * store.ORPHAN_AGE
+        os.utime(self.store.save_dir(a['id']), (old, old))
+        self.store.prune(5, 0, now=time.time())          # (folder ages are real time)
+        self.assertEqual([s['id'] for s in self.store.saves()], [b['id'], a['id']])
+
+
 class HelperTest(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix='pp_backup_helper_')

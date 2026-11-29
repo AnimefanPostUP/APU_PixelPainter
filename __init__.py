@@ -108,6 +108,7 @@ def register():
     faces_uv.register()
 
     _module('properties').register()
+    _module('layers.properties').register()   # Image.pixel_painter_stack (before files load)
     _module('core.history').register()
     _module('layers.service').register()      # after history: its undo handler runs second
     _module('ui.operators.layers').register()
@@ -168,6 +169,7 @@ def unregister():
     _module('properties').unregister()
     _module('core.history').unregister()
     _module('layers.service').unregister()
+    _module('layers.properties').unregister()
     _module('ui.operators.layers').unregister()
     _module('ui.operators.paint_selected_faces_uv').unregister()
 

@@ -1,0 +1,105 @@
+"""The property group a texture's layer stack is stored in (``Image.pixel_painter_stack``;
+reading / writing it: ``layers/storage.py``).
+
+Every property the user can change in the N-panel calls back into the service, which
+checks the change (a layer image must have the texture's size, ...) and merges again.
+Changes the add-on writes itself happen inside ``storage``'s writing guard: no callback.
+"""
+
+import bpy
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, \
+    PointerProperty, StringProperty
+from bpy.types import PropertyGroup
+
+from ..model import blend_modes
+from . import storage
+
+
+def _service():
+    from . import service
+    return service
+
+
+def _edited(self, _context):
+    if not storage.writing():
+        _service().on_user_edit(self.id_data)
+
+
+def _renamed(self, _context):
+    if not storage.writing():
+        _service().on_user_rename(self.id_data, self)
+
+
+def _image_changed(self, _context):
+    if not storage.writing():
+        _service().on_user_reference(self.id_data, self, False)
+
+
+def _mask_changed(self, _context):
+    if not storage.writing():
+        _service().on_user_reference(self.id_data, self, True)
+
+
+def _not_the_texture(self, img):
+    return img != self.id_data
+
+
+class PixelPainterLayerRef(PropertyGroup):
+    """One layer of a texture: its image, mask and how it is merged"""
+    uid: StringProperty(
+        name="Layer ID", description="Identifies the layer's image (its ID property pixel_painter_layer_uid)")
+    name: StringProperty(name="Name", description="Name of the layer", update=_renamed)
+    image: PointerProperty(
+        type=bpy.types.Image, name="Image", poll=_not_the_texture, update=_image_changed,
+        description="The image holding this layer's pixels (same size as the texture)")
+    opacity: FloatProperty(
+        name="Opacity", description="Opacity of the layer", min=0.0, max=1.0, default=1.0,
+        subtype='FACTOR', update=_edited)
+    blend: EnumProperty(
+        name="Mode", description="Blend mode of the layer", items=blend_modes.enum_items(), default='MIX',
+        update=_edited)
+    visible: BoolProperty(name="Visible", description="Show the layer", default=True, update=_edited)
+    locked: BoolProperty(name="Locked", description="Protect the layer's pixels", default=False, update=_edited)
+    mask_uid: StringProperty(name="Mask ID", description="Identifies the mask's image")
+    mask: PointerProperty(
+        type=bpy.types.Image, name="Mask", poll=_not_the_texture, update=_mask_changed,
+        description="The layer's mask (white shows, black hides; same size as the texture)")
+    mask_enabled: BoolProperty(name="Use Mask", description="Apply the layer's mask", default=True,
+                               update=_edited)
+
+
+class PixelPainterLayerStack(PropertyGroup):
+    """The layers of a texture (Pixel Painter)"""
+    version: IntProperty(name="Version", default=0, options={'HIDDEN'})
+    uid: StringProperty(
+        name="Texture ID", description="Identifies the texture (its ID property pixel_painter_layer_uid)")
+    active: IntProperty(name="Active Layer", default=0, min=0, update=_edited)
+    edit_mask: BoolProperty(name="Edit Mask", description="Paint the active layer's mask", default=False,
+                            update=_edited)
+    revision: IntProperty(name="Revision", default=0, options={'HIDDEN'})
+    layers: CollectionProperty(type=PixelPainterLayerRef, name="Layers")
+
+
+classes = (PixelPainterLayerRef, PixelPainterLayerStack)
+
+
+def register():
+    for cls in classes:
+        try:
+            bpy.utils.register_class(cls)
+        except ValueError:          # already registered (a failed reload)
+            bpy.utils.unregister_class(cls)
+            bpy.utils.register_class(cls)
+    bpy.types.Image.pixel_painter_stack = PointerProperty(type=PixelPainterLayerStack)
+
+
+def unregister():
+    try:
+        del bpy.types.Image.pixel_painter_stack
+    except AttributeError:
+        pass
+    for cls in reversed(classes):
+        try:
+            bpy.utils.unregister_class(cls)
+        except RuntimeError:
+            pass
