@@ -13,7 +13,7 @@ texture (``layers/service.py``).
   setting *Show Layer Image* on, a tap on its picture also shows the layer's own image in
   the Image Editor, tapped again the texture) and its
   mask chip (tap: paint the mask / back to the layer; without a mask: add one).
-* Mask: Add / Edit, Use (on / off), Invert, Apply (into the layer's alpha), Delete.
+* Mask (only while the active layer has one): Edit, Use (on / off), Invert, Apply (into the layer's alpha), Delete.
 * Title plate: the log button (``ui/pen/windows/log.py``, channel ``layers``): every
   message of the status line, with a dot -- orange blink on a warning, red on an error.
 * Bottom: the status line (the last message, also why a stroke did not paint: a locked /
@@ -414,11 +414,9 @@ class LayersMenu:
                                  Column([tools, props, self.list, pager], gap=6.0), painter=paint_layers,
                                  width=PAGE_WIDTH)
 
-        # ---- mask ----
+        # ---- mask (only while the active layer has one: the row's '+' chip adds it) ----
         w5 = (INNER - 4 * 4.0) / 5.0
-        mask_off = ShownRow([button("Add Mask", 'LAYERS_ADD_MASK', 'ADD_MASK', icon_mask, width=INNER)],
-                            shown=lambda: not has_mask())
-        mask_on = ShownRow([
+        mask_on = Row([
             button("Edit", 'LAYERS_EDIT_MASK', 'EDIT_MASK', width=w5,
                    selected=lambda: bool(a.layer_stack() and a.layer_stack().editing_mask())),
             button("Use", 'LAYERS_USE_MASK', 'MASK_ENABLED', width=w5,
@@ -426,9 +424,9 @@ class LayersMenu:
             button("Invert", 'LAYERS_INVERT_MASK', 'INVERT_MASK', width=w5),
             button("Apply", 'LAYERS_APPLY_MASK', 'APPLY_MASK', width=w5),
             button("", 'LAYERS_DELETE_MASK', 'DELETE_MASK', icon_trash, width=w5, danger=True),
-        ], gap=4.0, shown=has_mask)
-        mask_group = PlainGroup(lambda: "Mask (black hides, white shows)" if has_mask() else "Mask",
-                                Column([mask_off, mask_on], gap=4.0), width=PAGE_WIDTH)
+        ], gap=4.0)
+        mask_group = ShownColumn([PlainGroup("Mask (black hides, white shows)", mask_on, width=PAGE_WIDTH)],
+                                 shown=has_mask)
 
         on = ShownColumn([stack_group, mask_group], gap=8.0, shown=has)
         # ---- bottom: status, '...' (Merge Visible / Flatten / Apply) bottom right ----

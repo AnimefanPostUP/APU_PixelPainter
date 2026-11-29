@@ -427,7 +427,6 @@ LAYERS = {
     'LAYERS_MASK_*': ("Layer Mask",
                       "Tap to paint the mask (black hides, white shows); tap again to paint the layer.",
                       "Without a mask: tap to add one."),
-    'LAYERS_ADD_MASK': ("Add Mask", "Adds a white mask (everything shown) and starts painting it."),
     'LAYERS_EDIT_MASK': ("Edit Mask", "Paint the mask instead of the layer: black hides, white shows."),
     'LAYERS_USE_MASK': ("Use Mask", "Turns the mask on / off without deleting it."),
     'LAYERS_INVERT_MASK': ("Invert Mask", "Swaps shown and hidden parts."),
