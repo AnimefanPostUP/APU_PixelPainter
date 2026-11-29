@@ -9,12 +9,15 @@ texture (``layers/service.py``).
   name (tap to rename), its blend mode (opens the mode popup) and opacity.
 * The list, top layer first (``MAX_ROWS`` at a time, paged): per row the eye (show / hide),
   the padlock (lock the pixels), the layer (a thumbnail, its name, mode and opacity; tap:
-  paint on it, drag up / down: change the order -- a line shows where it lands) and its
+  paint on it, drag up / down: change the order -- a line shows where it lands; with the
+  setting *Show Layer Image* on, a tap on its picture also shows the layer's own image in
+  the Image Editor, tapped again the texture) and its
   mask chip (tap: paint the mask / back to the layer; without a mask: add one).
 * Mask: Add / Edit, Use (on / off), Invert, Apply (into the layer's alpha), Delete.
 * Bottom: the status line (the last message, also why a stroke did not paint: a locked /
   hidden layer) and, bottom right, *...* (a popup: Merge Visible, Flatten -- one layer --,
-  Apply -- keep the merged texture, remove the layers; the last two ask first).
+  Apply -- keep the merged texture, remove the layers; the last two ask first --, and the
+  *Show Layer Image* switch).
 """
 
 import math
@@ -134,6 +137,7 @@ class LayerItem(Widget):
         self.menu = menu
         self.slot = slot
         self._press = None
+        self._press_at = None   # where the last press began (kept past drag_end's reset)
         self._moved = False
 
     @property
@@ -149,13 +153,28 @@ class LayerItem(Widget):
     def measure(self, theme):
         return theme.px(ITEM_W), theme.px(ROW_H)
 
-    def activate(self):
+    def picture_rect(self, theme):
+        """Where the layer's picture is drawn."""
+        r, pad = self.rect, theme.px(4.0)
+        return Rect(r.x0 + pad * 2.0, r.y0 + pad, r.x0 + pad * 2.0 + r.height - 2 * pad, r.y1 - pad)
+
+    def on_picture(self, x, y, theme):
+        """``(x, y)`` taps the picture (with its margin up to the row's left edge)."""
+        pic, pad = self.picture_rect(theme), theme.px(4.0)
+        return Rect(self.rect.x0, self.rect.y0, pic.x1 + pad, self.rect.y1).contains(x, y)
+
+    def activate(self, on_picture=False):
         index = self.menu.slot_layer(self.slot)
-        if index is not None:
+        if index is None:
+            return
+        if on_picture:
+            self.menu.a.layer_tap_picture(index)
+        else:
             self.menu.a.layer_run('SELECT', index)
 
     def drag_begin(self, x, y):
         self._press = (x, y)
+        self._press_at = (x, y)
         self._moved = False
 
     def drag_update(self, x, y):
@@ -176,7 +195,9 @@ class LayerItem(Widget):
             self.menu.drop()
         else:
             self.menu.drag = None
-            self.activate()
+            press = self._press_at
+            theme = self.menu.bar.overlay.theme
+            self.activate(on_picture=press is not None and self.on_picture(press[0], press[1], theme))
 
     def draw_self(self, dc):
         index = self.menu.slot_layer(self.slot)
@@ -196,8 +217,7 @@ class LayerItem(Widget):
                               band, with_alpha(theme.accent, alpha))
         if t > 0.01:
             draw.rounded_rect_outline(r, radius, with_alpha(theme.accent, t * alpha), width=theme.px(1.5))
-        pad = theme.px(4.0)
-        thumb = Rect(r.x0 + pad * 2.0, r.y0 + pad, r.x0 + pad * 2.0 + r.height - 2 * pad, r.y1 - pad)
+        thumb = self.picture_rect(theme)
         draw_image(self.menu.a.layer_image(index), thumb)
         x = thumb.x1 + theme.px(6.0)
         size = theme.px(9.5)
@@ -614,6 +634,8 @@ class LayersMenu:
                         lambda: self.a.layer_run('MERGE_VISIBLE')),
             self._entry("Flatten", 'LAYERS_FLATTEN', paint_layers, self.flatten),
             self._entry("Apply Layers", 'LAYERS_APPLY', icon_check, self.apply),
+            self._entry("Show Layer Image", 'LAYERS_SHOW_IMAGE', icon_image, self.a.toggle_layer_show_image,
+                        selected=self.a.layer_show_image_enabled),
         ])
 
     # ---- the blend mode popup --------------------------------------------------------

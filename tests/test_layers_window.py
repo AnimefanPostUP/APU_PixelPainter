@@ -84,6 +84,17 @@ class FakeActions:
     def layer_rename(self, text):
         self.calls.append(('RENAME', text))
 
+    show_image = False
+
+    def layer_show_image_enabled(self):
+        return self.show_image
+
+    def toggle_layer_show_image(self):
+        self.show_image = not self.show_image
+
+    def layer_tap_picture(self, index):
+        self.calls.append(('PICTURE', index))
+
     images = ()
 
     def layer_image_choices(self):
@@ -213,6 +224,26 @@ class LayersWindowTest(unittest.TestCase):
         n = len(actions.calls)
         menu.sync_blend_preview(None)                     # popup closed: nothing left to restore
         self.assertEqual(len(actions.calls), n)
+
+    def test_tap_on_the_picture(self):
+        menu, actions, _ = build(2)
+        item = menu.rows[0].children[2]                         # top row: layer 1
+        theme = menu.bar.overlay.theme
+        pic = item.picture_rect(theme)
+        item.drag_begin(pic.cx, pic.cy)
+        item.drag_end(pic.cx, pic.cy)
+        self.assertEqual(actions.calls[-1], ('PICTURE', 1))
+        item.drag_begin(item.rect.x1 - 4.0, item.rect.cy)       # on the name: just select
+        item.drag_end(item.rect.x1 - 4.0, item.rect.cy)
+        self.assertEqual(actions.calls[-1], ('SELECT', 1))
+
+    def test_show_image_switch_in_the_more_popup(self):
+        menu, actions, _ = build(2)
+        entry = menu.more_flyout.find('LAYERS_SHOW_IMAGE')
+        entry.activate()
+        self.assertTrue(actions.show_image)
+        entry.activate()
+        self.assertFalse(actions.show_image)
 
     def test_blend_popup_and_confirmations(self):
         menu, actions, _ = build(2)

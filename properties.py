@@ -271,6 +271,12 @@ def _static_properties():
                         "C# library (native/). Off, or when the library is missing: the Python / NumPy "
                         "implementation",
             default=True, update=_persist),
+        'layers_show_image': bpy.props.BoolProperty(
+            name="Show Layer Image",
+            description="Tapping a layer's picture in the Layers window also shows that layer's own image "
+                        "in the Image Editor (tap it again: the texture). While a layer is shown, the "
+                        "editor follows the layer you paint on",
+            default=False, update=_persist),
         'protect_transparent': bpy.props.BoolProperty(
             name="Protect Transparent", description="Prevent painting on fully transparent pixels (alpha = 0)",
             default=False, update=_persist),

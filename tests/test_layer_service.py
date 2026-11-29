@@ -816,6 +816,53 @@ class LayerServiceTest(unittest.TestCase):
         self.assertIs(ref.image, mine)
         self.assertIn("already belongs to 'Other'", self.service.STATUS['text'])
 
+    # ---- Show Layer Image: the Image Editor shows the layer's own image -------------------
+
+    def _editor(self, img):
+        """An Image Editor (in a window of the fake window manager) showing ``img``."""
+        space = SimpleNamespace(type='IMAGE_EDITOR', image=img)
+        area = SimpleNamespace(type='IMAGE_EDITOR', spaces=SimpleNamespace(active=space),
+                               tag_redraw=lambda: None)
+        windows = self.bpy.context.window_manager.windows
+        windows.append(SimpleNamespace(screen=SimpleNamespace(areas=[area])))
+        self.addCleanup(windows.clear)
+        return space
+
+    def test_focus_shows_the_layer_and_again_the_texture(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        editor = self._editor(self.tex)
+        other = self._editor(self.bpy.data.images.new("Other", 2, 2))      # another texture: untouched
+        self.service.run(self.tex, 'FOCUS', 0)
+        stack = self.service.peek(self.tex)
+        self.assertEqual(stack.active, 0)
+        self.assertIs(editor.image, self.service.find_image(stack.layers[0].uid))
+        self.assertEqual(other.image.name, "Other")
+        self.assertIs(self.service.target_for(editor.image), self.tex)      # the window still edits Tex
+        self.service.run(self.tex, 'FOCUS', 0)                               # tapped again
+        self.assertIs(editor.image, self.tex)
+
+    def test_shown_layer_follows_the_painted_one(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        editor = self._editor(self.tex)
+        self.service.run(self.tex, 'FOCUS', 1)
+        self.service.run(self.tex, 'SELECT', 0)
+        stack = self.service.peek(self.tex)
+        self.assertIs(editor.image, self.service.find_image(stack.layers[0].uid))
+        self.service.run(self.tex, 'ADD_MASK', 0)                            # Edit Mask: the mask
+        self.assertIs(editor.image, self.service.find_image(self.service.peek(self.tex).layers[0].mask))
+        self.service.run(self.tex, 'SELECT', 1)
+        self.service.run(self.tex, 'DELETE', 1)                              # gone: the one painted now
+        self.assertIs(editor.image, self.service.paint_target(self.tex))
+        self.service.run(self.tex, 'APPLY')                                  # no layers: the texture
+        self.assertIs(editor.image, self.tex)
+
+    def test_focus_without_an_image_editor(self):
+        self.service.enable(self.tex)
+        self.service.run(self.tex, 'FOCUS', 0)
+        self.assertIn("No Image Editor shows 'Tex'", self.service.STATUS['text'])
+
     # ---- backup: PNG files with their IDs, restore by uid ----------------------------------
 
     def _quantize(self, *images):

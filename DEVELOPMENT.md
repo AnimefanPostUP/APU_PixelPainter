@@ -780,6 +780,15 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
     by Blender's own brushes elsewhere survive). Layer images are also packed when created.
   - Undo / Redo buttons record a slider's waiting step first (`flush_pending_undo`);
     Ctrl+Z drops it (`undo_pre`), so nothing is pushed after an undo (that would wipe redo).
+* **Show Layer Image** (`pixel_painter_layers_show_image`, settings.json; the Layers
+  window's *...* popup and the N-panel): a tap on a row's picture (`LayerItem.on_picture`)
+  runs `FOCUS` instead of `SELECT` -- `service.focus_layer` selects the layer and shows its
+  own image in every Image Editor showing the texture or one of its images (tapped again:
+  the texture; the N-panel's eye next to *Image* does the same). The editor then shows a
+  layer image, which `target_for` maps back to the texture, and painting goes into what is
+  shown. So that this stays the layer painted on, `service.run` / `on_user_edit` end with
+  `follow_focus`: editors showing one of the texture's images switch to `paint_target`
+  (another layer chosen, Edit Mask, a deleted layer, Apply -> the texture).
 * **UI**: the pen window `ui/pen/windows/layers.py` (`LayersMenu`: rows with eye, padlock,
   the layer -- thumbnail via `gpu.texture.from_image`, tap selects, a drag reorders through
   `LayerStack.drop_index` -- and the mask chip; the blend popup is a flyout of the menu

@@ -52,6 +52,22 @@ class LayerActions:
             return None
         return layers.find_image(layer.mask if mask else layer.uid)
 
+    def layer_show_image_enabled(self):
+        """The setting *Show Layer Image* (``pixel_painter_layers_show_image``)."""
+        wm = getattr(self._c().context, 'window_manager', None)
+        return bool(getattr(wm, 'pixel_painter_layers_show_image', False))
+
+    def toggle_layer_show_image(self):
+        wm = getattr(self._c().context, 'window_manager', None)
+        if wm is not None:
+            wm.pixel_painter_layers_show_image = not self.layer_show_image_enabled()
+        self._c().redraw()
+
+    def layer_tap_picture(self, index):
+        """A row's picture was tapped: paint on the layer -- and with *Show Layer Image*
+        on, show its image in the Image Editor (again: the texture)."""
+        self.layer_run('FOCUS' if self.layer_show_image_enabled() else 'SELECT', index)
+
     def layer_status(self):
         return layers.STATUS['text']
 

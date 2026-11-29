@@ -160,7 +160,10 @@ def _draw_references(box, target, group):
     col.prop(ref, "blend", text="Mode")
     col.prop(ref, "opacity", slider=True)
     col = box.column(align=True)
-    col.prop(ref, "image", text="Image")
+    row = col.row(align=True)
+    row.prop(ref, "image", text="Image")
+    focus = row.operator(PixelPainterLayerOperator.bl_idname, text="", icon='HIDE_OFF')
+    focus.action, focus.index = 'FOCUS', group.active
     if ref.image is None:
         col.label(text="Image missing: pick it again, or Refresh", icon='ERROR')
     if ref.mask is not None or ref.mask_uid:
@@ -229,6 +232,7 @@ def draw_layers_section(context, layout):
         row.operator(op, text="", icon='ARROW_LEFTRIGHT').action = 'INVERT_MASK'
         row.operator(op, text="", icon='CHECKMARK').action = 'APPLY_MASK'
         row.operator(op, text="", icon='X').action = 'DELETE_MASK'
+    box.prop(context.window_manager, "pixel_painter_layers_show_image")
     box.operator(op, text="Refresh / Repair IDs", icon='FILE_REFRESH').action = 'REFRESH'
     if layers.STATUS['text']:
         box.label(text=layers.STATUS['text'], icon='INFO')
