@@ -415,7 +415,7 @@ BACKUP = {
     'BACKUP_FOLDER': ("Open Folder", "Opens the backup folder."),
     'BACKUP_SHOW_*': ("Images", "Lists the textures of this save."),
     'BACKUP_RESTORE_*': ("Restore", "Restores every texture of this save (undoable)."),
-    'BACKUP_IMAGE_*': ("Restore", "Restores this texture (undoable)."),
+    'BACKUP_IMAGE_*': ("Restore", "Restores this texture (undoable); a texture with layers comes back with all of them."),
     'BACKUP_DELETE_*': ("Delete", "Deletes this save (asks first)."),
 }
 

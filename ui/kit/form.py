@@ -136,13 +136,15 @@ class Slider(Widget):
 
     A tap sets the value where it lands; dragging opens the 360 degree radial slider
     around the press point (:mod:`.radial_slider`: the pointer's direction sets the value,
-    farther out = finer). ESC / right click restore the value from before."""
+    farther out = finer). ``radial=False``: a plain slider -- dragging sets the value under
+    the pointer along the track. ESC / right click restore the value from before."""
 
     interactive = True
 
     def __init__(self, label, value, on_value, *, value_range=(0.0, 1.0), step=None, fmt=None,
-                 size=(200.0, 24.0), fill_color=None, font_size=9.5, corner=0.0, **kwargs):
+                 size=(200.0, 24.0), fill_color=None, font_size=9.5, corner=0.0, radial=True, **kwargs):
         super().__init__(**kwargs)
+        self.use_radial = radial
         self.corner = corner          # unscaled px: rounded track (0 = square)
         self.label = label
         self.value = value
@@ -194,10 +196,15 @@ class Slider(Widget):
     def drag_begin(self, x, y):
         self._original = self._value()
         self._dragging = True
+        if not self.use_radial:
+            self.on_value(self.value_at(x))
+            return
         self.radial.begin(x, y, self.fraction(), self._scale)
 
     def drag_update(self, x, y):
-        if self._dragging:
+        if self._dragging and not self.use_radial:
+            self.on_value(self.value_at(x))
+        elif self._dragging:
             f = self.radial.update(x, y)
             if f is not None:
                 self.on_value(self.value_of(f))
@@ -205,14 +212,14 @@ class Slider(Widget):
     def drag_end(self, x, y, cancelled=False):
         if cancelled and self._original is not None:
             self.on_value(self._original)
-        elif self._dragging and not self.radial.moved:
-            self.on_value(self.value_at(x))       # a tap: the value where it landed
+        elif self._dragging and (not self.use_radial or not self.radial.moved):
+            self.on_value(self.value_at(x))       # a tap (or a plain slider): the value where it landed
         self.radial.end()
         self._original = None
         self._dragging = False
 
     def draw_drag_layer(self, dc):
-        if self._dragging:
+        if self._dragging and self.use_radial:
             self.radial.draw(dc, self.fraction(), self._text(self._value()), _resolve(self.label, ""),
                              self.fill_color)
 

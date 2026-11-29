@@ -317,7 +317,8 @@ def _draw_backup(layout, context):
         reason = {'crash': "crashed", 'closed': "closed", 'manual': "manual"}.get(save.get('reason'), save.get('reason', ""))
         blend = bpy.path.basename(save.get('blend') or "") or "(unsaved file)"
         row = box.row(align=True)
-        row.label(text=f"{when}  {reason}  {blend}  ({len(save.get('images', []))} textures)")
+        from ...backup import bundle as bundle_mod
+        row.label(text=f"{when}  {reason}  {blend}  ({len(bundle_mod.group(save.get('images', [])))} textures)")
         op = row.operator("image.pixel_painter_backup_restore", text="Restore", icon='RECOVER_LAST')
         op.save_id = save['id']
         op.as_copy = wm.pixel_painter_backup_restore_copy

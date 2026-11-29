@@ -30,10 +30,10 @@ def build_help_content(bar):
                        on_click=lambda: a.wm_set('help_enabled', not enabled()))
     size = Slider("Size", lambda: a.wm_get('help_size', 0.7) or 0.7,
                   lambda v: a.wm_set('help_size', round(float(v), 2)), value_range=(0.5, 2.0),
-                  fmt=lambda v: f"{v * 100:.0f}%", size=(inner, 24.0), corner=12.0, key='SET_HELP_SIZE')
+                  fmt=lambda v: f"{v * 100:.0f}%", size=(inner, 24.0), corner=12.0, radial=False, key='SET_HELP_SIZE')
     opacity = Slider("Opacity", lambda: a.wm_get('help_opacity', 0.95),
                      lambda v: a.wm_set('help_opacity', round(float(v), 2)), value_range=(0.0, 1.0),
-                     fmt=lambda v: f"{v * 100:.0f}%", size=(inner, 24.0), corner=12.0, key='SET_HELP_OPACITY')
+                     fmt=lambda v: f"{v * 100:.0f}%", size=(inner, 24.0), corner=12.0, radial=False, key='SET_HELP_OPACITY')
     return Column([
         toggle,
         TextBlock(list(HINT), size=9.0, width=inner, key='HELP_HINT'),

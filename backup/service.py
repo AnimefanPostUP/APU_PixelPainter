@@ -15,6 +15,12 @@ while ``pixel_painter_backup_enabled`` is on and keeps its RAM cache up to date.
   :meth:`BackupService.sync_active`: only the images being worked on
   (:func:`active_images`: shown in an Image Editor, or the canvas of an object in
   Texture Paint mode), always checksummed.
+* **Layer bundles** (``backup/bundle.py``): a texture with layers goes as one bundle --
+  the composite, every layer and mask image, with metadata naming the bundle (the
+  composite carries the stack JSON). When one of them has unsaved changes all of them
+  are kept in the backup, so a save holds a complete set (:meth:`BackupService._collect`);
+  the active-image timer sends the whole bundle of the texture being painted. Layer images
+  of deleted layers (kept only for undo) are not backed up.
 * Writing to the pipe happens on a thread (:class:`_Sender`; the latest message per
   image wins), so Blender only pays for reading the pixels.
 * ``unregister`` (also on a normal exit: Blender disables its add-ons) sends
@@ -134,6 +140,23 @@ def active_images():
             if img is not None:
                 found[img.name_full] = img
     return list(found.values())
+
+
+def sendable(img):
+    """Pixels that can be read (bundle members are sent even when saved)."""
+    try:
+        w, h = img.size
+        return img.type in PIXEL_TYPES and img.has_data and w > 0 and h > 0
+    except Exception:
+        return False
+
+
+def _layers():
+    try:
+        from ..layers import service as layers
+        return layers
+    except Exception:
+        return None
 
 
 def image_meta(img, nbytes, crc, blend):
@@ -325,14 +348,47 @@ class BackupService:
         except Exception:
             return False
 
-    def _send(self, img, key, blend, recheck):
+    @staticmethod
+    def _collect(images, blend_dirty):
+        """``[(image, bundle meta or None)]`` to keep in the backup: every image with
+        unsaved pixels, and every member of a bundle one of whose images has them."""
+        layers = _layers()
+        out, seen = {}, set()
+        for img in images:
+            found = None
+            if layers is not None:
+                try:
+                    if layers.is_orphan(img):
+                        continue
+                    found = layers.bundle(img)
+                except Exception:
+                    traceback.print_exc()
+                    found = None
+            if found is None:
+                if wants(img, blend_dirty):
+                    out.setdefault(img.name_full, (img, None))
+                continue
+            composite, members = found
+            uid = members[0][1].get('bundle_uid')
+            if uid in seen:
+                continue
+            seen.add(uid)
+            if any(wants(m, blend_dirty) for m, _meta in members):
+                for member, meta in members:
+                    if sendable(member):
+                        out[member.name_full] = (member, meta)
+        return list(out.values())
+
+    def _send(self, img, key, blend, recheck, extra=None):
         """Queue ``img`` when its pixels changed since it was sent (``recheck``: compare the
-        checksum even when the history stamp is the same). True when queued."""
+        checksum even when the history stamp is the same). ``extra``: bundle metadata (a
+        changed stack resends the image). True when queued."""
         from ..utils import pixel_io
+        extra_sig = zlib.crc32(repr(sorted(extra.items())).encode('utf-8')) if extra else None
         try:
-            token = (img.get(STAMP_KEY), tuple(img.size))
+            token = (img.get(STAMP_KEY), tuple(img.size), extra_sig)
         except Exception:
-            token = (None, tuple(img.size))
+            token = (None, tuple(img.size), extra_sig)
         prev = self.sent.get(key)
         if prev is not None and prev['token'] == token and not recheck:
             return False
@@ -342,13 +398,16 @@ class BackupService:
             traceback.print_exc()
             return False
         crc = zlib.crc32(memoryview(arr).cast('B'))
-        if prev is not None and prev['crc'] == crc and prev['token'][1] == token[1]:
+        if prev is not None and prev['crc'] == crc and prev['token'][1:] == token[1:]:
             prev['token'] = token
             return False
         header = image_meta(img, arr.nbytes, crc, blend)
+        if extra:
+            header.update(extra)
         header['key'] = key
         self.sender.put(key, header, arr)
-        self.sent[key] = {'token': token, 'crc': crc, 'nbytes': int(arr.nbytes), 'name': img.name}
+        self.sent[key] = {'token': token, 'crc': crc, 'nbytes': int(arr.nbytes), 'name': img.name,
+                          'bundle': (extra or {}).get('bundle_uid')}
         return True
 
     def sync(self, force=False):
@@ -363,12 +422,10 @@ class BackupService:
         blend = bpy.data.filepath
         blend_dirty = bool(bpy.data.is_dirty)
         current, sent = set(), 0
-        for img in bpy.data.images:
-            if not wants(img, blend_dirty):
-                continue
+        for img, extra in self._collect(bpy.data.images, blend_dirty):
             key = f"{blend}|{img.name_full}"
             current.add(key)
-            sent += self._send(img, key, blend, recheck)
+            sent += self._send(img, key, blend, recheck, extra)
         for key in [k for k in self.sent if k not in current]:
             self.sender.put(key, {'op': 'forget', 'key': key})
             del self.sent[key]
@@ -376,8 +433,9 @@ class BackupService:
         return sent
 
     def sync_active(self):
-        """The second, faster timer: only the images being worked on (:func:`active_images`),
-        always checksummed (catches Blender's own brushes too). Never forgets anything.
+        """The second, faster timer: only the images being worked on (:func:`active_images`;
+        a texture with layers: its whole bundle), always checksummed (catches Blender's own
+        brushes too). Never forgets anything.
         Returns the number sent, None when it has to wait (a stroke runs)."""
         if not self.running():
             return 0
@@ -386,9 +444,8 @@ class BackupService:
         blend = bpy.data.filepath
         blend_dirty = bool(bpy.data.is_dirty)
         sent = 0
-        for img in active_images():
-            if wants(img, blend_dirty):
-                sent += self._send(img, f"{blend}|{img.name_full}", blend, True)
+        for img, extra in self._collect(active_images(), blend_dirty):
+            sent += self._send(img, f"{blend}|{img.name_full}", blend, True, extra)
         self.last_active_wall = time.time()
         return sent
 
@@ -446,6 +503,7 @@ class BackupService:
             'running': running,
             'pid': self.proc.pid if running else None,
             'images': len(self.sent),
+            'bundles': len({v['bundle'] for v in self.sent.values() if v.get('bundle')}),
             'bytes': sum(v['nbytes'] for v in self.sent.values()),
             'last_sync': self.last_sync_wall,
             'last_active': self.last_active_wall,

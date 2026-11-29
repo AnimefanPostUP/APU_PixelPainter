@@ -359,7 +359,7 @@ class LayersMenu:
                           selected=lambda: bar.flyout is self.blend_flyout)
         blend.on_click = lambda: bar.toggle_flyout(self.blend_flyout, blend)
         opacity = Slider("Opacity", lambda: getattr(active(), 'opacity', 1.0), a.set_layer_opacity,
-                         value_range=(0.0, 1.0), fmt=_percent, size=(INNER - 106.0, 24.0), corner=12.0,
+                         value_range=(0.0, 1.0), fmt=_percent, size=(INNER - 106.0, 24.0), corner=12.0, radial=False,
                          key='LAYERS_OPACITY')
         props = Column([self.name_field, Row([blend, opacity], gap=6.0)], gap=5.0)
 

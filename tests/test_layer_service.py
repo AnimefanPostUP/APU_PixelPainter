@@ -60,6 +60,14 @@ class FakeImage(dict):
         self.packed_file = None
         self.is_dirty = False
         self.file_format = 'PNG'
+        self.type = 'UV_TEST'
+        self.has_data = True
+        self.alpha_mode = 'STRAIGHT'
+        self.filepath_raw = ''
+
+    @property
+    def name_full(self):
+        return self.name
 
     def update(self):
         pass
@@ -159,6 +167,9 @@ class LayerServiceTest(unittest.TestCase):
         cls.service = importlib.import_module(f'{_PACKAGE}.layers.service')
         cls.pixel_io = cls.service.pixel_io
         cls.history = importlib.import_module(f'{_PACKAGE}.core.history')
+        cls.backup = importlib.import_module(f'{_PACKAGE}.backup.service')
+        cls.restore = importlib.import_module(f'{_PACKAGE}.backup.restore')
+        cls.store_mod = importlib.import_module(f'{_PACKAGE}.backup.store')
         cls.service.register()
 
     @classmethod
@@ -349,6 +360,96 @@ class LayerServiceTest(unittest.TestCase):
         self.service._on_load_post()
         self.bpy.app.timers.run_all()
         np.testing.assert_allclose(self.tex.view()[0, 0], self.original[0, 0], atol=1e-6)
+
+
+    # ---- the texture backup: layer bundles -------------------------------------------
+
+    def _bundle_setup(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.service.add_mask(self.tex)
+        self.service.select_layer(self.tex, 1, edit_mask=False)
+        self.service.add_layer(self.tex)
+        self.service.delete_layer(self.tex)            # an orphan (kept for undo)
+        plain = self.bpy.data.images.new("Plain", 2, 2)
+        dirty = self.bpy.data.images.new("Dirty", 2, 2)
+        for img in self.bpy.data.images:
+            img.is_dirty = False
+        dirty.is_dirty = True
+        self.paint(self.service.find_image(self.service.peek(self.tex).layers[1].uid), 0, 0, (1, 0, 0, 1))
+        return plain, dirty
+
+    def test_backup_keeps_the_whole_bundle(self):
+        self._bundle_setup()
+        stack = self.service.peek(self.tex)
+        collected = self.backup.BackupService._collect(self.bpy.data.images, False)
+        names = sorted(img.name for img, _meta in collected)
+        members = sorted(self.service.find_image(u).name for u in stack.image_uids())
+        self.assertEqual(names, sorted(["Dirty", "Tex", *members]))   # no orphan, no saved image
+        metas = {img.name: meta for img, meta in collected}
+        self.assertEqual(metas["Tex"]['role'], 'composite')
+        self.assertEqual(metas["Tex"]['stack'], self.tex[self.service.STACK_KEY])
+        self.assertIsNone(metas["Dirty"])
+        self.assertEqual({metas[n]['bundle_uid'] for n in members}, {stack.uid})
+
+    def test_active_sync_sends_the_bundle_of_the_shown_texture(self):
+        self._bundle_setup()
+        collected = self.backup.BackupService._collect([self.tex], False)
+        self.assertEqual(len(collected), 1 + len(self.service.peek(self.tex).image_uids()))
+        for img in self.bpy.data.images:
+            img.is_dirty = False
+        self.assertEqual(self.backup.BackupService._collect([self.tex], False), [])   # all saved
+
+    def _write_save(self):
+        import tempfile
+        import zlib
+        root = tempfile.mkdtemp(prefix="pp_bundle_test_")
+        self.addCleanup(__import__('shutil').rmtree, root, True)
+        images = []
+        for img, meta in self.backup.BackupService._collect(self.bpy.data.images, False):
+            arr = self.pixel_io.read(img)
+            header = self.backup.image_meta(img, arr.nbytes, zlib.crc32(arr.tobytes()), "")
+            header.update(meta or {})
+            images.append((header, self.store_mod.compress(arr.tobytes())))
+        self.backup.SERVICE._root = root
+        return self.store_mod.Store(root).write_save(images, 'crash')
+
+    def test_restore_bundle_in_place(self):
+        self._bundle_setup()
+        save = self._write_save()
+        layer = self.service.find_image(self.service.peek(self.tex).layers[1].uid)
+        saved_tex = self.tex.view().copy()
+        self.paint(layer, 0, 0, (0, 0, 1, 1))                    # changed after the backup
+        self.service.delete_layer(self.tex, 1)
+        restored, errors = self.restore.restore(save['id'], "Tex")
+        self.assertEqual(errors, [])
+        self.assertEqual(restored, [self.tex])
+        stack = self.service.peek(self.tex)
+        self.assertEqual(len(stack), 2)
+        self.assertTrue(stack.layers[1].has_mask)
+        self.assertIs(self.service.find_image(stack.layers[1].uid), layer)   # the same image again
+        np.testing.assert_allclose(layer.view()[0, 0], (1, 0, 0, 1))
+        np.testing.assert_allclose(self.tex.view(), saved_tex, atol=1e-6)
+
+    def test_restore_bundle_as_copy(self):
+        self._bundle_setup()
+        save = self._write_save()
+        original = self.service.peek(self.tex)
+        restored, errors = self.restore.restore(save['id'], "Tex", as_copy=True)
+        self.assertEqual(errors, [])
+        copy = restored[0]
+        self.assertIsNot(copy, self.tex)
+        self.assertTrue(copy.name.startswith("Tex (backup"))
+        stack = self.service.peek(copy)
+        self.assertEqual([l.name for l in stack.layers], [l.name for l in original.layers])
+        self.assertNotEqual(stack.uid, original.uid)
+        self.assertFalse(set(stack.image_uids()) & set(original.image_uids()))
+        for uid in stack.image_uids():
+            img = self.service.find_image(uid)
+            self.assertTrue(img.name.startswith(copy.name + "."))
+            self.assertIs(self.service.composite_of(img), copy)
+        np.testing.assert_allclose(copy.view(), self.tex.view(), atol=1e-6)
+        self.assertEqual(len(self.service.peek(self.tex)), len(original))   # the original untouched
 
 
 if __name__ == '__main__':

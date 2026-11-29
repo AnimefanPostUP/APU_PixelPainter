@@ -7,8 +7,9 @@
 * *Backups*: the saves in the cache (newest first, up to ``pixel_painter_backup_keep``,
   1..5), each written when a Blender session with unsaved textures closed or crashed:
   *Images* lists its textures below, *Restore* restores all of them, the bin deletes it.
-* *Images*: the chosen save's textures, each with its own *Restore*; *As copy*
-  (``pixel_painter_backup_restore_copy``) always restores into new images.
+* *Images*: the chosen save's textures, each with its own *Restore*; a texture with
+  layers is one row ("+ 3 layers") and restores with its layers (``backup/bundle.py``);
+  *As copy* (``pixel_painter_backup_restore_copy``) always restores into new images.
 * *Options*: backups kept, delete after (days, 0 = never), the sync interval of all
   textures and the faster one of the image being worked on (0 = off); *Clear
   cache* (after a confirmation), *Open folder*.
@@ -19,6 +20,7 @@ import time
 import bpy
 
 from ...kit import Column, Row, Slider, TextBlock
+from ....backup import bundle as bundle_mod
 from ..style import DangerButton, PenButton, PlainGroup
 from ..icons.palettes import library_arrow, paint_trash
 from ..icons.windows import paint_backup
@@ -125,7 +127,8 @@ class BackupMenu:
         st = a.backup_status()
         if st['running']:
             clock = lambda t: time.strftime("%H:%M:%S", time.localtime(t)) if t else "pending"
-            return [f"Running (pid {st['pid']}): {st['images']} texture(s), {_megabytes(st['bytes'])}",
+            layered = f" ({st['bundles']} with layers)" if st.get('bundles') else ""
+            return [_fit(f"Running (pid {st['pid']}): {st['images']} image(s){layered}, {_megabytes(st['bytes'])}", 58),
                     f"Last sync: all {clock(st['last_sync'])}, active {clock(st['last_active'])}"]
         if a.wm_get('backup_enabled', False):
             return [_fit(st['error'] or "Starting...", 58), ""]
@@ -143,7 +146,7 @@ class BackupMenu:
             return ["", ""]
         reason = REASONS.get(save.get('reason'), save.get('reason', "?"))
         blend = bpy.path.basename(save.get('blend') or "") or "(unsaved file)"
-        n = len(save.get('images', []))
+        n = len(bundle_mod.group(save.get('images', [])))
         return [f"{_when(save)}  {reason}", _fit(f"{n} tex, {_megabytes(save.get('size'))}  {blend}", 30)]
 
     def _save_row(self, k):
@@ -167,7 +170,7 @@ class BackupMenu:
         save = self._save(k)
         if save is None:
             return
-        n = len(save.get('images', []))
+        n = len(bundle_mod.group(save.get('images', [])))
         mode = "into new images" if self.a.wm_get('backup_restore_copy', False) else "(same name + size: replaced)"
         self.bar.confirm([f"Restore {n} texture(s) from {_when(save)}", mode + "?"],
                          lambda: self.a.backup_restore(save['id']), "Restore")
@@ -182,8 +185,9 @@ class BackupMenu:
     # ---- images of the chosen save -----------------------------------------------------
 
     def _images(self):
+        """The chosen save and its rows (a texture with layers: one row, ``bundle.group``)."""
         save = self.a.backup_selected()
-        return save, (save or {}).get('images', [])
+        return save, bundle_mod.group((save or {}).get('images', []))
 
     def _images_title(self):
         save, images = self._images()
@@ -205,12 +209,11 @@ class BackupMenu:
 
     def _image_row(self, k):
         def line():
-            _save, entry = self._image(k)
-            if entry is None:
+            _save, row = self._image(k)
+            if row is None:
                 return [""]
-            exists = bpy.data.images.get(entry.get('name', '')) is not None
-            size = f"{entry.get('width')} x {entry.get('height')}"
-            return [_fit(f"{entry.get('name', '?')}  {size}{'' if exists else '  (missing)'}", 38)]
+            exists = bpy.data.images.get(row['name']) is not None
+            return [_fit(f"{bundle_mod.describe(row)}{'' if exists else '  (missing)'}", 38)]
 
         filled = lambda: self._image(k)[1] is not None
         text = TextBlock(line, size=9.0, width=212.0, color=TEXT_COLOR)
@@ -219,9 +222,9 @@ class BackupMenu:
         return Row([text, restore], gap=4.0)
 
     def restore_image(self, k):
-        save, entry = self._image(k)
-        if save is not None and entry is not None:
-            self.a.backup_restore(save['id'], entry.get('name', ''))
+        save, row = self._image(k)
+        if save is not None and row is not None:
+            self.a.backup_restore(save['id'], row['name'])
 
     # ---- options -----------------------------------------------------------------------
 

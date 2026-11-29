@@ -1046,3 +1046,53 @@ def run(target, action, index=None):
 def target_for(img):
     """The composite to edit when ``img`` is shown (its owner when a layer image is shown)."""
     return composite_of(img) or img
+
+
+# ---------------------------------------------------------------------------
+# Bundles (the texture backup, backup/bundle.py)
+# ---------------------------------------------------------------------------
+
+def bundle(img):
+    """``(composite, [(image, meta), ...])`` -- the composite first, then every layer and
+    mask image in stack order, each with its bundle metadata -- when ``img`` is a texture
+    with layers or one of its images; else None."""
+    target = composite_of(img)
+    stack = peek(target)
+    if stack is None:
+        return None
+    base = {'bundle': target.name, 'bundle_uid': stack.uid}
+    members = [(target, dict(base, role='composite', stack=_raw(target)))]
+    for layer in stack.layers:
+        for uid, role in ((layer.uid, 'layer'), (layer.mask, 'mask')):
+            member = find_image(uid) if uid else None
+            if member is not None:
+                members.append((member, dict(base, role=role, uid=uid, layer=layer.name)))
+    return target, members
+
+
+def is_orphan(img):
+    """A layer / mask image no stack uses any more (a deleted layer kept for undo)."""
+    try:
+        owner = img.get(OWNER_KEY)
+    except Exception:
+        return False
+    return bool(owner) and composite_of(img) is None
+
+
+def adopt(img, uid, stack_uid):
+    """Make ``img`` a layer / mask image of the stack ``stack_uid`` (restoring a backup)."""
+    img[UID_KEY] = uid
+    img[OWNER_KEY] = stack_uid
+    img.use_fake_user = True
+    _index[uid] = img.name
+
+
+def install_stack(target, stack_json, stack_uid):
+    """Give ``target`` the stack ``stack_json`` (restoring a backup) and merge it."""
+    target[UID_KEY] = stack_uid
+    target[STACK_KEY] = stack_json
+    _index[stack_uid] = target.name
+    _peek.pop(_key(target), None)
+    _selection.pop(stack_uid, None)
+    _index_count[0] = -1
+    refresh(target)

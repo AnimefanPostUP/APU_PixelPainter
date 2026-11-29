@@ -157,6 +157,17 @@ class LayersWindowTest(unittest.TestCase):
         item.drag_end(item.rect.cx + 1.0, item.rect.cy)
         self.assertEqual(actions.calls[-1], ('SELECT', 1))
 
+    def test_opacity_is_a_plain_slider(self):
+        menu, actions, _ = build(2)
+        slider = menu.content.find('LAYERS_OPACITY')
+        self.assertFalse(slider.use_radial)
+        r = slider.rect
+        slider.drag_begin(r.x0 + r.width * 0.25, r.cy)
+        slider.drag_update(r.x0 + r.width * 0.75, r.cy + 40.0)   # follows x along the track
+        self.assertAlmostEqual(actions.calls[-1][1], 0.75, places=2)
+        slider.drag_end(r.x0 + r.width * 0.5, r.cy)
+        self.assertAlmostEqual(actions.calls[-1][1], 0.5, places=2)
+
     def test_blend_popup_and_confirmations(self):
         menu, actions, _ = build(2)
         menu.content.find('LAYERS_BLEND').activate()

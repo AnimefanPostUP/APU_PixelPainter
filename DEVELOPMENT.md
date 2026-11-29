@@ -762,15 +762,31 @@ to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, def
   `sync_active`: only `active_images()` (Image Editor images, Texture Paint canvases),
   always checksummed, never forgets.
   Keep / days changes prune after `PRUNE_DELAY` (a dragged slider passes smaller values).
+* **Layer bundles** (`backup/bundle.py`, stdlib only; `layers.service.bundle`): a texture
+  with layers is backed up as a bundle -- the composite plus every layer and mask image,
+  each an ordinary `image` message whose metadata adds `bundle`, `bundle_uid`, `role`
+  (`composite` / `layer` / `mask`), `uid`, `layer` and, on the composite, `stack` (the
+  layer JSON); the helper and the store keep them like any metadata. `_collect` keeps
+  every member while any one of them `wants()` backing up (a save never holds half a
+  bundle), so `sync_active` sends the whole bundle of the texture being painted; the
+  bundle metadata is part of the change token (a stack edit resends the composite).
+  Layer images of deleted layers (`layers.service.is_orphan`, kept only for undo) are
+  skipped. `bundle.group` turns a save's entries into rows (one per bundle, members in
+  stack order), used by the Backup window, the settings popup and restore.
 * **Restore** (`backup/restore.py`): same name + size (and not *as copy*): pixels
   replaced through `history.begin` / `commit` (undoable); otherwise a new image (the
-  saved name, or `<name> (backup <time>)`). Operators `image.pixel_painter_backup_restore`
+  saved name, or `<name> (backup <time>)`). A bundle restores as a whole
+  (`restore_bundle`): in place, layer images are found by uid (replaced) or created, and
+  the saved stack is installed (`layers.service.adopt` / `install_stack`, then merged); as
+  a copy, every layer / mask gets a fresh uid (`bundle.remap_stack`), so the copy never
+  shares layer images with the original. Operators `image.pixel_painter_backup_restore`
   / `_delete` / `_clear` / `_sync`.
 * **UI**: the Backup window (Windows ring, outer ring after Brushes; `BackupMenu`, a body
   window like Palettes; actions in `tools/pen/actions/backup.py`) and the settings
   popup's *Backup* tab.
 * Tests: `tests/test_backup.py` (protocol, store, the helper end to end with a stand-in
-  parent process).
+  parent process), `tests/test_backup_bundle.py` (bundle rows, stack remap),
+  `tests/test_layer_service.py` (collecting bundles, restoring in place / as a copy).
 
 ## Native backend (C#)
 
