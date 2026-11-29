@@ -53,8 +53,9 @@ ICON_COLUMNS, ICON_ROWS = 8, 5
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 
 EDIT_PAGES = cb.PAGES + (('ICON', "Icon"),)
+TAB_LABELS = {'MODIFIERS': "Mods"}   # the tabs' short names (the page keeps the full one)
 PAGE_PAINTERS = {'VALUES': icon_brush, 'STROKE': icon_falloff, 'COLOR': icon_blend, 'TOOL': icon_edit,
-                 'ICON': None}
+                 'MODIFIERS': None, 'ICON': None}
 ICON_KINDS = (('tool', "Tool"), ('pixels', "Pixels"), ('blender', "Blender"))
 
 
@@ -320,7 +321,9 @@ class BrushEditMenu:
                               shown=custom, on_click=self.delete, tint=(0.85, 0.22, 0.22), tint_amount=0.55)
         buttons = Row([reset, save, move_left, move_right, delete], gap=5.0)
 
-        tabs = Row([_ShownButton(label, layout='row', size=(52.0, 26.0), font_size=8.5, key=f'CBEDIT_TAB_{page}',
+        tab_w = (INNER - 4.0 * (len(EDIT_PAGES) - 1)) / len(EDIT_PAGES)
+        tabs = Row([_ShownButton(TAB_LABELS.get(page, label), layout='row', size=(tab_w, 26.0), font_size=8.5,
+                                 key=f'CBEDIT_TAB_{page}',
                                  selected=lambda p=page: self.tab() == p,
                                  on_click=lambda p=page: self.select_tab(p),
                                  shown=lambda p=page: self.page_shown(p))
@@ -352,6 +355,8 @@ class BrushEditMenu:
         if page == 'ICON':
             return self._build_icon_page()
         rows = [self._row(spec) for spec in cb.SETTINGS if spec.page == page]
+        if page == 'MODIFIERS':
+            rows.append(self._modifier_list())
         empty = _ShownText(["This brush has no settings here."], size=9.0, width=INNER,
                            shown=lambda: not self.a.cb_keys(page))
         title = dict(cb.PAGES).get(page, page)
@@ -378,10 +383,25 @@ class BrushEditMenu:
                           selected=lambda: not a.cb_ignored(key), on_click=lambda: a.cb_toggle_ignore(key))
         return ShownRow([toggle, control, reset], gap=5.0, shown=lambda: a.cb_has(key))
 
+    def _modifier_list(self):
+        """What the brush's modifiers do: one line per modifier that is on."""
+        a = self.a
+
+        def lines():
+            found = a.modifier_summary()
+            if not found:
+                return ["No modifiers are on for this brush."]
+            return [_fit(f"{name}: {details}", 50) for name, details in found]
+        return TextBlock(lines, size=9.0, width=INNER, color=TEXT_COLOR, line_gap=1.45)
+
     def _control(self, spec):
         a = self.a
         key = spec.key
         upper = key.upper()
+        if spec.type == 'text':       # the modifiers: edited in their own window
+            return PenButton("Edit in the Modifiers Window", layout='row', size=(VALUE_W, ROW_H), font_size=8.5,
+                             key=f'CBEDIT_VALUE_{upper}', selected=lambda: a.panel_open('modifiers'),
+                             on_click=lambda: self.bar.open_window('modifiers'))
         if spec.type in ('int', 'float'):
             def set_value(v):
                 a.cb_set_value(key, v)

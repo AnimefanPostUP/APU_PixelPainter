@@ -665,8 +665,13 @@ Tools that act on a whole *element* -- a UV island or a connected mesh part
 
 ## Stroke modifiers and the gradient (`model/modifiers.py`, `ui/pen/windows/modifiers.py`)
 
-What changes from stamp to stamp, shared by every tool (WindowManager properties
-`pixel_painter_mod_*`, persisted), scaled by the tool's Modifier value M -- the *amount*
+What changes from stamp to stamp, **per tool**: every tool keeps its values (and its pen
+pressure) as JSON in `pixel_painter_<TOOL>_modifiers` -- only those differing from
+`model/modifiers.DEFAULTS`; the pen pressure falls back to the shared `pen_pressure_*` until a
+tool sets its own (`settings_service.get_tool_mod_value` / `set_tool_mod_value`; the pen
+UI's `ModifierActions.mod_get` / `mod_set`: the active tool's). A custom brush keeps them
+as its `modifiers` setting (kind `TOOL`, page `MODIFIERS`: the Brush Edit window's *Mods*
+tab lists what is on -- `model/modifiers.summary`). Scaled by the tool's Modifier value M -- the *amount*
 (`Settings.amount`; the general spacing is not scaled). `settings_service.get_modifiers`
 reads them per draw step; `StrokeTool.paint` (tools with `supports_modifiers`: the stamp
 brushes, not Line / filters / special brushes) computes each stamp's stroke distance

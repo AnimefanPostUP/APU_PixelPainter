@@ -1144,8 +1144,11 @@ class StrokeModifierTest(NativeTestCase):
             get_brush_rgb = staticmethod(lambda c: brush.color)
             get_brush_secondary_rgb = staticmethod(lambda c: brush.secondary_color)
 
+            get_tool_mod_value = staticmethod(lambda c, tool, name: mods_model.DEFAULTS.get(name))
+            pressure_settings = staticmethod(lambda c, tool: SimpleNamespace())
+
             @staticmethod
-            def get_modifiers(context, amount, primary, secondary, state):
+            def get_modifiers(context, amount, primary, secondary, state, tool_id=None):
                 return mods_model.Settings(amount=amount, gradient=(primary, secondary, None), **mods)
 
         state = {'last_paint_cx': 1, 'last_paint_cy': 4, 'last_paint_mouse': None, 'use_secondary': False,

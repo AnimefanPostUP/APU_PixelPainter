@@ -441,14 +441,67 @@ class PixelPainterSettingsService:
         except Exception:
             return []
 
-    def get_modifiers(self, context, amount, primary, secondary, state):
+    # ---- the stroke modifiers: per tool (``pixel_painter_<TOOL>_modifiers``, JSON) ----------
+
+    _decoded = {}      # text -> values (the text changes only when a value does)
+
+    def tool_modifiers(self, context, tool_id):
+        """The modifier values ``tool_id`` stores (those that differ from the defaults)."""
+        from ..model import modifiers
+        text = getattr(context.window_manager, f'pixel_painter_{tool_id}_modifiers', "") or ""
+        values = self._decoded.get(text)
+        if values is None:
+            if len(self._decoded) > 256:
+                self._decoded.clear()
+            values = self._decoded[text] = modifiers.decode(text)
+        return values
+
+    def get_tool_mod_value(self, context, tool_id, name):
+        """One modifier value of ``tool_id``: its own, else the shared property (the pen
+        pressure's, from before it was per tool), else the default."""
+        from ..model import modifiers
+        values = self.tool_modifiers(context, tool_id)
+        if name in values:
+            return values[name]
+        shared = getattr(context.window_manager, f'pixel_painter_{name}', None)
+        return shared if shared is not None else modifiers.DEFAULTS.get(name)
+
+    def set_tool_mod_value(self, context, tool_id, name, value):
+        """Store one modifier value of ``tool_id``. Values equal to the default are dropped --
+        but the pen pressure's are kept (their fallback is the shared setting, not the default)."""
+        import json
+        from ..model import modifiers
+        values = dict(self.tool_modifiers(context, tool_id))
+        values[name] = value
+        kept = {k: v for k, v in sorted(values.items())
+                if k in modifiers.DEFAULTS and (v != modifiers.DEFAULTS[k] or k.startswith('pen_pressure_'))}
+        try:
+            setattr(context.window_manager, f'pixel_painter_{tool_id}_modifiers',
+                    json.dumps(kept, separators=(',', ':')) if kept else "")
+        except Exception:
+            pass
+
+    def pressure_settings(self, context, tool_id):
+        """A stand-in for the WindowManager that ``tools/pen/pressure.from_settings`` reads:
+        the pen pressure of ``tool_id``."""
+        svc = self
+
+        class _Pressure:
+            def __getattr__(self, attr):
+                if attr.startswith('pixel_painter_pen_pressure_'):
+                    return svc.get_tool_mod_value(context, tool_id, attr[len('pixel_painter_'):])
+                raise AttributeError(attr)
+        return _Pressure()
+
+    def get_modifiers(self, context, amount, primary, secondary, state, tool_id=None):
         """The stroke modifiers for one step (:class:`model.modifiers.Settings`); ``amount``:
         the tool's Modifier value; ``state``: the stroke's (step / palette counters, the
         per-stroke random draw, the running speed)."""
         from ..model import jitter as jitter_model
         from ..model import modifiers as m
-        wm = context.window_manager
-        g = lambda name, default=None: getattr(wm, f'pixel_painter_{name}', default)
+        def g(name, default=None):
+            value = self.get_tool_mod_value(context, tool_id, name) if tool_id else None
+            return default if value is None else value
         targets = lambda prefix, names, default: [t for t in names if g(f'{prefix}_{t}', t == default)]
         pattern = jitter_model.parse(g('mod_pattern_curve', m.DEFAULT_PATTERN_TEXT)) if g('mod_pattern', False)             else None
         step = bool(g('mod_step', False))

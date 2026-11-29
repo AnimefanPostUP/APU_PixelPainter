@@ -296,6 +296,8 @@ class ModifierActions:
     def set_state(self, key, value):
         self.state[key] = value
 
+    mod_get, mod_set = wm_get, wm_set
+
     def spacing(self):
         return 'FREE'
 

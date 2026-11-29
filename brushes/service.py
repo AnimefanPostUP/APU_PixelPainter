@@ -232,7 +232,9 @@ class BrushService:
         return f'{PREFIX}{GLOBAL_CHANNEL_PROPS[channel]}{suffix}'
 
     def tool_prop(self, tool_id, key):
-        """The property of a ``tool`` setting (the falloff type)."""
+        """The property of a ``tool`` setting (the falloff type; the stroke modifiers)."""
+        if key == 'modifiers':
+            return f'{PREFIX}{tool_id}_modifiers'
         return self.registry.get(tool_id).falloff_property or falloff_model.DEFAULT_FALLOFF_PROPERTY
 
     @staticmethod
@@ -348,6 +350,8 @@ class BrushService:
                 use_global = self.registry.uses_global_default(tool_id, CHANNELS[key][0])
             return [spec.default, use_global]
         if spec.kind == cb.TOOL:
+            if spec.type == 'text':
+                return [spec.default, False]          # the modifiers: none switched on
             return [self._property_default(self.tool_prop(tool_id, key)), False]
         return [spec.default, True]
 

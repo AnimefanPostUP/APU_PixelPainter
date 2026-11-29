@@ -33,7 +33,8 @@ ID_PREFIX = 'CB'                  # custom brush ids: 'CB1', 'CB2', ... (never a
 FLOAT_TOLERANCE = 1e-4
 
 # Pages of the edit window, in order.
-PAGES = (('VALUES', "Values"), ('STROKE', "Stroke"), ('COLOR', "Color"), ('TOOL', "Tool"))
+PAGES = (('VALUES', "Values"), ('STROKE', "Stroke"), ('COLOR', "Color"), ('TOOL', "Tool"),
+         ('MODIFIERS', "Modifiers"))
 
 # Kinds (how the value reaches the tools, see brushes/service.py):
 #   'native' -- per tool properties with a use-global toggle (size, strength, jitter, spacing);
@@ -52,13 +53,13 @@ class Setting:
     label: str
     page: str
     kind: str
-    type: str                     # 'int' | 'float' | 'enum' | 'bool' | 'curve'
+    type: str                     # 'int' | 'float' | 'enum' | 'bool' | 'curve' | 'text'
     default: object = None        # None: unknown (Reset leaves it alone until saved once)
     range: Optional[Tuple[float, float]] = None
     fmt: str = ''                 # '' | 'px' | 'ms' | 'percent' | 'signed_percent' | 'deg'
     items: Tuple = ()             # enum: ((id, label), ...); empty = the property's own items
     tools: Optional[Tuple[str, ...]] = None   # only these tools (None: ``rule`` decides)
-    rule: str = 'stroke'          # 'stroke' | 'strength' | 'alpha' | 'modifier' | 'falloff' | 'color'
+    rule: str = 'stroke'          # 'stroke' | 'strength' | 'alpha' | 'modifier' | 'falloff' | 'color' | 'modifiers'
     group: str = ''               # settings sharing one use-global toggle (spacing)
 
     @property
@@ -95,6 +96,8 @@ SETTINGS = (
     Setting('falloff_curve', "Custom Curve", 'STROKE', SHARED, 'curve', None, rule='falloff'),
     # ---- Color: blend mode, Alphalock ----
     Setting('blend', "Blend", 'COLOR', SHARED, 'enum', 'MIX', rule='color'),
+    # The tool's stroke modifiers (model/modifiers.py: its values as JSON, ``<TOOL>_modifiers``).
+    Setting('modifiers', "Modifiers", 'MODIFIERS', TOOL, 'text', "", rule='modifiers'),
     Setting('protect_transparent', "Alphalock", 'COLOR', SHARED, 'bool', False),
     # ---- Tool: the settings of one tool (shared properties) ----
     Setting('spray_strength', "Spray Density", 'TOOL', SHARED, 'float', 0.1, (0.01, 1.0), 'percent',
@@ -132,6 +135,7 @@ class ToolTraits:
     uses_values: frozenset = frozenset({'strength', 'alpha'})
     has_falloff: bool = False     # its own falloff property
     paints_color: bool = False
+    modifiers: bool = False       # the stroke modifiers vary its stamps (``supports_modifiers``)
 
 
 def traits_of(tool):
@@ -140,7 +144,8 @@ def traits_of(tool):
     return ToolTraits(tool.tool_id, stroke=from_stroke,
                       uses_values=frozenset(getattr(tool, 'uses_values', ()) or ()),
                       has_falloff=bool(getattr(tool, 'falloff_property', None)),
-                      paints_color=bool(getattr(tool, 'paints_color', False)))
+                      paints_color=bool(getattr(tool, 'paints_color', False)),
+                      modifiers=bool(getattr(tool, 'supports_modifiers', False)))
 
 
 def applies(spec, traits, custom=False):
@@ -157,6 +162,8 @@ def applies(spec, traits, custom=False):
         return traits.has_falloff
     if rule == 'color':
         return traits.paints_color
+    if rule == 'modifiers':
+        return traits.modifiers
     return True
 
 
@@ -186,6 +193,8 @@ def clean_value(spec, value):
             return str(value)
         if spec.type == 'curve':
             return [tuple(p) for p in value] if value else None
+        if spec.type == 'text':
+            return str(value)
     except (TypeError, ValueError):
         return None
     return value
@@ -224,6 +233,8 @@ def format_value(spec, value):
         return next((label for item, label in spec.items if item == value), str(value).title())
     if spec.type == 'curve':
         return f"{len(value)} points"
+    if spec.type == 'text':
+        return "set" if value else "-"
     if fmt == 'percent':
         return f"{float(value) * 100:.0f}%"
     if fmt == 'signed_percent':

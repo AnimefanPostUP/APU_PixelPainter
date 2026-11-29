@@ -621,6 +621,10 @@ CUSTOM_BRUSHES = {
                     "Gray while nothing differs from the saved values."),
     'CBEDIT_MOVE_*': ("Move", "Moves the custom brush left / right in the Brushes window."),
     'CBEDIT_DELETE': ("Delete", "Deletes the custom brush (asks first). Its tool gets its own settings back."),
+    'CBEDIT_TAB_MODIFIERS': ("Modifiers", "The brush's stroke modifiers: which are on and what they do. A custom "
+                                          "brush keeps its tool's modifiers (Save / Reset like its other settings)."),
+    'CBEDIT_VALUE_MODIFIERS': ("Modifiers", "Opens the Modifiers window: it edits this brush's (its tool's) "
+                                            "modifiers."),
     'CBEDIT_TAB_*': ("Page", "Shows a group of the brush's settings."),
     'CBEDIT_GLOBAL_*': ("Global / Own",
                         "Global: the brush uses the shared value (changing it changes it for every tool "

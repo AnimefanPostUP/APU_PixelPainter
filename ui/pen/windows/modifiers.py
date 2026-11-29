@@ -110,15 +110,15 @@ def _button(key, painter, on_click, tint, **kwargs):
 
 def _knob(a, label, tag, name, lo, hi, fmt, tint, integer=True, key=None, **kwargs):
     def set_value(v):
-        a.wm_set(name, int(round(v)) if integer else round(float(v), 3))
-    return Knob(label, tag=tag, value=lambda: a.wm_get(name, lo), on_value=set_value, value_range=(lo, hi),
+        a.mod_set(name, int(round(v)) if integer else round(float(v), 3))
+    return Knob(label, tag=tag, value=lambda: a.mod_get(name, lo), on_value=set_value, value_range=(lo, hi),
                 integer=integer, fmt=fmt, size=CELL, tint=tint, fill_color=(*tint, 1.0),
                 key=key or 'MOD_' + name.upper().removeprefix('MOD_'), **kwargs)
 
 
 def _toggle(a, key, name, painter, tint, default=False):
-    on = lambda: bool(a.wm_get(name, default))
-    return _button(key, painter, lambda: a.wm_set(name, not on()), tint, selected=on)
+    on = lambda: bool(a.mod_get(name, default))
+    return _button(key, painter, lambda: a.mod_set(name, not on()), tint, selected=on)
 
 
 # The modifiers by group: (group label, tint, ((page id, label), ...)).
@@ -277,8 +277,8 @@ def page_header(a, title, page_id, switch, on):
     if switch is None:
         top = TextBlock([title], size=10.0, width=PAGE_WIDTH, color=TEXT_COLOR)
     else:
-        lit = lambda: bool(a.wm_get(switch, False))
-        button = SwitchButton(lit, lambda: a.wm_set(switch, not lit()), key=f'MOD_{page_id}')
+        lit = lambda: bool(a.mod_get(switch, False))
+        button = SwitchButton(lit, lambda: a.mod_set(switch, not lit()), key=f'MOD_{page_id}')
         top = Row([TextBlock([title], size=10.0, width=PAGE_WIDTH - SWITCH_W - GAP, color=TEXT_COLOR), button],
                   gap=GAP)
     return Column([top, StatusLine(on, key=f'MOD_{page_id}_STATE')], gap=3.0)
@@ -296,7 +296,7 @@ def build_modifiers_window(bar):
     columns, by group (Stroke, Shape, Color, Random; each in its color) -- a tap shows that
     one's settings on the right."""
     a = bar.actions
-    wm_on = lambda name: (lambda: bool(a.wm_get(name, False)))
+    wm_on = lambda name: (lambda: bool(a.mod_get(name, False)))
 
     def page():
         value = a.get_state('pen_modifiers_page')
@@ -314,16 +314,16 @@ def build_modifiers_window(bar):
     def slider(key, label, name, lo, hi, fmt, tint, integer=True, enabled=True, value=None, on_value=None,
                value_range=None):
         def set_value(v):
-            a.wm_set(name, int(round(v)) if integer else round(float(v), 3))
-        return Slider(label, value or (lambda: a.wm_get(name, lo)), on_value or set_value,
+            a.mod_set(name, int(round(v)) if integer else round(float(v), 3))
+        return Slider(label, value or (lambda: a.mod_get(name, lo)), on_value or set_value,
                       value_range=value_range or (lo, hi), step=1 if integer else None, fmt=fmt,
                       size=(W, SLIDER_H), corner=SLIDER_H * 0.5, fill_color=(*tint, 1.0), font_size=9.0,
                       enabled=enabled, key=key)
 
     def toggle(key, label, name, tint, width=W, default=False, enabled=True):
-        on = lambda: bool(a.wm_get(name, default))
+        on = lambda: bool(a.mod_get(name, default))
         return PenButton(label, layout='row', size=(width, BUTTON_H), font_size=9.0, key=key, tint=tint,
-                         selected=on, enabled=enabled, on_click=lambda: a.wm_set(name, not on()))
+                         selected=on, enabled=enabled, on_click=lambda: a.mod_set(name, not on()))
 
     def action(key, label, on_click, tint, width=W, painter=None, **kwargs):
         return PenButton(label, painter=painter, layout='row', size=(width, BUTTON_H), font_size=9.0, key=key,
@@ -331,16 +331,16 @@ def build_modifiers_window(bar):
 
     def choices(key, name, items, default, tint, enabled=True, title=None):
         """A single choice as one connected switch (the chosen option lit)."""
-        switch = Segmented([(f'{key}_{item}', label, (lambda i=item: a.wm_get(name, default) == i),
-                             (lambda i=item: a.wm_set(name, i)), enabled) for item, label, _desc in items],
+        switch = Segmented([(f'{key}_{item}', label, (lambda i=item: a.mod_get(name, default) == i),
+                             (lambda i=item: a.mod_set(name, i)), enabled) for item, label, _desc in items],
                            width=W, height=BUTTON_H, tint=tint)
         return [caption(title), switch] if title else [switch]
 
     def flags(items, tint, title=None, enabled=None):
         """Several on / off options as one connected switch: ``[(key, label, property, default)]``."""
         def item(key, label, name, default):
-            on = lambda: bool(a.wm_get(name, default))
-            return key, label, on, (lambda: a.wm_set(name, not on())), enabled
+            on = lambda: bool(a.mod_get(name, default))
+            return key, label, on, (lambda: a.mod_set(name, not on())), enabled
         switch = Segmented([item(*i) for i in items], width=W, height=BUTTON_H, tint=tint)
         return [caption(title), switch] if title else [switch]
 
@@ -428,17 +428,17 @@ def build_modifiers_window(bar):
     def range_slider(channel):
         on = wm_on(f'mod_jit_{channel}')
         if channel == 'hue':
-            return Slider("Range", lambda: a.wm_get('mod_jit_hue_range', 30.0),
-                          lambda v: a.wm_set('mod_jit_hue_range', round(float(v), 1)), value_range=(0.0, m.HUE_RANGE),
+            return Slider("Range", lambda: a.mod_get('mod_jit_hue_range', 30.0),
+                          lambda v: a.mod_set('mod_jit_hue_range', round(float(v), 1)), value_range=(0.0, m.HUE_RANGE),
                           fmt=lambda v: f"± {int(round(v))}°", size=(range_w, SLIDER_H), corner=SLIDER_H * 0.5,
                           fill_color=(*J, 1.0), font_size=9.0, enabled=on, key='MOD_JIT_HUE_RANGE')
         name = f'mod_jit_{channel}_range'
-        return Slider("Range", lambda: a.wm_get(name, 0.25), lambda v: a.wm_set(name, round(float(v), 3)),
+        return Slider("Range", lambda: a.mod_get(name, 0.25), lambda v: a.mod_set(name, round(float(v), 3)),
                       value_range=(0.0, 1.0), fmt=lambda v: f"± {v * 100:.0f}%", size=(range_w, SLIDER_H),
                       corner=SLIDER_H * 0.5, fill_color=(*J, 1.0), font_size=9.0, enabled=on,
                       key=f'MOD_JIT_{channel.upper()}_RANGE')
 
-    place_on = lambda: bool(a.wm_get('mod_jit_place', True))
+    place_on = lambda: bool(a.mod_get('mod_jit_place', True))
     radius = Slider("Radius", a.jitter, lambda v: a.set_jitter(int(round(v))), value_range=a.jitter_range, step=1,
                     fmt=lambda v: a.jitter_text(v), size=(range_w, SLIDER_H), corner=SLIDER_H * 0.5,
                     fill_color=(*J, 1.0), font_size=9.0, enabled=lambda: place_on() and a.spacing_uses_value(),
@@ -456,7 +456,7 @@ def build_modifiers_window(bar):
         *choices('MOD_DITHER_PATTERN', 'mod_dither_pattern', m.DITHER_PATTERNS, 'CHECKER', J, enabled=dither_on,
                  title="Pattern"),
         slider('MOD_DITHER_LEVEL', "Level (Bayer)", 'mod_dither_level', 0.0, 1.0, percent, J, integer=False,
-               enabled=lambda: dither_on() and a.wm_get('mod_dither_pattern', 'CHECKER') == 'BAYER'),
+               enabled=lambda: dither_on() and a.mod_get('mod_dither_pattern', 'CHECKER') == 'BAYER'),
         toggle('MOD_DITHER_INVERT', "Inverted (the other pixels)", 'mod_dither_invert', J, enabled=dither_on),
     ]
 
@@ -490,7 +490,7 @@ def build_modifiers_window(bar):
         *choices('MOD_PALETTE_MODE', 'mod_palette_mode', m.PALETTE_MODES, 'ALONG', C, enabled=palette_on,
                  title="A color"),
         slider('MOD_PALETTE_LENGTH', "Per color", 'mod_palette_length', *m.PALETTE_LENGTH, px, C,
-               enabled=lambda: palette_on() and a.wm_get('mod_palette_mode', 'ALONG') == 'ALONG'),
+               enabled=lambda: palette_on() and a.mod_get('mod_palette_mode', 'ALONG') == 'ALONG'),
     ]
 
     # ---- Random (per stroke) -------------------------------------------------------------------
@@ -505,7 +505,7 @@ def build_modifiers_window(bar):
                            ('strength', "Strength"), ('alpha', "Alpha"))],
     ]
 
-    positive = lambda name: (lambda: float(a.wm_get(name, 0.0) or 0.0) > 0.0)
+    positive = lambda name: (lambda: float(a.mod_get(name, 0.0) or 0.0) > 0.0)
     specs = {   # page: (icon, on, title, rows, scaled by M)
         'SPACING': (paint_increment, None, "Spacing", spacing_rows, False),
         'PATTERN': (paint_pattern, pattern_on, "Pattern", pattern_rows, True),
@@ -548,8 +548,12 @@ def build_modifiers_window(bar):
         note = TextBlock(lambda p=page_id, s=scaled: note_lines(p, s), size=8.5, width=PAGE_WIDTH)
         pages.append(ShownColumn([heading, *rows, note], gap=GAP + 2.0, shown=lambda p=page_id: page() == p))
     content = Row([Column(blocks, gap=GAP), Column(pages, gap=0.0)], gap=10.0, align='top')
-    return WindowGroup("Modifiers", content, tint=TINT_MODIFIERS, painter=paint_modifiers,
-                       title_indent=TITLE_INDENT)
+    def title():                 # the modifiers are the active tool's own
+        try:
+            return f"Modifiers: {a.registry.get(a.active_tool()).label}"
+        except Exception:
+            return "Modifiers"
+    return WindowGroup(title, content, tint=TINT_MODIFIERS, painter=paint_modifiers, title_indent=TITLE_INDENT)
 
 
 def build_gradient_window(bar):

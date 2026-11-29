@@ -30,8 +30,9 @@ icons = importlib.import_module(f'{_PACKAGE}.ui.pen.icons.custom_brushes')
 
 class FakeTool:
     def __init__(self, tool_id, label, uses=('strength', 'alpha'), falloff=None, paints=True, stroke=True,
-                 global_defaults=('size', 'strength', 'alpha')):
+                 global_defaults=('size', 'strength', 'alpha'), modifiers=False):
         self.tool_id = tool_id
+        self.supports_modifiers = modifiers
         self.label = label
         self.uses_values = frozenset(uses)
         self.falloff_property = falloff
@@ -59,7 +60,7 @@ class FakeRegistry:
 
 
 TOOLS = FakeRegistry([
-    FakeTool('CIRCLE', "Circle", falloff='pixel_painter_circle_falloff'),
+    FakeTool('CIRCLE', "Circle", falloff='pixel_painter_circle_falloff', modifiers=True),
     FakeTool('SMOOTH', "Smooth", uses=('strength', 'modifier'), falloff='pixel_painter_smooth_falloff',
              paints=False),
     FakeTool('SELECT', "Select", stroke=False),
@@ -89,6 +90,7 @@ def make_wm():
         values[f'{tool}_spacing_distance'] = 1
         values[f'{tool}_spacing_interval'] = 100
         values[f'{tool}_spacing_constant'] = False
+        values[f'{tool}_modifiers'] = ""
     for name, value in values.items():
         setattr(wm, p + name, value)
     return wm
@@ -362,6 +364,23 @@ class CustomBrushTest(unittest.TestCase):
         self.assertEqual(wm.pixel_painter_falloff_hardness, 0.0)
         self.assertTrue(self.svc.is_global(self.ctx, 'falloff_hardness'))
         self.assertFalse(self.svc.changed(self.ctx))
+
+    def test_brush_keeps_its_modifiers(self):
+        wm = self.h.wm
+        settings = self.h.service.settings
+        self.assertIn('modifiers', cb.keys_for(cb.traits_of(TOOLS.get('CIRCLE')), True))
+        self.assertNotIn('modifiers', cb.keys_for(cb.traits_of(TOOLS.get('SMOOTH')), True))   # no stamps to vary
+        brush = self._create()
+        settings.set_tool_mod_value(self.ctx, 'CIRCLE', 'mod_fade', True)
+        own = wm.pixel_painter_CIRCLE_modifiers
+        self.assertIn('mod_fade', own)
+        self.assertTrue(self.svc.changed(self.ctx))
+        self.svc.save(self.ctx)
+        self.h.select('CIRCLE')                                        # the built-in tool: its own modifiers
+        self.assertEqual(wm.pixel_painter_CIRCLE_modifiers, "")
+        self.svc.activate(self.ctx, brush.id, self.h.select)           # the brush's come back
+        self.assertEqual(wm.pixel_painter_CIRCLE_modifiers, own)
+        self.assertTrue(settings.get_tool_mod_value(self.ctx, 'CIRCLE', 'mod_fade'))
 
     def test_switch_between_custom_brushes(self):
         wm = self.h.wm

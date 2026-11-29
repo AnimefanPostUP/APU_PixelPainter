@@ -434,3 +434,115 @@ class Settings:
         return Stamp(color, max(0.0, min(1.0, strength * factors['strength'])),
                      max(0.0, min(1.0, alpha * factors['alpha'])), modifier * factors['modifier'],
                      factors['size'], edge)
+
+
+# ---- per tool: the values, their defaults, a summary ------------------------------------------
+
+def _defaults():
+    d = {
+        'mod_pattern': False, 'mod_pattern_curve': DEFAULT_PATTERN_TEXT, 'mod_pattern_length': 16,
+        'mod_fade': False, 'mod_fade_in': 24, 'mod_fade_out_after': 96, 'mod_fade_out': 0,
+        'mod_speed': False, 'mod_speed_max': 2000, 'mod_speed_invert': False,
+        'mod_scatter': 1, 'mod_jit_place': True,
+        'mod_dither': False, 'mod_dither_pattern': 'CHECKER', 'mod_dither_level': 0.5, 'mod_dither_invert': False,
+        'mod_edge': False,
+        'mod_step': False, 'mod_step_count': 4, 'mod_step_pingpong': False, 'mod_step_flip': False,
+        'mod_palette': False, 'mod_palette_mode': 'ALONG', 'mod_palette_length': 8,
+        'mod_random': False,
+        'pen_pressure_size': False, 'pen_pressure_strength': False, 'pen_pressure_alpha': False,
+        'pen_pressure_modifier': False, 'pen_pressure_min': 0.0,
+    }
+    for t in PATTERN_TARGETS:
+        d[f'mod_pattern_{t}'] = t == 'strength'
+    for t in FADE_TARGETS:
+        d[f'mod_fade_{t}'] = t == 'strength'
+    for t in SPEED_TARGETS:
+        d[f'mod_speed_{t}'] = t == 'size'
+    even = jitter.format_points(COLOR_CURVE_DEFAULT)
+    for c in JITTER_CHANNELS:
+        d[f'mod_jit_{c}'] = False
+        d[f'mod_jit_{c}_range'] = 30.0 if c == 'hue' else 0.25
+        d[f'mod_jit_{c}_curve'] = even
+    for c in RANDOM_CHANNELS:
+        d[f'mod_random_{c}'] = 0.0
+    return d
+
+
+DEFAULTS = _defaults()     # every per-tool modifier value (and the pen pressure's)
+
+
+def is_tool_value(name):
+    """A per-tool modifier value (stored in the tool's ``<TOOL>_modifiers``)."""
+    return name in DEFAULTS
+
+
+def decode(text):
+    """The values stored in a tool's ``<TOOL>_modifiers`` text (only known ones)."""
+    import json
+    try:
+        data = json.loads(text) if text else {}
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if k in DEFAULTS}
+
+
+def encode(values):
+    """The text of ``values`` -- only those that differ from the defaults."""
+    import json
+    kept = {k: v for k, v in sorted(values.items()) if k in DEFAULTS and v != DEFAULTS[k]}
+    return json.dumps(kept, separators=(',', ':')) if kept else ""
+
+
+def summary(get):
+    """``[(name, details), ...]`` of the modifiers ``get(name)`` switches on (the Brush Edit
+    window's Modifiers tab)."""
+    out = []
+    labels = {'size': "Size", 'strength': "Strength", 'alpha': "Alpha", 'modifier': "M"}
+
+    def targets(prefix, names):
+        return ", ".join(labels[t] for t in names if get(f'{prefix}_{t}'))
+
+    if get('mod_pattern'):
+        out.append(("Pattern", f"{targets('mod_pattern', PATTERN_TARGETS) or 'nothing'}, every "
+                               f"{int(get('mod_pattern_length'))} px"))
+    if get('mod_fade'):
+        parts = [f"in {int(get('mod_fade_in'))} px"] if get('mod_fade_in') else []
+        if get('mod_fade_out'):
+            parts.append(f"out after {int(get('mod_fade_out_after'))} px over {int(get('mod_fade_out'))} px")
+        out.append(("Fade", f"{', '.join(parts) or 'no length'} ({targets('mod_fade', FADE_TARGETS)})"))
+    if get('mod_speed'):
+        out.append(("By Speed", f"{targets('mod_speed', SPEED_TARGETS) or 'nothing'} "
+                                f"{'more' if get('mod_speed_invert') else 'less'} up to {int(get('mod_speed_max'))} px/s"))
+    pressure = ", ".join(labels[c] for c in ('size', 'strength', 'alpha', 'modifier') if get(f'pen_pressure_{c}'))
+    if pressure:
+        out.append(("Pen Pressure", pressure))
+    channels = []
+    for c in JITTER_CHANNELS:
+        if get(f'mod_jit_{c}'):
+            r = get(f'mod_jit_{c}_range')
+            channels.append(f"{JITTER_LABELS[c]} ± {int(round(r))}°" if c == 'hue'
+                            else f"{JITTER_LABELS[c]} ± {r * 100:.0f}%")
+    if int(get('mod_scatter') or 1) > 1:
+        channels.append(f"Scatter x {int(get('mod_scatter'))}")
+    if not get('mod_jit_place'):
+        channels.append("no Place")
+    if channels:
+        out.append(("Jitter", ", ".join(channels)))
+    if get('mod_dither'):
+        pattern = get('mod_dither_pattern')
+        out.append(("Dither", "Checker" if pattern == 'CHECKER' else f"Bayer {get('mod_dither_level') * 100:.0f}%"))
+    if get('mod_edge'):
+        out.append(("Edge Color", "the other color at the stamps' edge"))
+    if get('mod_step'):
+        extra = [x for x, on in (("Ping-Pong", get('mod_step_pingpong')), ("Flip", get('mod_step_flip'))) if on]
+        out.append(("Step", f"1 / {int(get('mod_step_count'))}" + (f", {', '.join(extra)}" if extra else "")))
+    if get('mod_palette'):
+        mode = dict((m, label) for m, label, _d in PALETTE_MODES).get(get('mod_palette_mode'), "")
+        out.append(("Palette", mode + (f", {int(get('mod_palette_length'))} px" if get('mod_palette_mode') == 'ALONG'
+                                       else "")))
+    if get('mod_random'):
+        ranges = [JITTER_LABELS.get(c, c.title()) for c in RANDOM_CHANNELS if get(f'mod_random_{c}')]
+        out.append(("Random", ", ".join(ranges) or "no range"))
+    return out

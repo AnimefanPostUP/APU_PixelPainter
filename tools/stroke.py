@@ -240,16 +240,16 @@ class StrokeTool(ToolBase):
     def _advance_modifiers(self, ctx):
         """After a stroke that painted: Step moves the gradient position on, Palette (one color
         per stroke) takes the next color (model/modifiers.py)."""
-        state, wm = ctx.state, ctx.wm
+        state = ctx.state
         if not (self.supports_modifiers and state.get('mod_painted')):
             return
         state['mod_painted'] = False
-        if getattr(wm, 'pixel_painter_mod_step', False):
+        g = lambda name: ctx.settings.get_tool_mod_value(ctx.context, self.tool_id, name)   # this tool's
+        if g('mod_step'):
             state['mod_step_index'], state['mod_step_dir'] = modifier_model.step_next(
-                state.get('mod_step_index', 0), state.get('mod_step_dir', 1),
-                getattr(wm, 'pixel_painter_mod_step_count', 4), getattr(wm, 'pixel_painter_mod_step_pingpong', False))
-        if getattr(wm, 'pixel_painter_mod_palette', False) and \
-                getattr(wm, 'pixel_painter_mod_palette_mode', 'ALONG') == 'STROKE':
+                state.get('mod_step_index', 0), state.get('mod_step_dir', 1), g('mod_step_count'),
+                g('mod_step_pingpong'))
+        if g('mod_palette') and g('mod_palette_mode') == 'STROKE':
             state['mod_palette_index'] = int(state.get('mod_palette_index', 0)) + 1
 
     def _reset_stroke_state(self, ctx):
@@ -342,7 +342,8 @@ class StrokeTool(ToolBase):
         # Apply the button-specific modifier so tools reading wm.pixel_painter_modifier see it.
         set_if_changed(wm, 'pixel_painter_modifier', float(modifier))
         if self.uses_pen_pressure:
-            radius, strength, alpha_opacity, modifier = pen_pressure.from_settings(wm, state).apply(
+            radius, strength, alpha_opacity, modifier = pen_pressure.from_settings(
+                settings.pressure_settings(context, mode), state).apply(
                 radius, strength, alpha_opacity, modifier)
         env = DrawEnvironment(
             context=context,
@@ -420,7 +421,7 @@ class StrokeTool(ToolBase):
         if self.supports_modifiers and self.respects_pixel_spacing:
             try:
                 mods = settings.get_modifiers(context, modifier, settings.get_brush_rgb(context),
-                                              settings.get_brush_secondary_rgb(context), state)
+                                              settings.get_brush_secondary_rgb(context), state, mode)
             except Exception:
                 mods = None
             if mods is not None and not mods.active:
@@ -446,11 +447,12 @@ class StrokeTool(ToolBase):
             # Jitter: every stamp lands at random near its place on the path (model/jitter.py);
             # its radius scaled by the Modifier value like every modifier.
             jitter = settings.get_tool_jitter(context, mode)
-            if not getattr(wm, 'pixel_painter_mod_jit_place', True):
+            if self.supports_modifiers and not settings.get_tool_mod_value(context, mode, 'mod_jit_place'):
                 jitter = 0                  # the place jitter switched off (Modifiers > Jitter)
             if jitter > 0 and self.supports_modifiers:
                 jitter = int(round(jitter * max(0.0, min(1.0, modifier))))
-            scatter = int(getattr(wm, 'pixel_painter_mod_scatter', 1) or 1) if self.supports_modifiers else 1
+            scatter = int(settings.get_tool_mod_value(context, mode, 'mod_scatter') or 1) \
+                if self.supports_modifiers else 1
             if jitter > 0 and scatter > 1:
                 # Scatter: every stamp several times, each jittered on its own.
                 many = [p for p in env.interpolation_steps() for _k in range(scatter)]

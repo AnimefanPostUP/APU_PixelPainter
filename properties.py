@@ -163,103 +163,13 @@ def _jitter_property(name):
 
 
 def _modifier_properties():
-    """The stroke modifiers (model/modifiers.py) and the gradient's distribution curve: shared
-    by every tool, scaled by the tool's Modifier value (M)."""
-    m = modifier_model
-
-    def flag(name, description, default=False):
-        return bpy.props.BoolProperty(name=name, description=description, default=default, update=_persist)
-
-    def count(name, description, lo, hi, default):
-        return bpy.props.IntProperty(name=name, description=description, min=lo, max=hi, default=default,
-                                     update=_persist)
-
-    def factor(name, description, default=0.0):
-        return _factor(name, default, description=description, update=_persist)
-
-    def curve(name, description, default):
-        return bpy.props.StringProperty(name=name, description=description + ' ("x,y;x,y")', default=default,
-                                        update=_persist)
-
-    def choice(name, items, default):
-        return bpy.props.EnumProperty(name=name, items=[(i, label, desc) for i, label, desc in items],
-                                      default=default, update=_persist)
-
-    props = {
-        'gradient_curve': curve("Gradient Distribution", "The mix from the primary (0) to the secondary color (1): "
-                                "Step along the gradient, Edge Color from a stamp's center to its edge",
-                                m.DEFAULT_GRADIENT_TEXT),
-        # pattern
-        'mod_pattern': flag("Pattern", "Stamps follow a pattern along the stroke"),
-        'mod_pattern_curve': curve("Pattern", "The pattern over its length: x = along it, y = the factor",
-                                   m.DEFAULT_PATTERN_TEXT),
-        'mod_pattern_length': count("Pattern Length", "Pixels of stroke the pattern spans (then repeats)",
-                                    *m.PATTERN_LENGTH, 16),
-        # fade
-        'mod_fade': flag("Fade", "The stroke ramps up at its start and down after a length"),
-        'mod_fade_in': count("Fade In", "Pixels of stroke over which it ramps up (0 = none)", *m.FADE_LENGTH, 24),
-        'mod_fade_out_after': count("Fade Out After", "Pixels of stroke before it starts to fade out",
-                                    *m.FADE_LENGTH, 96),
-        'mod_fade_out': count("Fade Out", "Pixels of stroke over which it ramps down (0 = none)", *m.FADE_LENGTH, 0),
-        # by speed
-        'mod_speed': flag("By Speed", "Faster strokes get less size / strength / alpha / M"),
-        'mod_speed_max': count("Speed", "Pixels per second at which the effect is complete", *m.SPEED_RANGE, 2000),
-        'mod_speed_invert': flag("Speed: Inverted", "Faster strokes get more instead of less"),
-        # shape and place
-        'mod_scatter': count("Scatter", "Stamps per spacing step, each jittered on its own (needs a jitter "
-                                        "radius)", 1, 8, 1),
-        'mod_dither': flag("Dither", "Stamps paint only the pixels of a dither pattern"),
-        'mod_dither_pattern': choice("Dither Pattern", m.DITHER_PATTERNS, 'CHECKER'),
-        'mod_dither_level': factor("Dither Level", "The share of pixels the Bayer pattern keeps", 0.5),
-        'mod_dither_invert': flag("Dither: Inverted", "The other pixels of the pattern"),
-        # color
-        'mod_edge': flag("Edge Color", "Inside every stamp the color shifts toward the other color at its outer "
-                                       "pixels (the gradient's distribution)"),
-        'mod_step': flag("Step", "Every stroke paints the gradient's color at a position that moves on after it"),
-        'mod_step_count': count("Step Size 1 / x", "The position moves on by 1 / x of the gradient per stroke",
-                                *m.STEP_COUNT, 4),
-        'mod_step_pingpong': flag("Step: Ping-Pong", "Back and forth instead of starting over"),
-        'mod_step_flip': flag("Step: Flip", "Start at the secondary color instead of the primary"),
-        'mod_palette': flag("Palette", "Stamps take the active palette's colors"),
-        'mod_palette_mode': choice("Palette Mode", m.PALETTE_MODES, 'ALONG'),
-        'mod_palette_length': count("Palette Length", "Pixels of stroke per palette color (Along)",
-                                    *m.PALETTE_LENGTH, 8),
-        # random per stroke
-        'mod_random': flag("Random", "Every stroke starts with random offsets of its color, size, strength, "
-                                     "alpha"),
-        'mod_random_hue': bpy.props.FloatProperty(
-            name="Random Hue", description="Each stroke shifts its hue by up to this many degrees",
-            min=0.0, max=m.HUE_RANGE, default=0.0, update=_persist),
-    }
-    # Jitter per channel: on / off, its range, its distribution curve (the place: its radius is
-    # per tool, only the switch here).
-    props['mod_jit_place'] = flag("Jitter: Place", "Stamps land at random around the stroke (the radius)", True)
-    even = jitter_model.format_points(m.COLOR_CURVE_DEFAULT)
-    for channel in m.JITTER_CHANNELS:
-        label = m.JITTER_LABELS[channel]
-        props[f'mod_jit_{channel}'] = flag(f"Jitter: {label}", f"Every stamp shifts its {label.lower()} at random")
-        if channel == 'hue':
-            props['mod_jit_hue_range'] = bpy.props.FloatProperty(
-                name="Hue Jitter", description="Stamps shift their hue by up to this many degrees",
-                min=0.0, max=m.HUE_RANGE, default=30.0, update=_persist)
-        else:
-            props[f'mod_jit_{channel}_range'] = factor(f"{label} Jitter",
-                                                       f"Stamps shift their {label.lower()} by up to this much", 0.25)
-        props[f'mod_jit_{channel}_curve'] = curve(f"{label} Jitter Distribution",
-                                                  "How big the shifts are: x = the shift's size, y = how likely", even)
-    for target in m.PATTERN_TARGETS:
-        props[f'mod_pattern_{target}'] = flag(f"Pattern: {target.title()}", f"The pattern scales the {target}",
-                                              target == 'strength')
-    for target in m.FADE_TARGETS:
-        props[f'mod_fade_{target}'] = flag(f"Fade: {target.title()}", f"The fade scales the {target}",
-                                           target == 'strength')
-    for target in m.SPEED_TARGETS:
-        props[f'mod_speed_{target}'] = flag(f"By Speed: {target.title()}", f"The speed scales the {target}",
-                                            target == 'size')
-    for channel in ('saturation', 'value', 'size', 'strength', 'alpha'):
-        props[f'mod_random_{channel}'] = factor(f"Random {channel.title()}",
-                                                f"Each stroke changes its {channel} by up to this much")
-    return props
+    """The gradient's distribution curve (shared). The stroke modifiers themselves are per tool:
+    ``<TOOL>_modifiers`` (:func:`_tool_properties`; values: ``model/modifiers.DEFAULTS``)."""
+    return {'gradient_curve': bpy.props.StringProperty(
+        name="Gradient Distribution",
+        description="The mix from the primary (0) to the secondary color (1): Step along the gradient, Edge Color "
+                    "from a stamp's center to its edge (\"x,y;x,y\")",
+        default=modifier_model.DEFAULT_GRADIENT_TEXT, update=_persist)}
 
 
 def _spacing_value_properties(prefix, name):
@@ -699,6 +609,11 @@ def _tool_properties(tool):
             props[short] = _factor(nice, default, update=_persist)
     # Spacing: its own mode and values per tool (unless 'spacing_per_tool' is off).
     props[f'{tool.tool_id}_spacing'] = _spacing_mode_property(f"{tool.label} Spacing")
+    # The stroke modifiers of the tool (model/modifiers.py): its values that differ from the
+    # defaults, as JSON (the Modifiers window edits the active tool's; custom brushes keep them).
+    props[f'{tool.tool_id}_modifiers'] = bpy.props.StringProperty(
+        name=f"{tool.label} Modifiers", description="The tool's stroke modifiers (JSON)", default="",
+        update=_persist)
     props.update(_spacing_value_properties(f'{tool.tool_id}_', f"{tool.label}"))
     return props
 
@@ -793,9 +708,10 @@ def reset_tool_settings(wm):
     wm.pixel_painter_spacing_per_tool = True
     wm.pixel_painter_jitter = 0
     wm.pixel_painter_jitter_curve = jitter_model.DEFAULT_TEXT
-    for name, prop in _modifier_properties().items():
+    wm.pixel_painter_gradient_curve = modifier_model.DEFAULT_GRADIENT_TEXT
+    for tool in TOOLS:                       # every tool's modifiers back to the defaults
         try:
-            setattr(wm, f'pixel_painter_{name}', prop.keywords.get('default'))
+            setattr(wm, f'pixel_painter_{tool.tool_id}_modifiers', "")
         except Exception:
             pass
     wm.pixel_painter_modifier = 0.5
