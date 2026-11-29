@@ -276,6 +276,45 @@ def _base_pixels(key, buf, w, h, plan):
     return buf
 
 
+def _was_reset(key, buf, w, h):
+    """``buf`` lost what this image's steps painted: it differs from the pixels recorded at
+    its stamp (:data:`_current`) inside a box one of its steps changed."""
+    known = _current.get(key)
+    if known is None or known.size != buf.size:
+        return False
+    view, ref = buf.reshape(h, w, 4), known.reshape(h, w, 4)
+    for step in steps.values():
+        if step.image_key != key or step.size != (w, h):
+            continue
+        y0, y1, x0, x1 = step.region
+        if not np.array_equal(view[y0:y1, x0:x1], ref[y0:y1, x0:x1]):
+            return True
+    return False
+
+
+def _restore_if_reset(img, key):
+    """An undo / redo that did not change the image's stamp may still have re-read it: a
+    step changed something else of the image (its fake user when a layer is deleted /
+    merged, a mask added ...) and Blender reloads it from the packed data *of that step* --
+    older than its stamp, since an image is packed only when created / saved. Then the
+    pixels recorded at the stamp go back in. Only for an image without unsaved edits
+    (``is_dirty``: a re-read one has none), so a stroke of Blender's own brushes stays."""
+    try:
+        if img.is_dirty:
+            return False
+        w, h = img.size
+        buf = _pixels(img)
+    except Exception:
+        return False
+    if buf.size != w * h * 4 or not _was_reset(key, buf, w, h):
+        return False
+    pixels = _current[key].copy()
+    img.pixels.foreach_set(pixels)
+    _refresh_display(img)
+    pixel_io.invalidate()
+    return True
+
+
 def apply_transition(buf, w, h, plan):
     """Write the boxes of ``plan`` (see :func:`transition`) into the flat RGBA ``buf``.
     False (``buf`` untouched) when a step was recorded at another image size."""
@@ -383,6 +422,7 @@ def _on_undo_redo_post(*_args):
         new = img.get(STAMP_KEY)
         old = _applied[key]
         if new == old:
+            _restore_if_reset(img, key)
             continue
         plan = transition(key, old, new)
         w, h = img.size

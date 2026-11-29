@@ -1013,6 +1013,39 @@ class LayerServiceTest(unittest.TestCase):
             self.assertEqual(present(), [x < n for x in range(3)], f"redo to {n}")
         np.testing.assert_allclose(self.tex.view()[1, :3], [(1, 0, 1, 1)] * 3)
 
+    def test_undo_that_rereads_an_unchanged_layer_gets_its_pixels_back(self):
+        """Undoing a step that did not paint the layer (Delete Layer: only its fake user
+        changed) still re-reads it in Blender -- from the packed data of that step, older
+        than its stamp. The pixels recorded at the stamp go back in (seen in Blender 4.2)."""
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        layer = self.target_paint_image()
+        self.paint(layer, 1, 1, (1.0, 0.0, 1.0, 1.0))
+        stamp = layer.get(self.history.STAMP_KEY)
+        snap = self.snapshot(self.tex)
+        painted = layer.view().copy()
+        self.service.delete_layer(self.tex)
+        self.put_back(self.tex, snap)                       # the undo: the stack is back ...
+        layer[self.history.STAMP_KEY] = stamp               # ... same stamp ...
+        layer._px[:] = 0.0                                  # ... but re-read from the old packed data
+        layer.is_dirty = False
+        self.history._on_undo_redo_post()
+        self.service._on_undo_redo_post()
+        self.bpy.app.timers.run_all()
+        np.testing.assert_allclose(layer.view(), painted)
+        np.testing.assert_allclose(self.tex.view()[1, 1], (1, 0, 1, 1))
+
+    def test_unchanged_stamp_keeps_blenders_own_strokes(self):
+        """An image with unsaved edits (``is_dirty``) after an undo was not re-read: a
+        stroke of Blender's own brushes in it stays."""
+        self.service.enable(self.tex)
+        layer = self.target_paint_image()
+        self.paint(layer, 1, 1, (1.0, 0.0, 1.0, 1.0))
+        layer._px.reshape(3, 4, 4)[1, 1] = (0.0, 1.0, 0.0, 1.0)   # a native stroke over it
+        layer.is_dirty = True
+        self.history._on_undo_redo_post()
+        np.testing.assert_allclose(layer.view()[1, 1], (0, 1, 0, 1))
+
     def test_redo_of_enable_keeps_the_background(self):
         self.service.enable(self.tex)
         base = self.target_paint_image()
@@ -1053,6 +1086,31 @@ class LayerServiceTest(unittest.TestCase):
         self.service.apply_layers(self.tex)                                # refuses too
         self.assertTrue(self.service.has_layers(self.tex))
         np.testing.assert_allclose(self.tex.view(), saved)
+
+    def test_missing_layer_message_names_its_texture(self):
+        """After an undo every texture is merged again: the message says which one."""
+        self.service.enable(self.tex)
+        lost = self.service.find_image(self.service.peek(self.tex).layers[0].uid)
+        self.bpy.data.images._items.remove(lost)
+        self.service._on_undo_redo_post()
+        self.bpy.app.timers.run_all()
+        self.assertTrue(self.service.STATUS['text'].startswith("'Tex': the image of layer 'Background'"),
+                        self.service.STATUS['text'])
+        self.assertEqual(self.service.STATUS['level'], 'ERROR')
+
+    def test_leftover_layer_image_with_layers_is_a_texture_of_its_own(self):
+        """A layer image whose texture is gone (a restored copy deleted) that got layers
+        itself: its stale owner mark goes (enable and repair)."""
+        self.service.enable(self.tex)
+        base = self.target_paint_image()
+        base[self.service.OWNER_KEY] = "gone-texture"               # its texture was deleted
+        self.service.enable(base)
+        self.assertNotIn(self.service.OWNER_KEY, base)
+        other = self.bpy.data.images.new("Other", 4, 3)
+        self.service.enable(other)
+        other[self.service.OWNER_KEY] = "gone-texture"
+        self.service.repair()
+        self.assertNotIn(self.service.OWNER_KEY, other)
 
     def test_refresh_merges_without_the_missing_layer(self):
         self.service.enable(self.tex)

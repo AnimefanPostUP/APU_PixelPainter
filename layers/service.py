@@ -385,12 +385,15 @@ def _cache_for(target, stack):
     return cache, True
 
 
-def _missing_text(cache):
+def _missing_text(cache, target=None):
+    """Why ``target`` was not merged -- naming the texture: after an undo / a load every
+    texture with layers is merged again, so the message may be about another one."""
     names = ", ".join(f"'{n}'" for n in cache.missing[:3]) + (" ..." if len(cache.missing) > 3 else "")
+    tex = f"'{target.name}': " if target is not None else ""
     if cache.unsaved:
-        return (f"The pixels of {names} were not saved in this file. The texture keeps its "
+        return (f"{tex}the pixels of layer {names} were not saved in this file. The texture keeps its "
                 f"pixels (nothing merged); Refresh merges without them")
-    return (f"Layer image missing / unreadable: {names}. The texture keeps its pixels "
+    return (f"{tex}the image of layer {names} is missing / unreadable. The texture keeps its pixels "
             f"(nothing merged); Refresh merges without it")
 
 
@@ -398,7 +401,7 @@ def _upload(target, cache):
     """Write the merged result into the texture -- never an incomplete one (a layer's
     image missing): then the texture keeps its pixels. True when written."""
     if cache.missing:
-        set_error(_missing_text(cache))
+        set_error(_missing_text(cache, target))
         return False
     try:
         target.pixels.foreach_set(cache.result.reshape(-1))
@@ -498,7 +501,7 @@ def merged_pixels(target):
         return None
     cache, _built = _cache_for(target, stack)
     if cache.missing:
-        set_error(_missing_text(cache))
+        set_error(_missing_text(cache, target))
         return None
     return cache.result.copy()
 
@@ -712,12 +715,23 @@ def _no_pixels_reason(img):
 # Operations (``target`` = the composite; index = position in the stack, 0 = bottom)
 # ---------------------------------------------------------------------------
 
+def _drop_stale_owner(img):
+    """``img`` was a layer / mask image of a texture that is gone (deleted, or a restored
+    copy removed): it is a texture of its own now -- the old owner mark goes."""
+    try:
+        if img.get(OWNER_KEY) and (composite_of(img) is None or _raw(img)):
+            del img[OWNER_KEY]
+    except Exception:
+        pass
+
+
 def enable(target):
     """Give ``target`` layers: its pixels become the *Background* layer."""
     if has_layers(target):
         return peek(target)
     if not _editable(target):
         return None
+    _drop_stale_owner(target)
     with _Op():
         stack = LayerStack(uid=_ensure_uid(target))
         base = _new_image(target, stack, _image_name(target, ls.BASE_NAME), pixels=pixel_io.read(target))
@@ -1830,6 +1844,8 @@ def repair():
         if stack is None:
             continue
         refs = storage.images(target)
+        if not is_protected(target) and target.get(OWNER_KEY) and find_image(str(target.get(OWNER_KEY))) is None:
+            del target[OWNER_KEY]                          # its old texture is gone
         if is_protected(target):                          # linked: nothing can change, claim its ids
             for uid in [stack.uid, *stack.image_uids()]:
                 if uid:
