@@ -170,6 +170,11 @@ class IconSet:
             return None
         try:
             img = bpy.data.images.load(path, check_existing=True)
+            # A leading '.' hides the datablock from Blender's image lists (and our
+            # own pickers); with no users it is also never saved into the .blend.
+            hidden = "." + os.path.basename(path)
+            if img.name != hidden:
+                img.name = hidden
             if hasattr(img, 'alpha_mode'):
                 img.alpha_mode = 'PREMUL'
             tex = gpu.texture.from_image(img)
