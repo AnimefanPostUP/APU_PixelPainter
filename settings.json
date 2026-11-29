@@ -302,7 +302,7 @@
   "pixel_painter_global_strength_rmb": 0.2268606573343277,
   "pixel_painter_grid_opacity": 0.03387096896767616,
   "pixel_painter_grid_show": false,
-  "pixel_painter_help_enabled": true,
+  "pixel_painter_help_enabled": false,
   "pixel_painter_help_opacity": 0.949999988079071,
   "pixel_painter_help_placement": "FIXED",
   "pixel_painter_help_size": 0.6899999976158142,

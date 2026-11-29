@@ -192,3 +192,4 @@ settings.json
 # The user's curve presets (pen UI curve windows)
 curve_presets.json
 curve_presets.json.tmp
+settings.json
