@@ -83,11 +83,11 @@ class PixelPainterSaveImageOperator(Operator):
 
     @classmethod
     def poll(cls, context):
-        return blender_utils.get_paint_image(context) is not None
+        return blender_utils.get_display_image(context) is not None
 
     def execute(self, context):
         wm = context.window_manager
-        image = blender_utils.get_paint_image(context)
+        image = blender_utils.get_display_image(context)   # with layers: the merged texture
         if image is None:
             self.report({'WARNING'}, "No image to save")
             return {'CANCELLED'}

@@ -273,13 +273,16 @@ def start_paste_preview(state, region, anchor_center, source_box):
 
 
 def _blit_pending(context, state, region, dest_box, message):
-    space = context.space_data
+    from ...layers import service as layers
+    image = blender_utils.get_paint_image(context)   # with layers: the active layer
+    if image is None or not layers.check_paintable(image):
+        return None
     blend = blender_utils.get_brush_blend_mode(context)
     strength = float(getattr(context.window_manager, 'pixel_painter_active_strength', 1.0))
-    history.begin(space.image)
-    new_box = blit_region(space.image, region, dest_box[0], dest_box[1],
+    history.begin(image)
+    new_box = blit_region(image, region, dest_box[0], dest_box[1],
                           dest_box=dest_box, blend=blend, opacity=strength)
-    history.commit(space.image, message)
+    history.commit(image, message)
     return new_box
 
 
@@ -343,7 +346,7 @@ def toggle_stencil_mode(context, state):
             selection_box = state.get('selection_box')
             space = context.space_data
             if selection_box is not None and space and space.image:
-                region = extract_region(space.image, selection_box)
+                region = extract_region(blender_utils.get_paint_image(context), selection_box)
 
     if region is None:
         return False

@@ -168,7 +168,7 @@ class PixelPainterSettingsService:
         """Read RGB from image pixel coordinates and return `(r,g,b)` or None."""
         try:
             from . import blender_utils
-            img = blender_utils.get_paint_image(context)
+            img = blender_utils.get_display_image(context)   # with layers: the merged color
             if img is None:
                 return None
             from . import pixel_io

@@ -4,6 +4,7 @@
 from bpy.types import Operator
 
 from ...core.state import STATE
+from ...utils import blender_utils
 from . import geometry as ops
 
 
@@ -33,7 +34,7 @@ class PixelPainterSelectionCopyOperator(Operator):
         space = context.space_data
         if selection_box is None or not space or not space.image:
             return {'CANCELLED'}
-        STATE['selection_clipboard'] = ops.extract_region(space.image, selection_box)
+        STATE['selection_clipboard'] = ops.extract_region(blender_utils.get_paint_image(context), selection_box)
         center = ops.box_center(selection_box)
         if STATE['selection_clipboard'] is not None and center is not None:
             ops.start_paste_preview(STATE, STATE['selection_clipboard'], center, selection_box)

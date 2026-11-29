@@ -51,6 +51,11 @@ WINDOWS = {
     'HELP_PANEL': ("Help",
                    "Help mode is on while this window is open: point at anything to see what it does.",
                    "Placement, size and opacity of the help box are set here."),
+    'LAYERS_PANEL': ("Layers",
+                     "Paint on layers above the texture, to work without destroying what is below "
+                     "or to keep details apart. The texture always shows the merged result.",
+                     "Each layer has its blend mode, opacity, lock and an optional mask.",
+                     "Apply keeps the merged texture and removes the layers."),
     'BACKUP_PANEL': ("Backup",
                      "A helper program keeps the unsaved textures in memory and writes them to disk "
                      "when Blender closes or crashes.",
@@ -176,8 +181,8 @@ MENU = {
              "Tap: grid on / off. Drag up / down: its opacity.",
              "The number is the opacity in percent."),
     'WINDOWS': ("Windows",
-                "Opens the Windows ring: Settings, Mask, View, Color, Palettes, Filling, Special "
-                "and Backup.",
+                "Opens the Windows ring: Settings, Mask, View, Color, Palettes, Filling, Special, "
+                "Backup and Layers.",
                 "Keep the pen down, slide onto an entry and lift -- or lift and tap one."),
     'WINDOW_RING': ("Windows Ring", "Tap a window to open / close it; tap outside to close the ring."),
     'RING_SETTINGS': ("Settings", "Opens the settings window."),
@@ -188,6 +193,7 @@ MENU = {
     'RING_EXTRAS': ("Filling", "Opens the Filling window: Fill, Edges and AO on whole islands / parts."),
     'RING_BRUSHES': ("Special", "Opens the special brushes: Particles, Rust, Noise Blur, Pull, Repair."),
     'RING_BACKUP': ("Backup", "Opens the texture backup window."),
+    'RING_LAYERS': ("Layers", "Opens the Layers window: paint on layers, merge them into the texture."),
 }
 
 # ---- color selector ----------------------------------------------------------------------
@@ -355,6 +361,46 @@ LIBRARY = {
     'LIB_DELETE_*': ("Delete", "Removes this palette from the library (asks first)."),
 }
 
+# ---- Layers ------------------------------------------------------------------------------
+
+LAYERS = {
+    'LAYERS_ENABLE': ("Enable Layers",
+                      "Gives the texture layers: its pixels become the Background layer, new layers "
+                      "go above it.", "The texture keeps showing (and saving) the merged result."),
+    'LAYERS_ADD': ("New Layer", "Adds an empty layer above the active one and paints on it."),
+    'LAYERS_DUPLICATE': ("Duplicate", "Copies the active layer (with its mask) above it."),
+    'LAYERS_UP': ("Move Up", "Moves the active layer one step up."),
+    'LAYERS_DOWN': ("Move Down", "Moves the active layer one step down."),
+    'LAYERS_MERGE_DOWN': ("Merge Down",
+                          "Merges the active layer into the one below (its mode, opacity and mask applied)."),
+    'LAYERS_DELETE': ("Delete Layer", "Deletes the active layer (undoable)."),
+    'LAYERS_NAME': ("Layer Name", "Tap to rename the active layer."),
+    'LAYERS_BLEND': ("Layer Mode", "How the active layer mixes with the layers below it. Tap for the list."),
+    'LAYERS_BLEND_*': ("Layer Mode", "Tap to use this blend mode for the active layer."),
+    'LAYERS_OPACITY': ("Layer Opacity", "How strongly the active layer shows."),
+    'LAYERS_PAGE_UP': ("Scroll Up", "Shows the layers further up."),
+    'LAYERS_PAGE_DOWN': ("Scroll Down", "Shows the layers further down."),
+    'LAYERS_VISIBLE_*': ("Show / Hide", "Shows or hides the layer in the texture.",
+                         "Hidden layers cannot be painted."),
+    'LAYERS_LOCK_*': ("Lock", "Locks the layer's pixels: nothing paints on it."),
+    'LAYERS_ROW_*': ("Layer", "Tap to paint on this layer.",
+                     "Drag it up or down to change the order: a line shows where it lands."),
+    'LAYERS_MASK_*': ("Layer Mask",
+                      "Tap to paint the mask (black hides, white shows); tap again to paint the layer.",
+                      "Without a mask: tap to add one."),
+    'LAYERS_ADD_MASK': ("Add Mask", "Adds a white mask (everything shown) and starts painting it."),
+    'LAYERS_EDIT_MASK': ("Edit Mask", "Paint the mask instead of the layer: black hides, white shows."),
+    'LAYERS_USE_MASK': ("Use Mask", "Turns the mask on / off without deleting it."),
+    'LAYERS_INVERT_MASK': ("Invert Mask", "Swaps shown and hidden parts."),
+    'LAYERS_APPLY_MASK': ("Apply Mask", "Bakes the mask into the layer's transparency and removes it."),
+    'LAYERS_DELETE_MASK': ("Delete Mask", "Removes the mask: the whole layer shows again."),
+    'LAYERS_MERGE_VISIBLE': ("Merge Visible", "Merges every visible layer into one; hidden layers stay."),
+    'LAYERS_FLATTEN': ("Flatten", "Merges everything into a single layer (hidden layers are dropped; asks first)."),
+    'LAYERS_APPLY': ("Apply Layers",
+                     "Finishes: the texture keeps the merged result, the layers are removed (asks first).",
+                     "Undo brings the layers back."),
+}
+
 # ---- Backup ------------------------------------------------------------------------------
 
 BACKUP = {
@@ -420,7 +466,8 @@ def build_catalog(actions):
     """The pen UI's :class:`~.kit.HelpCatalog`; ``actions`` is the ``PenBarTool`` (for the
     tool list and the Settings properties)."""
     catalog = HelpCatalog()
-    for table in (WINDOWS, FRAME, MENU, COLOR, MASK, VIEW, FILLING, SPECIAL, CURVES, LIBRARY, BACKUP, SETTINGS):
+    for table in (WINDOWS, FRAME, MENU, COLOR, MASK, VIEW, FILLING, SPECIAL, CURVES, LIBRARY, BACKUP, LAYERS,
+                  SETTINGS):
         catalog.update(table)
 
     def tool_key(key):

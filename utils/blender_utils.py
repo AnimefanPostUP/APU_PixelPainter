@@ -10,8 +10,22 @@ def get_space_img(context):
 
 
 def get_paint_image(context):
-    """Image being painted: the Image Editor's image, or the 3D Viewport's
-    texture paint canvas (single-image mode canvas or active material slot)."""
+    """Image being painted: the shown texture (:func:`get_display_image`) -- or, when it
+    has layers (``layers/service.py``), its active layer / that layer's mask."""
+    img = get_display_image(context)
+    if img is None:
+        return None
+    from ..layers import service as layers   # late import: the service imports utils
+    try:
+        return layers.paint_target(img)
+    except Exception:
+        return img
+
+
+def get_display_image(context):
+    """Image shown: the Image Editor's image, or the 3D Viewport's texture paint
+    canvas (single-image mode canvas or active material slot). With layers this is the
+    composite (the merged result)."""
     space = getattr(context, 'space_data', None)
     if space is None:
         return None

@@ -1,0 +1,1048 @@
+"""Texture layers, Blender side.
+
+A texture with layers (the *composite*) stores its :class:`~model.layer_stack.LayerStack`
+as JSON in an ID property. Every layer -- and every layer mask -- is an image of its own
+(same size and color space, a fake user, packed into the .blend on save), found by a uid
+ID property. The composite's pixels are always the merged result, so materials, the
+Image Editor and saving keep using the texture as before: the finished texture.
+
+* **Painting**: :func:`paint_target` turns the shown texture into the image the tools
+  paint (the active layer, or its mask while *Edit Mask* is on); ``get_paint_image``
+  (``utils/blender_utils.py``) goes through it, so every tool paints on the active layer
+  without knowing about layers. A locked or hidden layer cannot be painted
+  (:func:`block_reason`, checked by the stroke / Filling / selection paths).
+* **Merging**: every upload of a layer's pixels (``utils/pixel_io.py`` calls
+  :func:`on_upload`) re-merges only the box that changed: the layers' pixels are cached
+  (one composite at a time), the changed box is found by comparing with the cache.
+  Structural edits, undo / redo and file loads re-merge the whole texture (:func:`refresh`).
+* **Undo**: pixel edits of layers are ordinary history steps of the layer images
+  (``core/history.py``). Structural edits (add, delete, order, opacity, modes, merges)
+  push a global undo step, which restores the stack JSON; images of removed layers are
+  only orphaned (no fake user), so undoing a removal finds them again. The active layer
+  and Edit Mask are session state (:data:`_selection`): undo does not jump between layers.
+"""
+
+import time
+
+import bpy
+import numpy as np
+from bpy.app.handlers import persistent
+
+from ..model import layer_stack as ls
+from ..model.layer_stack import OWNER_KEY, STACK_KEY, UID_KEY, Layer, LayerStack
+from ..paint import layer_composite as lc
+from ..utils import pixel_io
+
+STATUS = {'text': "", 'time': 0.0}   # last message (the Layers window's status line)
+PUSH_DELAY = 0.5                     # seconds without changes before a slider's undo step
+
+
+def set_status(text):
+    STATUS['text'] = str(text or "")
+    STATUS['time'] = time.time()
+
+
+def _key(img):
+    try:
+        return img.session_uid
+    except Exception:
+        return id(img)
+
+
+# ---------------------------------------------------------------------------
+# Images by uid
+# ---------------------------------------------------------------------------
+
+_index = {}            # uid -> image name
+_index_count = [-1]    # len(bpy.data.images) at the last rebuild (missing uids: no rebuild meanwhile)
+
+
+def uid_of(img):
+    try:
+        value = img.get(UID_KEY)
+    except Exception:
+        return None
+    return str(value) if value else None
+
+
+def _rebuild_index():
+    _index.clear()
+    for img in bpy.data.images:
+        uid = uid_of(img)
+        if uid:
+            _index[uid] = img.name
+    _index_count[0] = len(bpy.data.images)
+
+
+def find_image(uid):
+    """The image carrying ``uid``, or None."""
+    if not uid:
+        return None
+    name = _index.get(uid)
+    if name is not None:
+        img = bpy.data.images.get(name)
+        if img is not None and uid_of(img) == uid:
+            return img
+    elif _index_count[0] == len(bpy.data.images):
+        return None      # known missing, no image added / removed since
+    _rebuild_index()
+    name = _index.get(uid)
+    return bpy.data.images.get(name) if name else None
+
+
+def _ensure_uid(img):
+    uid = uid_of(img)
+    if not uid:
+        uid = ls.new_uid()
+        img[UID_KEY] = uid
+    _index[uid] = img.name
+    return uid
+
+
+# ---------------------------------------------------------------------------
+# Stacks
+# ---------------------------------------------------------------------------
+
+_peek = {}         # composite key -> (raw json, stack)
+_selection = {}    # stack uid -> (active layer uid, edit mask): session state, survives undo
+
+
+def _raw(img):
+    try:
+        return img.get(STACK_KEY)
+    except Exception:
+        return None
+
+
+def _apply_selection(stack):
+    sel = _selection.get(stack.uid)
+    if sel is None:
+        return stack
+    index = stack.index_of(sel[0])
+    if index is not None:
+        stack.active = index
+        stack.edit_mask = bool(sel[1]) and stack.layers[index].has_mask
+    return stack
+
+
+def has_layers(img):
+    return img is not None and bool(_raw(img))
+
+
+def peek(img):
+    """The stack of the composite ``img`` (shared, read only), or None."""
+    if img is None:
+        return None
+    raw = _raw(img)
+    if not raw:
+        return None
+    key = _key(img)
+    hit = _peek.get(key)
+    if hit is None or hit[0] != raw:
+        hit = (raw, LayerStack.from_json(raw))
+        _peek[key] = hit
+    stack = hit[1]
+    return _apply_selection(stack) if stack is not None else None
+
+
+def load(img):
+    """A private copy of ``img``'s stack to edit (then :func:`_store`), or None."""
+    raw = _raw(img)
+    stack = LayerStack.from_json(raw) if raw else None
+    return _apply_selection(stack) if stack is not None else None
+
+
+def _store(img, stack):
+    img[STACK_KEY] = stack.to_json()
+    layer = stack.active_layer
+    if layer is not None:
+        _selection[stack.uid] = (layer.uid, stack.edit_mask)
+
+
+def composite_of(img):
+    """The composite ``img`` belongs to: itself for a composite, the owner for a layer or
+    mask image, else None."""
+    if img is None:
+        return None
+    if _raw(img):
+        return img
+    try:
+        owner = img.get(OWNER_KEY)
+    except Exception:
+        return None
+    if not owner:
+        return None
+    target = find_image(str(owner))
+    stack = peek(target)
+    if stack is None or uid_of(img) not in stack.image_uids():
+        return None
+    return target
+
+
+def layer_of(img):
+    """``(composite, stack, index, is_mask)`` of a layer / mask image, or None."""
+    target = composite_of(img)
+    if target is None or target is img:
+        return None
+    stack = peek(target)
+    uid = uid_of(img)
+    for i, layer in enumerate(stack.layers):
+        if uid == layer.uid:
+            return target, stack, i, False
+        if uid == layer.mask:
+            return target, stack, i, True
+    return None
+
+
+def paint_target(img):
+    """The image the tools paint when ``img`` is shown: its active layer (or that layer's
+    mask while editing it); ``img`` itself without layers."""
+    stack = peek(img)
+    if stack is None:
+        return img
+    layer = stack.active_layer
+    uid = layer.mask if stack.editing_mask() else layer.uid
+    return find_image(uid) or img
+
+
+def block_reason(img):
+    """Why ``img`` may not be painted (a locked / hidden layer, or a composite whose layer
+    image is missing), or None."""
+    if img is None:
+        return None
+    if _raw(img):
+        return "This texture's layer image is missing (use Refresh / Apply in Layers)"
+    found = layer_of(img)
+    if found is None:
+        return None
+    _target, stack, index, _is_mask = found
+    layer = stack.layers[index]
+    if layer.locked:
+        return f"Layer '{layer.name}' is locked"
+    if not layer.visible:
+        return f"Layer '{layer.name}' is hidden"
+    return None
+
+
+def check_paintable(img):
+    """True when ``img`` may be painted; else the reason goes to the status line."""
+    reason = block_reason(img)
+    if reason:
+        set_status(reason)
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Merging into the composite
+# ---------------------------------------------------------------------------
+
+class _Cache:
+    """The layer / mask pixels of one composite (``(h, w, 4)`` float32 each), the mask
+    values and the merged result."""
+
+    def __init__(self, key, size):
+        self.key = key
+        self.size = size
+        self.pixels = {}     # uid -> rgba (layers and masks)
+        self.masks = {}      # mask uid -> (h, w) visibility
+        self.result = None
+
+
+_cache = None
+_busy = [0]   # > 0: pixel writes of a running layer operation (no incremental merge)
+
+
+def invalidate():
+    global _cache
+    _cache = None
+
+
+def _read(img, w, h):
+    arr = pixel_io.read(img)
+    return arr.reshape(h, w, 4) if arr.size == w * h * 4 else None
+
+
+def _parts(stack, cache, box=None):
+    sl = (slice(box[0], box[1]), slice(box[2], box[3])) if box else (slice(None), slice(None))
+    parts = []
+    for layer in stack.layers:
+        if not layer.visible or layer.opacity <= 0.0:
+            continue
+        px = cache.pixels.get(layer.uid)
+        if px is None:
+            continue
+        mask = cache.masks.get(layer.mask) if (layer.mask and layer.mask_enabled) else None
+        parts.append((px[sl], layer.blend, layer.opacity, None if mask is None else mask[sl]))
+    return parts
+
+
+def _merge(stack, cache, box=None):
+    parts = _parts(stack, cache, box)
+    if not parts:
+        w, h = cache.size
+        shape = (box[1] - box[0], box[3] - box[2], 4) if box else (h, w, 4)
+        return np.zeros(shape, dtype=np.float32)
+    return lc.composite(parts)
+
+
+def _cache_for(target, stack):
+    """``(cache, built)`` for ``target`` (rebuilt when it was another texture / size)."""
+    global _cache
+    key, size = _key(target), tuple(target.size)
+    if _cache is not None and _cache.key == key and _cache.size == size:
+        return _cache, False
+    cache = _Cache(key, size)
+    w, h = size
+    for layer in stack.layers:
+        for uid in (layer.uid, layer.mask):
+            img = find_image(uid) if uid else None
+            if img is None or tuple(img.size) != size:
+                continue
+            px = _read(img, w, h)
+            if px is None:
+                continue
+            cache.pixels[uid] = px
+            if uid == layer.mask:
+                cache.masks[uid] = lc.mask_values(px)
+    cache.result = _merge(stack, cache)
+    _cache = cache
+    return cache, True
+
+
+def _upload(target, cache):
+    try:
+        target.pixels.foreach_set(cache.result.reshape(-1))
+        target.update()
+        target.update_tag()   # the 3D Viewport re-renders (EEVEE / Workbench keep old samples)
+    except Exception:
+        pass
+
+
+_SAME = 0.6 / 255.0   # 8-bit textures store the merged floats rounded
+
+
+def _matches(target, cache):
+    """The texture already holds the merged result (a file just loaded)."""
+    try:
+        current = pixel_io.read(target)
+    except Exception:
+        return False
+    return current.size == cache.result.size and np.allclose(current, cache.result.reshape(-1), atol=_SAME)
+
+
+def on_upload(img, arr):
+    """``pixel_io`` uploaded ``arr`` into ``img``: re-merge the box that changed when
+    ``img`` is a layer or a mask."""
+    if _busy[0]:
+        return
+    found = layer_of(img)
+    if found is None:
+        return
+    target, stack, _index_, _is_mask = found
+    w, h = target.size
+    if tuple(img.size) != (w, h) or arr.size != w * h * 4:
+        return
+    cache, built = _cache_for(target, stack)
+    uid = uid_of(img)
+    old = cache.pixels.get(uid)
+    if old is None:
+        invalidate()
+        cache, built = _cache_for(target, stack)
+        _upload(target, cache)
+        return
+    new = arr.reshape(h, w, 4)
+    box = lc.changed_box(old, new)
+    if box is not None:
+        sl = (slice(box[0], box[1]), slice(box[2], box[3]))
+        old[sl] = new[sl]
+        if uid in cache.masks:
+            cache.masks[uid][sl] = lc.mask_values(new[sl])
+        cache.result[sl] = _merge(stack, cache, box)
+    if box is not None or built:
+        _upload(target, cache)
+
+
+def refresh(target, only_if_changed=False):
+    """Merge the whole texture again (after structural edits, undo, loading).
+    ``only_if_changed``: leave a texture that already shows the result untouched (so a
+    freshly loaded file does not count as modified)."""
+    invalidate()
+    stack = peek(target)
+    if stack is None:
+        return
+    cache, _built = _cache_for(target, stack)
+    if only_if_changed and _matches(target, cache):
+        return
+    _upload(target, cache)
+    pixel_io._tag_redraw()
+
+
+def remerge(target):
+    """Merge again from the cached layer pixels (only the stack's settings changed)."""
+    stack = peek(target)
+    if stack is None:
+        return
+    cache, built = _cache_for(target, stack)
+    if not built:
+        cache.result = _merge(stack, cache)
+    _upload(target, cache)
+    pixel_io._tag_redraw()
+
+
+def refresh_all(only_if_changed=True):
+    for img in list(bpy.data.images):
+        if _raw(img):
+            try:
+                refresh(img, only_if_changed)
+            except Exception:
+                pass
+
+
+def merged_pixels(target):
+    """The merged ``(h, w, 4)`` result of ``target`` (a copy)."""
+    stack = peek(target)
+    if stack is None:
+        return None
+    cache, _built = _cache_for(target, stack)
+    return cache.result.copy()
+
+
+# ---------------------------------------------------------------------------
+# Undo
+# ---------------------------------------------------------------------------
+
+_later = {'message': None, 'time': 0.0}
+
+
+def _push_now(message):
+    from ..core import history
+    _later['message'] = None
+    history.push_undo(message)
+
+
+def _flush_later():
+    message = _later['message']
+    if message is None:
+        return None
+    if time.monotonic() - _later['time'] < PUSH_DELAY:
+        return 0.15
+    _push_now(message)
+    return None
+
+
+def _push_later(message):
+    """One undo step after a run of changes (a dragged slider)."""
+    _later['message'] = message
+    _later['time'] = time.monotonic()
+    if not bpy.app.timers.is_registered(_flush_later):
+        bpy.app.timers.register(_flush_later, first_interval=PUSH_DELAY)
+
+
+def _commit(target, stack, message, later=False, pixels_changed=True):
+    _store(target, stack)
+    if pixels_changed:
+        refresh(target)
+    else:
+        remerge(target)
+    if later:
+        _push_later(message)
+    else:
+        _push_now(message)
+
+
+def _write_history(img, arr, message):
+    """Write ``arr`` (flat) into a layer / mask image as its own pixel history step (the
+    Blender step is pushed by the structural edit)."""
+    from ..core import history
+    history.begin(img)
+    pixel_io.write(img, arr)
+    history.commit(img, message, push=False)
+
+
+# ---------------------------------------------------------------------------
+# Images of layers
+# ---------------------------------------------------------------------------
+
+def _image_name(target, layer_name, mask=False):
+    return f"{target.name}.{layer_name}{'.mask' if mask else ''}"
+
+
+def _new_image(target, stack, name, pixels=None, fill=(0.0, 0.0, 0.0, 0.0)):
+    """A layer / mask image for ``target`` (same size, color space and depth)."""
+    w, h = target.size
+    img = bpy.data.images.new(name, w, h, alpha=True, float_buffer=bool(target.is_float))
+    try:
+        img.colorspace_settings.name = target.colorspace_settings.name
+    except Exception:
+        pass
+    try:
+        img.generated_color = fill     # what a regenerated buffer would be
+    except Exception:
+        pass
+    if pixels is None:
+        pixels = np.tile(np.asarray(fill, dtype=np.float32), w * h)
+    img.pixels.foreach_set(np.ascontiguousarray(pixels, dtype=np.float32).reshape(-1))
+    img.update()
+    img.use_fake_user = True
+    img[OWNER_KEY] = stack.uid
+    uid = ls.new_uid()
+    img[UID_KEY] = uid
+    _index[uid] = img.name
+    return img
+
+
+def _orphan(uid):
+    """Drop an image the stack no longer uses: no fake user (gone after saving and
+    reopening), but still there for undo."""
+    img = find_image(uid)
+    if img is not None:
+        try:
+            img.use_fake_user = False
+        except Exception:
+            pass
+
+
+class _Op:
+    """A layer operation: no incremental merge while it writes pixels, no stroke buffer."""
+
+    def __enter__(self):
+        pixel_io.end_stroke()
+        _busy[0] += 1
+        return self
+
+    def __exit__(self, *exc):
+        _busy[0] -= 1
+        return False
+
+
+def _editable(target):
+    if target is None:
+        set_status("No texture")
+        return False
+    if getattr(target, 'library', None) is not None:
+        set_status("Linked textures cannot have layers")
+        return False
+    w, h = target.size
+    if w == 0 or h == 0:
+        set_status("The texture has no pixels (missing file?)")
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Operations (``target`` = the composite; index = position in the stack, 0 = bottom)
+# ---------------------------------------------------------------------------
+
+def enable(target):
+    """Give ``target`` layers: its pixels become the *Background* layer."""
+    if has_layers(target):
+        return peek(target)
+    if not _editable(target):
+        return None
+    with _Op():
+        stack = LayerStack(uid=_ensure_uid(target))
+        base = _new_image(target, stack, _image_name(target, ls.BASE_NAME), pixels=pixel_io.read(target))
+        stack.insert(Layer(uid=uid_of(base), name=ls.BASE_NAME), 0)
+        _commit(target, stack, "Enable Layers")
+    set_status("Layers on: paint on the new layers, the texture shows the result")
+    return stack
+
+
+def add_layer(target, name=None):
+    stack = load(target)
+    if stack is None:
+        stack = enable(target)
+        stack = load(target) if stack is not None else None
+    if stack is None or not _editable(target):
+        return
+    if not stack.can_add():
+        set_status(f"At most {ls.MAX_LAYERS} layers")
+        return
+    with _Op():
+        name = stack.unique_name(name) if name else stack.next_name()
+        img = _new_image(target, stack, _image_name(target, name))
+        stack.insert(Layer(uid=uid_of(img), name=name))
+        _commit(target, stack, "Add Layer")
+    set_status(f"Added '{name}'")
+
+
+def duplicate_layer(target, index=None):
+    stack = load(target)
+    if stack is None or not stack.can_add():
+        return
+    index = stack.active if index is None else index
+    src = stack.layers[index]
+    src_img = find_image(src.uid)
+    if src_img is None:
+        set_status("The layer's image is missing")
+        return
+    with _Op():
+        name = stack.unique_name(f"{src.name} copy")
+        img = _new_image(target, stack, _image_name(target, name), pixels=pixel_io.read(src_img))
+        layer = Layer(uid=uid_of(img), name=name, opacity=src.opacity, blend=src.blend,
+                      visible=src.visible, mask_enabled=src.mask_enabled)
+        mask_img = find_image(src.mask) if src.mask else None
+        if mask_img is not None:
+            m = _new_image(target, stack, _image_name(target, name, True), pixels=pixel_io.read(mask_img),
+                           fill=(1.0, 1.0, 1.0, 1.0))
+            layer.mask = uid_of(m)
+        stack.insert(layer, index + 1)
+        _commit(target, stack, "Duplicate Layer")
+    set_status(f"Duplicated '{src.name}'")
+
+
+def delete_layer(target, index=None):
+    stack = load(target)
+    if stack is None:
+        return
+    if len(stack) <= 1:
+        set_status("The last layer cannot be deleted (Apply removes the layers)")
+        return
+    index = stack.active if index is None else index
+    with _Op():
+        layer = stack.remove(index)
+        if layer is None:
+            return
+        for uid in (layer.uid, layer.mask):
+            if uid:
+                _orphan(uid)
+        _commit(target, stack, "Delete Layer")
+    set_status(f"Deleted '{layer.name}'")
+
+
+def move_layer(target, src, dst):
+    stack = load(target)
+    if stack is None or not stack.move(src, dst):
+        return
+    with _Op():
+        _commit(target, stack, "Move Layer", pixels_changed=False)
+
+
+def select_layer(target, index, edit_mask=None):
+    """Make the layer at ``index`` active (no undo step: selection is session state)."""
+    stack = load(target)
+    if stack is None:
+        return
+    stack.select(index)
+    if edit_mask is not None:
+        stack.edit_mask = bool(edit_mask) and stack.active_layer.has_mask
+    _store(target, stack)
+
+
+def set_property(target, index, name, value, message=None, later=False):
+    """Set a layer property (``opacity``, ``blend``, ``visible``, ``locked``,
+    ``mask_enabled``) and re-merge."""
+    stack = load(target)
+    if stack is None or not 0 <= index < len(stack):
+        return
+    layer = stack.layers[index]
+    if getattr(layer, name) == value:
+        return
+    setattr(layer, name, value)
+    with _Op():
+        _commit(target, stack, message or f"Layer {name.replace('_', ' ').title()}", later=later,
+                pixels_changed=False)
+
+
+def toggle_property(target, index, name):
+    stack = peek(target)
+    if stack is not None and 0 <= index < len(stack):
+        set_property(target, index, name, not getattr(stack.layers[index], name))
+
+
+def rename_layer(target, index, name):
+    name = " ".join(str(name or "").split())[:40]
+    stack = load(target)
+    if stack is None or not name or not 0 <= index < len(stack):
+        return
+    layer = stack.layers[index]
+    if name == layer.name:
+        return
+    layer.name = stack.unique_name(name)
+    for uid, mask in ((layer.uid, False), (layer.mask, True)):
+        img = find_image(uid) if uid else None
+        if img is not None:
+            try:
+                img.name = _image_name(target, layer.name, mask)
+                _index[uid] = img.name
+            except Exception:
+                pass
+    _commit(target, stack, "Rename Layer")
+
+
+# ---- masks ----------------------------------------------------------------------------
+
+def add_mask(target, index=None):
+    """A white (everything shown) mask on the layer; Edit Mask turns on."""
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    layer = stack.layers[index]
+    if layer.has_mask:
+        return
+    with _Op():
+        img = _new_image(target, stack, _image_name(target, layer.name, True), fill=(1.0, 1.0, 1.0, 1.0))
+        layer.mask = uid_of(img)
+        layer.mask_enabled = True
+        stack.select(index)
+        stack.edit_mask = True
+        _commit(target, stack, "Add Layer Mask")
+    set_status("Mask added: paint black to hide, white to show")
+
+
+def delete_mask(target, index=None):
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    layer = stack.layers[index]
+    if not layer.has_mask:
+        return
+    with _Op():
+        _orphan(layer.mask)
+        layer.mask = ""
+        if index == stack.active:
+            stack.edit_mask = False
+        _commit(target, stack, "Delete Layer Mask")
+
+
+def set_edit_mask(target, on):
+    stack = load(target)
+    if stack is None:
+        return
+    stack.edit_mask = bool(on) and stack.active_layer.has_mask
+    _store(target, stack)
+    set_status("Painting the mask (black hides, white shows)" if stack.edit_mask else "Painting the layer")
+
+
+def invert_mask(target, index=None):
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    img = find_image(stack.layers[index].mask)
+    if img is None:
+        return
+    with _Op():
+        arr = pixel_io.read(img).reshape(-1, 4)
+        value = 1.0 - np.clip(arr[:, :3].mean(axis=1) * arr[:, 3], 0.0, 1.0)
+        arr[:, 0] = arr[:, 1] = arr[:, 2] = value
+        arr[:, 3] = 1.0
+        _write_history(img, arr, "Invert Layer Mask")
+        _commit(target, stack, "Invert Layer Mask")
+
+
+def apply_mask(target, index=None):
+    """Bake the mask into the layer's alpha and remove it."""
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    layer = stack.layers[index]
+    img, mask_img = find_image(layer.uid), find_image(layer.mask)
+    if img is None or mask_img is None:
+        return
+    if layer.locked:
+        set_status(f"Layer '{layer.name}' is locked")
+        return
+    w, h = target.size
+    with _Op():
+        px = pixel_io.read(img).reshape(h, w, 4)
+        if layer.mask_enabled:
+            px = lc.bake_layer(px, 1.0, lc.mask_values(pixel_io.read(mask_img).reshape(h, w, 4)))
+        _write_history(img, px, "Apply Layer Mask")
+        _orphan(layer.mask)
+        layer.mask = ""
+        stack.edit_mask = False
+        _commit(target, stack, "Apply Layer Mask")
+
+
+# ---- merging --------------------------------------------------------------------------
+
+def _layer_pixels(layer, w, h, baked=True):
+    """``(h, w, 4)`` of a layer, its opacity and (enabled) mask applied when ``baked``."""
+    img = find_image(layer.uid)
+    if img is None:
+        return None
+    px = pixel_io.read(img).reshape(h, w, 4)
+    if not baked:
+        return px
+    mask = None
+    if layer.mask and layer.mask_enabled:
+        mask_img = find_image(layer.mask)
+        if mask_img is not None:
+            mask = lc.mask_values(pixel_io.read(mask_img).reshape(h, w, 4))
+    return lc.bake_layer(px, layer.opacity, mask)
+
+
+def _drop(stack, index):
+    layer = stack.layers.pop(index)
+    for uid in (layer.uid, layer.mask):
+        if uid:
+            _orphan(uid)
+    return layer
+
+
+def merge_down(target, index=None):
+    """Merge the layer into the one below it (its mode, opacity and mask applied; the
+    lower layer's opacity and mask are baked in, its mode stays)."""
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    lower_index = stack.merge_down_target(index)
+    if lower_index is None:
+        set_status("Nothing below to merge into")
+        return
+    upper, lower = stack.layers[index], stack.layers[lower_index]
+    if lower.locked:
+        set_status(f"Layer '{lower.name}' is locked")
+        return
+    if not (upper.visible and lower.visible):
+        set_status("Show both layers to merge them")
+        return
+    w, h = target.size
+    lower_img = find_image(lower.uid)
+    upper_px = _layer_pixels(upper, w, h, baked=False)
+    base = _layer_pixels(lower, w, h)
+    if lower_img is None or upper_px is None or base is None:
+        set_status("A layer image is missing")
+        return
+    upper_mask = None
+    if upper.mask and upper.mask_enabled:
+        mask_img = find_image(upper.mask)
+        if mask_img is not None:
+            upper_mask = lc.mask_values(pixel_io.read(mask_img).reshape(h, w, 4))
+    with _Op():
+        merged = lc.blend_over(base, upper_px, upper.blend, upper.opacity, upper_mask)
+        _write_history(lower_img, merged, "Merge Down")
+        if lower.mask:
+            _orphan(lower.mask)
+        lower.mask, lower.opacity = "", 1.0
+        _drop(stack, index)
+        stack.active = stack.index_of(lower.uid)
+        stack.edit_mask = False
+        _commit(target, stack, "Merge Down")
+    set_status(f"Merged '{upper.name}' into '{lower.name}'")
+
+
+def merge_visible(target, discard_hidden=False):
+    """Merge the visible layers into the lowest visible one (Flatten: also drop the hidden
+    ones, leaving one layer)."""
+    stack = load(target)
+    if stack is None:
+        return
+    visible = [i for i, layer in enumerate(stack.layers) if layer.visible]
+    if not visible:
+        set_status("No visible layer")
+        return
+    keep = stack.layers[visible[0]]
+    keep_img = find_image(keep.uid)
+    if keep_img is None:
+        set_status("A layer image is missing")
+        return
+    if keep.locked:
+        set_status(f"Layer '{keep.name}' is locked")
+        return
+    with _Op():
+        merged = merged_pixels(target)
+        _write_history(keep_img, merged, "Merge Layers")
+        if keep.mask:
+            _orphan(keep.mask)
+        keep.mask, keep.opacity, keep.blend = "", 1.0, 'MIX'
+        for i in reversed(range(len(stack.layers))):
+            layer = stack.layers[i]
+            if layer is keep:
+                continue
+            if layer.visible or discard_hidden:
+                _drop(stack, i)
+        stack.active = stack.index_of(keep.uid)
+        stack.edit_mask = False
+        _commit(target, stack, "Flatten Layers" if discard_hidden else "Merge Visible")
+    set_status("Flattened into one layer" if discard_hidden else "Merged the visible layers")
+
+
+def apply_layers(target):
+    """Finish: keep the merged result as the texture's pixels and remove the layers."""
+    stack = load(target)
+    if stack is None:
+        return
+    with _Op():
+        refresh(target)
+        for uid in stack.image_uids():
+            _orphan(uid)
+        _selection.pop(stack.uid, None)
+        del target[STACK_KEY]
+        _peek.pop(_key(target), None)
+        invalidate()
+        _push_now("Apply Layers")
+    set_status("Layers applied: the texture holds the merged result")
+
+
+# ---------------------------------------------------------------------------
+# Handlers: undo / redo, load, save
+# ---------------------------------------------------------------------------
+
+def _refresh_soon():
+    refresh_all()
+    return None
+
+
+@persistent
+def _on_undo_redo_post(*_args):
+    # After core.history restored the layer pixels (registered after it).
+    invalidate()
+    _peek.clear()
+    if not bpy.app.timers.is_registered(_refresh_soon):
+        bpy.app.timers.register(_refresh_soon, first_interval=0.0)
+
+
+@persistent
+def _on_load_post(*_args):
+    invalidate()
+    _peek.clear()
+    _selection.clear()
+    _index.clear()
+    _index_count[0] = -1
+    if not bpy.app.timers.is_registered(_refresh_soon):
+        bpy.app.timers.register(_refresh_soon, first_interval=0.1)
+
+
+@persistent
+def _on_save_pre(*_args):
+    """Pack every layer / mask image whose pixels are not in the .blend yet."""
+    for img in list(bpy.data.images):
+        if not _raw(img):
+            continue
+        stack = peek(img)
+        if stack is None:
+            continue
+        for uid in stack.image_uids():
+            layer_img = find_image(uid)
+            if layer_img is None:
+                continue
+            try:
+                if layer_img.packed_file is None or layer_img.is_dirty:
+                    layer_img.file_format = 'OPEN_EXR' if layer_img.is_float else 'PNG'
+                    layer_img.pack()
+                layer_img.use_fake_user = True
+            except Exception as exc:   # keep saving the others
+                print(f"Pixel Painter: could not pack layer image {layer_img.name!r}: {exc}")
+
+
+_HANDLERS = (
+    ('undo_post', _on_undo_redo_post),
+    ('redo_post', _on_undo_redo_post),
+    ('load_post', _on_load_post),
+    ('save_pre', _on_save_pre),
+)
+
+
+def register():
+    unregister()
+    for attr, fn in _HANDLERS:
+        getattr(bpy.app.handlers, attr).append(fn)
+    pixel_io.set_upload_listener(on_upload)
+
+
+def unregister():
+    pixel_io.set_upload_listener(None)
+    for attr, fn in _HANDLERS:
+        handlers = getattr(bpy.app.handlers, attr)
+        for h in list(handlers):
+            if h is fn or (getattr(h, '__module__', None) == __name__ and h.__name__ == fn.__name__):
+                handlers.remove(h)
+    invalidate()
+
+
+# ---------------------------------------------------------------------------
+# Actions by name (the operator, the N-panel and the pen window)
+# ---------------------------------------------------------------------------
+
+ACTIONS = (   # (id, label, description)
+    ('ENABLE', "Enable Layers", "Give the texture layers: its pixels become the Background layer"),
+    ('ADD', "New Layer", "Add an empty layer above the active one"),
+    ('DUPLICATE', "Duplicate", "Copy the active layer (with its mask)"),
+    ('DELETE', "Delete", "Delete the layer"),
+    ('UP', "Move Up", "Move the layer one step up"),
+    ('DOWN', "Move Down", "Move the layer one step down"),
+    ('SELECT', "Select", "Paint on this layer"),
+    ('VISIBLE', "Visibility", "Show / hide the layer"),
+    ('LOCK', "Lock", "Lock / unlock the layer's pixels"),
+    ('MERGE_DOWN', "Merge Down", "Merge the layer into the one below"),
+    ('MERGE_VISIBLE', "Merge Visible", "Merge every visible layer into one"),
+    ('FLATTEN', "Flatten", "Merge everything into a single layer (hidden layers are dropped)"),
+    ('APPLY', "Apply Layers", "Keep the merged result as the texture and remove the layers"),
+    ('ADD_MASK', "Add Mask", "Add a mask to the layer (white shows, black hides)"),
+    ('EDIT_MASK', "Edit Mask", "Paint the layer's mask instead of its pixels"),
+    ('MASK_ENABLED', "Use Mask", "Turn the layer's mask on / off"),
+    ('INVERT_MASK', "Invert Mask", "Invert the layer's mask"),
+    ('APPLY_MASK', "Apply Mask", "Bake the mask into the layer's transparency and remove it"),
+    ('DELETE_MASK', "Delete Mask", "Remove the layer's mask"),
+    ('REFRESH', "Refresh", "Merge the layers into the texture again"),
+)
+
+
+def run(target, action, index=None):
+    """Run ``action`` (an :data:`ACTIONS` id) on the composite ``target``; ``index``:
+    the layer (None / < 0: the active one)."""
+    if target is None:
+        set_status("No texture")
+        return
+    if action == 'ENABLE':
+        enable(target)
+        return
+    if action == 'ADD':
+        add_layer(target)
+        return
+    stack = peek(target)
+    if stack is None:
+        set_status("The texture has no layers")
+        return
+    if index is None or index < 0 or index >= len(stack):
+        index = stack.active
+    if action == 'DUPLICATE':
+        duplicate_layer(target, index)
+    elif action == 'DELETE':
+        delete_layer(target, index)
+    elif action in ('UP', 'DOWN'):
+        move_layer(target, index, index + (1 if action == 'UP' else -1))
+    elif action == 'SELECT':
+        select_layer(target, index)
+    elif action == 'VISIBLE':
+        toggle_property(target, index, 'visible')
+    elif action == 'LOCK':
+        toggle_property(target, index, 'locked')
+    elif action == 'MERGE_DOWN':
+        merge_down(target, index)
+    elif action == 'MERGE_VISIBLE':
+        merge_visible(target)
+    elif action == 'FLATTEN':
+        merge_visible(target, discard_hidden=True)
+    elif action == 'APPLY':
+        apply_layers(target)
+    elif action == 'ADD_MASK':
+        add_mask(target, index)
+    elif action == 'EDIT_MASK':
+        if index != stack.active:
+            select_layer(target, index, edit_mask=True)
+        else:
+            set_edit_mask(target, not stack.edit_mask)
+    elif action == 'MASK_ENABLED':
+        toggle_property(target, index, 'mask_enabled')
+    elif action == 'INVERT_MASK':
+        invert_mask(target, index)
+    elif action == 'APPLY_MASK':
+        apply_mask(target, index)
+    elif action == 'DELETE_MASK':
+        delete_mask(target, index)
+    elif action == 'REFRESH':
+        refresh(target)
+        set_status("Merged again")
+
+
+def target_for(img):
+    """The composite to edit when ``img`` is shown (its owner when a layer image is shown)."""
+    return composite_of(img) or img

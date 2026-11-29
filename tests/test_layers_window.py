@@ -1,0 +1,175 @@
+"""Unit tests for the pen UI's Layers window (ui/pen/windows/layers.py): building it, its
+layout with and without layers, paging and drag & drop reordering (no drawing).
+
+    python -m unittest discover -s tests -v
+"""
+
+import importlib
+import os
+import sys
+import types
+import unittest
+
+_ADDON_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PACKAGE = os.path.basename(_ADDON_DIR)
+sys.path.insert(0, os.path.dirname(_ADDON_DIR))
+sys.modules.setdefault('bpy', types.ModuleType('bpy'))  # the package __init__ imports bpy
+
+ls = importlib.import_module(f'{_PACKAGE}.model.layer_stack')
+win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.layers')
+kit = importlib.import_module(f'{_PACKAGE}.ui.kit')
+
+
+class FakeActions:
+    def __init__(self, count=0):
+        self.state = {}
+        self.calls = []
+        self.stack = None
+        if count:
+            self.stack = ls.LayerStack(uid="t")
+            for i in range(count):
+                self.stack.insert(ls.Layer(uid=f"l{i}", name=f"Layer {i}"), i)
+
+    # what the window reads
+    def layer_stack(self):
+        return self.stack
+
+    def layer_count(self):
+        return len(self.stack) if self.stack else 0
+
+    def layer_active(self):
+        return self.stack.active if self.stack else -1
+
+    def layer(self, index):
+        if self.stack is None or index is None or not 0 <= index < len(self.stack):
+            return None
+        return self.stack.layers[index]
+
+    def layer_image(self, index, mask=False):
+        return None
+
+    def layer_texture_name(self):
+        return "Tex"
+
+    def layer_status(self):
+        return ""
+
+    def get_state(self, key):
+        return self.state.get(key)
+
+    def set_state(self, key, value):
+        self.state[key] = value
+
+    # what it calls
+    def layer_run(self, action, index=None):
+        self.calls.append((action, index))
+
+    def layer_move(self, src, dst):
+        self.calls.append(('MOVE', src, dst))
+        self.stack.move(src, dst)
+
+    def set_layer_opacity(self, value):
+        self.calls.append(('OPACITY', value))
+
+    def set_layer_blend(self, blend):
+        self.calls.append(('BLEND', blend))
+
+    def layer_rename(self, text):
+        self.calls.append(('RENAME', text))
+
+
+class FakeBar:
+    def __init__(self, actions):
+        self.actions = actions
+        self.flyout = None
+        self.confirmed = []
+        self.overlay = types.SimpleNamespace(theme=kit.Theme())
+
+    def toggle_flyout(self, flyout, opener):
+        self.flyout = None if self.flyout is flyout else flyout
+
+    def close_flyout(self):
+        self.flyout = None
+
+    def confirm(self, lines, action, label):
+        self.confirmed.append((lines, label))
+        action()
+
+
+def build(count):
+    actions = FakeActions(count)
+    menu = win.LayersMenu(FakeBar(actions))
+    theme = kit.Theme()
+    w, h = menu.content.measure(theme)
+    menu.content.arrange(kit.Rect.from_size(0.0, 0.0, w, h), theme)
+    return menu, actions, (w, h)
+
+
+class LayersWindowTest(unittest.TestCase):
+    def test_without_layers_shows_enable(self):
+        menu, actions, (w, h) = build(0)
+        self.assertGreater(w, 0.0)
+        enable = menu.content.find('LAYERS_ENABLE')
+        self.assertTrue(enable.visible)
+        enable.activate()
+        self.assertEqual(actions.calls, [('ENABLE', None)])
+        self.assertFalse(any(row.visible for row in menu.rows))
+
+    def test_rows_show_top_layer_first(self):
+        menu, actions, _ = build(3)
+        self.assertEqual([menu.slot_layer(k) for k in range(4)], [2, 1, 0, None])
+        self.assertEqual([row.visible for row in menu.rows[:4]], [True, True, True, False])
+        menu.content.find('LAYERS_ROW_2').activate()          # bottom row: layer 0
+        self.assertEqual(actions.calls[-1], ('SELECT', 0))
+        menu.content.find('LAYERS_VISIBLE_0').activate()
+        self.assertEqual(actions.calls[-1], ('VISIBLE', 2))
+        menu.content.find('LAYERS_MASK_1').activate()          # no mask: adds one
+        self.assertEqual(actions.calls[-1], ('ADD_MASK', 1))
+
+    def test_paging(self):
+        menu, actions, _ = build(win.MAX_ROWS + 3)
+        self.assertEqual(menu.slot_layer(0), win.MAX_ROWS + 2)
+        menu.scroll(10)
+        self.assertEqual(menu._offset(), 3)
+        self.assertEqual(menu.slot_layer(win.MAX_ROWS - 1), 0)
+        menu.scroll(-1)
+        self.assertEqual(menu._offset(), 2)
+
+    def test_drag_moves_a_layer(self):
+        menu, actions, _ = build(4)
+        rows = menu.rows
+        item = rows[3].children[2]                     # bottom row: layer 0
+        top = rows[0]
+        x, y = item.rect.cx, item.rect.cy
+        item.drag_begin(x, y)
+        item.drag_update(x, top.rect.y1 + 2.0)          # above the top row
+        self.assertEqual(menu.drag, (0, 4))
+        item.drag_end(x, top.rect.y1 + 2.0)
+        self.assertEqual(actions.calls[-1], ('MOVE', 0, 3))
+        self.assertIsNone(menu.drag)
+        self.assertEqual(actions.stack.layers[3].name, "Layer 0")
+
+    def test_short_press_selects(self):
+        menu, actions, _ = build(2)
+        item = menu.rows[0].children[2]
+        item.drag_begin(item.rect.cx, item.rect.cy)
+        item.drag_update(item.rect.cx + 1.0, item.rect.cy)
+        item.drag_end(item.rect.cx + 1.0, item.rect.cy)
+        self.assertEqual(actions.calls[-1], ('SELECT', 1))
+
+    def test_blend_popup_and_confirmations(self):
+        menu, actions, _ = build(2)
+        menu.content.find('LAYERS_BLEND').activate()
+        self.assertIs(menu.bar.flyout, menu.blend_flyout)
+        menu.blend_flyout.find('LAYERS_BLEND_MUL').activate()
+        self.assertEqual(actions.calls[-1], ('BLEND', 'MUL'))
+        self.assertIsNone(menu.bar.flyout)
+        menu.content.find('LAYERS_APPLY').activate()
+        self.assertEqual(actions.calls[-1], ('APPLY', None))
+        menu.content.find('LAYERS_FLATTEN').activate()
+        self.assertEqual(actions.calls[-1], ('FLATTEN', None))
+        self.assertEqual(len(menu.bar.confirmed), 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

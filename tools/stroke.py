@@ -3,6 +3,7 @@
 import time
 
 from ..core import history
+from ..layers import service as layers
 from ..core.view3d import footprint, islands as v3d_islands, patch, stroke_path
 from ..core.framework import Shortcut
 from ..utils import blender_utils, math_utils, pixel_io
@@ -282,6 +283,8 @@ class StrokeTool(ToolBase):
             return
         w, h = img.size
         if w == 0 or h == 0:
+            return
+        if not layers.check_paintable(img):   # a locked / hidden layer
             return
 
         context, settings, wm = ctx.context, ctx.settings, ctx.wm

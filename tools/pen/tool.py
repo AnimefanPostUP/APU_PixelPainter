@@ -35,6 +35,7 @@ from .actions.backup import BackupActions
 from .actions.brushes import BrushesActions
 from .actions.colors import ColorActions
 from .actions.extras import ExtrasActions
+from .actions.layers import LayerActions
 from .actions.falloff import FalloffActions
 from .actions.mask import MaskActions
 from .actions.palettes import PaletteActions
@@ -70,7 +71,7 @@ def _side_insets(area, region):
 
 
 class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, WindowActions, MaskActions,
-                 ExtrasActions, BrushesActions, BackupActions,
+                 ExtrasActions, BrushesActions, BackupActions, LayerActions,
                  ToolFrame):
     label = "Pen Bar"
     is_global = True
@@ -112,6 +113,9 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_palette_view':  False,  # the palette band shows the project's palettes (else the active one's colors)
         'pen_backup_panel':    False,  # the Backup window (texture backup, backup/) is shown
         'pen_backup_locked':   False,
+        'pen_layers_panel':    False,  # the Layers window (texture layers, layers/) is shown
+        'pen_layers_locked':   False,
+        'pen_layers_scroll':   0,      # Layers window: rows scrolled past at the top of the list
         # The curve windows (ui/pen/windows/curve.py): shown / locked ...
         **{f'pen_{name}_{part}': False for name in CURVE_WINDOWS for part in ('panel', 'locked')},
         # ... and per curve kind the preset last chosen (its name; Reset goes back to it).
@@ -132,7 +136,7 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_settings_panel', 'pen_settings_locked', 'pen_library_panel', 'pen_library_locked',
                         'pen_extras_panel', 'pen_extras_locked', 'pen_extras_log',
                         'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log', 'brushes_last',
-                        'pen_backup_panel', 'pen_backup_locked',
+                        'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked',
                         *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')),
                         *(f'pen_curve_preset_{kind}' for kind in curve_presets.KINDS))
     # Saved per project (scene property, tools/pen/layout.py): the windows' open / collapsed
@@ -146,6 +150,7 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                    'pen_extras_panel', 'pen_extras_locked', 'pen_extras_log',
                    'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log',
                    'pen_backup_panel', 'pen_backup_locked', 'pen_help_panel', 'pen_help_locked',
+                   'pen_layers_panel', 'pen_layers_locked',
                    *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')))
 
     def __init__(self, registry):

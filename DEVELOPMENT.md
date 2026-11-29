@@ -79,6 +79,7 @@ utils/                 blender_utils, math_utils, native (C# loader), pixel_io, 
 native/                the C# backend (see below)
 backup/                texture backup: helper (separate process), protocol, store (stdlib only),
                        service (Blender side), restore -- see below
+layers/                texture layers: service (stacks on images, paint target, merging, handlers)
 tests/                 pure-Python unit tests (python -m unittest discover -s tests)
 ```
 
@@ -682,6 +683,50 @@ panel (`IMAGE_PT_pixel_painter_settings`) with a header bar of categories
 the N-panel / header; the pen menu has its own version of it (`ui/pen/windows/settings.py`):
 a setting added here should be added there too.
 To add a category, add an entry to `SETTINGS_TABS` and a drawer to `_TAB_DRAWERS`.
+
+## Texture layers (`layers/service.py`, `model/layer_stack.py`, `paint/layer_composite.py`)
+
+Native (numpy), no shader nodes. A texture with layers -- the *composite* -- keeps its
+stack as JSON in the ID property `pixel_painter_layers` (`model.layer_stack.LayerStack`:
+layers bottom to top, each with name, opacity, blend mode, visible, locked, mask). Every
+layer and every mask is its own image (same size / color space / depth, a fake user),
+found by the ID property `pixel_painter_layer_uid` (renaming images is safe; layer / mask
+images also carry `pixel_painter_layer_of` = the composite's uid). The composite's pixels
+are always the merged result, so materials, the Image Editor, saving and the backup keep
+using the texture unchanged: *Apply* just drops the stack.
+
+* **Paint target**: `blender_utils.get_paint_image` = `layers.paint_target(get_display_image)`:
+  the active layer, or its mask while *Edit Mask* is on. Every tool, the Filling window,
+  selection copy / paste and Paint Selected Faces paint the layer without knowing about
+  layers. Code that needs the *shown* texture uses `get_display_image` (Save Image, the
+  Ctrl eyedropper's color). A locked / hidden layer is refused by
+  `layers.check_paintable` (`StrokeTool.paint`, `extras.operations._paint`,
+  `selection.geometry._blit_pending`; the reason goes to the Layers window's status line).
+* **Merging** (`paint/layer_composite.py`, pure): separable blend modes with alpha (W3C
+  model) using `paint.blending.blend_pixel_arrays`; opacity and mask (gray x alpha) scale
+  the layer's alpha; uncovered texels keep the RGB below. `pixel_io._upload` calls the
+  service's listener (`pixel_io.set_upload_listener`): for a layer / mask image it compares
+  the new pixels with the cached ones (`_Cache`: one composite's layers at a time), merges
+  only the changed box and uploads the composite (+ `update_tag` for the 3D Viewport).
+  Structural edits re-merge everything (`refresh`); property edits re-merge from the cache
+  (`remerge`).
+* **Undo**: layer pixels are ordinary history steps of the layer images. Structural edits
+  push a global undo step (`history.push_undo`), which restores the stack JSON; sliders push
+  one step after `PUSH_DELAY` without changes. Removed layers' images are only orphaned (no
+  fake user), so undoing a removal finds them; they disappear after saving and reopening.
+  The active layer / Edit Mask is session state (`_selection`, by layer uid): undo does not
+  switch layers. `undo_post` / `redo_post` (registered after `core.history`'s) and
+  `load_post` re-merge (on load only when the texture differs: no false "modified").
+* **Saving**: `save_pre` packs every layer / mask image that is not packed or is dirty
+  (PNG, or OpenEXR for float images).
+* **UI**: the pen window `ui/pen/windows/layers.py` (`LayersMenu`: rows with eye, padlock,
+  the layer -- thumbnail via `gpu.texture.from_image`, tap selects, a drag reorders through
+  `LayerStack.drop_index` -- and the mask chip; the blend popup is a flyout of the menu
+  layer), actions in `tools/pen/actions/layers.py`; the operator
+  `image.pixel_painter_layer` (`action`, `index`) and the N-panel block in
+  `ui/operators/layers.py`. Actions by name: `layers.service.run` / `ACTIONS`.
+* Tests: `tests/test_layers.py` (stack, merging), `tests/test_layer_service.py` (the service
+  against a fake `bpy`), `tests/test_layers_window.py` (the window without drawing).
 
 ## Texture backup (`backup/`, `ui/pen/windows/backup.py`, `ui/operators/backup.py`)
 

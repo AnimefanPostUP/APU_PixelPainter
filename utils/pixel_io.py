@@ -84,9 +84,24 @@ def _tag_redraw():
         pass
 
 
+_upload_listener = None   # layers/service.on_upload: re-merges a layer's texture
+
+
+def set_upload_listener(fn):
+    """``fn(img, arr)`` runs after every upload (None: none)."""
+    global _upload_listener
+    _upload_listener = fn
+
+
 def _upload(img, arr):
     img.pixels.foreach_set(arr)
     img.update()
+    if _upload_listener is not None:
+        try:
+            _upload_listener(img, arr)
+        except Exception:
+            import traceback
+            traceback.print_exc()
     _tag_redraw()
 
 

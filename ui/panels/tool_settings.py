@@ -194,6 +194,9 @@ def draw_tool_settings(context, layout):
         col.separator()
         _draw_view3d_mode_buttons(col, wm)
     layout.separator()
+    from ..operators.layers import draw_layers_section   # late import: the operators import the tools
+    draw_layers_section(context, layout)
+    layout.separator()
     _draw_settings_button(layout)
 
 

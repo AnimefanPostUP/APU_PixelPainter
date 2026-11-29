@@ -72,6 +72,8 @@ def _cleanup_runtime():
         core._undo_clear()
         _module('utils.pixel_io').invalidate()
         _module('core.history').unregister()
+        if f"{__package__}.layers.service" in sys.modules:
+            _module('layers.service').unregister()
         core._state['running'] = False
         core._state['current_cx'] = None
         core._state['current_cy'] = None
@@ -91,6 +93,7 @@ def _classes():
         *_module('ui.operators.image_save').classes,
         *_module('ui.operators.mask').classes,
         *_module('ui.operators.backup').classes,
+        *_module('ui.operators.layers').classes,
     )
 
 
@@ -106,6 +109,8 @@ def register():
 
     _module('properties').register()
     _module('core.history').register()
+    _module('layers.service').register()      # after history: its undo handler runs second
+    _module('ui.operators.layers').register()
     _module('ui.icons.tool_icons').register()
     for cls in _classes():
         bpy.utils.register_class(cls)
@@ -162,6 +167,8 @@ def unregister():
     _module('ui.icons.tool_icons').unregister()
     _module('properties').unregister()
     _module('core.history').unregister()
+    _module('layers.service').unregister()
+    _module('ui.operators.layers').unregister()
     _module('ui.operators.paint_selected_faces_uv').unregister()
 
 

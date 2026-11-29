@@ -1,0 +1,83 @@
+"""The Layers window's actions (texture layers, ``layers/service.py``): the stack of the
+shown texture (its owner while a layer image itself is shown)."""
+
+from ....layers import service as layers
+from ....utils import blender_utils
+
+
+class LayerActions:
+    """Part of :class:`.bar.PenBarTool` (a mixin: uses its state)."""
+
+    def layer_target(self):
+        img = blender_utils.get_display_image(self._c().context)
+        return layers.target_for(img) if img is not None else None
+
+    def layer_texture_name(self):
+        img = self.layer_target()
+        return img.name if img is not None else "(no texture)"
+
+    def layer_stack(self):
+        try:
+            return layers.peek(self.layer_target())
+        except Exception:
+            return None
+
+    def layer_count(self):
+        stack = self.layer_stack()
+        return len(stack) if stack is not None else 0
+
+    def layer_active(self):
+        stack = self.layer_stack()
+        return stack.active if stack is not None else -1
+
+    def layer(self, index):
+        """The :class:`~model.layer_stack.Layer` at ``index`` (0 = bottom), or None."""
+        stack = self.layer_stack()
+        if stack is None or index is None or not 0 <= index < len(stack):
+            return None
+        return stack.layers[index]
+
+    def layer_image(self, index, mask=False):
+        layer = self.layer(index)
+        if layer is None:
+            return None
+        return layers.find_image(layer.mask if mask else layer.uid)
+
+    def layer_status(self):
+        return layers.STATUS['text']
+
+    def _layers_changed(self):
+        self._c().redraw()
+        if self.bar is not None:
+            self.bar._relayout()
+
+    def layer_run(self, action, index=None):
+        try:
+            layers.run(self.layer_target(), action, index)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            layers.set_status(f"Layer action failed: {exc}")
+        self._layers_changed()
+
+    def layer_move(self, src, dst):
+        layers.move_layer(self.layer_target(), src, dst)
+        self._layers_changed()
+
+    def set_layer_opacity(self, value):
+        target, stack = self.layer_target(), self.layer_stack()
+        if stack is not None:
+            layers.set_property(target, stack.active, 'opacity', round(max(0.0, min(1.0, float(value))), 3),
+                                "Layer Opacity", later=True)
+
+    def set_layer_blend(self, blend):
+        target, stack = self.layer_target(), self.layer_stack()
+        if stack is not None:
+            layers.set_property(target, stack.active, 'blend', blend, "Layer Blend Mode")
+        self._layers_changed()
+
+    def layer_rename(self, text):
+        target, stack = self.layer_target(), self.layer_stack()
+        if stack is not None:
+            layers.rename_layer(target, stack.active, text)
+        self._layers_changed()

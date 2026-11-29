@@ -5,7 +5,8 @@ from bpy.types import Operator
 from mathutils import Vector
 
 from ...core import operator as core
-from ...utils import native, pixel_io
+from ...layers import service as layers
+from ...utils import blender_utils, native, pixel_io
 
 
 # bmesh will be injected by the main addon
@@ -52,9 +53,13 @@ class APU_OT_PaintSelectedFacesUV(Operator):
         if uv_layer is None:
             self.report({'WARNING'}, "No UV map found.")
             return {'CANCELLED'}
-        image = context.space_data.image
+        image = blender_utils.get_paint_image(context)   # with layers: the active layer
         if image is None:
             self.report({'WARNING'}, "No image found in UV/Image Editor.")
+            return {'CANCELLED'}
+        reason = layers.block_reason(image)
+        if reason:
+            self.report({'WARNING'}, reason)
             return {'CANCELLED'}
         core._undo_push(image)
         # Get color from addon, fallback to brush color

@@ -198,6 +198,11 @@ def _push_undo(message):
         return False
 
 
+def push_undo(message):
+    """A global undo step now (e.g. a layer edit: stores the images' ID properties)."""
+    return _push_undo(message)
+
+
 def _chain(key, start, stop):
     """Steps from stamp ``start`` back to (excluding) stamp ``stop``, newest first, or
     None when ``stop`` is not an ancestor of ``start`` in the recorded steps."""

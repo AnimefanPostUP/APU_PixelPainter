@@ -1,0 +1,489 @@
+"""The Layers window (Windows ring > outer ring > *Layers*): the texture layers of the shown
+texture (``layers/service.py``).
+
+* Without layers: *Enable Layers* (the texture's pixels become the Background layer).
+* Top: New / Duplicate / Delete / Up / Down; the active layer's name (tap to rename), its
+  blend mode (opens the mode popup) and opacity.
+* The list, top layer first (``MAX_ROWS`` at a time, paged): per row the eye (show / hide),
+  the padlock (lock the pixels), the layer (a thumbnail, its name, mode and opacity; tap:
+  paint on it, drag up / down: change the order -- a line shows where it lands) and its
+  mask chip (tap: paint the mask / back to the layer; without a mask: add one).
+* Mask: Add / Edit, Use (on / off), Invert, Apply (into the layer's alpha), Delete.
+* Merge Down, Merge Visible, Flatten (one layer), Apply (keep the merged texture, remove
+  the layers; asks first).
+* The status line: the last message (also why a stroke did not paint: a locked / hidden
+  layer).
+"""
+
+import math
+
+from ...kit import MENU, Column, Label, Rect, Row, Slider, TextBlock, TextField, Widget
+from ...kit import draw
+from ...kit.form import text_left
+from ...kit.theme import with_alpha
+from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, pen_fill, BUTTON_ROUND
+from ..icons.layers import (icon_duplicate, icon_mask, icon_merge_down, icon_move, icon_padlock, icon_plus,
+                            icon_trash, icon_visible, paint_layers)
+from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
+from ....model import blend_modes
+
+PAGE_WIDTH = 284.0
+INNER = PAGE_WIDTH - 20.0     # a group's content width
+ROW_H = 32.0
+ROW_GAP = 3.0
+MAX_ROWS = 8
+ICON_W = 24.0                 # eye / padlock
+CHIP_W = 30.0                 # the mask chip
+ITEM_W = INNER - 2 * ICON_W - CHIP_W - 3 * ROW_GAP
+DRAG_THRESHOLD = 6.0          # unscaled px before a press on a row becomes a drag
+TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
+CHECKER = ((0.32, 0.32, 0.32, 1.0), (0.22, 0.22, 0.22, 1.0))
+INTRO = ("Layers let you paint details on their own sheets above the",
+         "texture. The texture always shows the merged result.")
+
+
+def _fit(text, chars):
+    text = str(text)
+    return text if len(text) <= chars else text[:chars - 1] + "…"
+
+
+def _percent(v):
+    return f"{int(round(float(v) * 100))}%"
+
+
+class _Shown:
+    """Mixin: visible only while ``shown()``."""
+
+    def __init__(self, *args, shown, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._shown = shown
+
+    visible = property(lambda self: bool(getattr(self, '_shown', lambda: True)()), lambda self, value: None)
+
+
+class ShownColumn(_Shown, Column):
+    pass
+
+
+class ShownRow(_Shown, Row):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# Thumbnails
+# ---------------------------------------------------------------------------
+
+def draw_checker(rect, cells=4):
+    cw, ch = rect.width / cells, rect.height / cells
+    for j in range(cells):
+        for i in range(cells):
+            draw.rect(Rect(rect.x0 + i * cw, rect.y0 + j * ch, rect.x0 + (i + 1) * cw, rect.y0 + (j + 1) * ch),
+                      CHECKER[(i + j) % 2])
+
+
+def draw_image(img, rect):
+    """``img`` fitted into ``rect`` (aspect kept) over a checkerboard."""
+    if img is None:
+        return
+    try:
+        w, h = img.size
+    except Exception:
+        return
+    if w <= 0 or h <= 0:
+        return
+    scale = min(rect.width / w, rect.height / h)
+    dw, dh = w * scale, h * scale
+    box = Rect.from_center(rect.cx, rect.cy, dw, dh)
+    draw_checker(box)
+    draw.flush()        # the checker under the texture
+    try:
+        import gpu
+        from gpu_extras.presets import draw_texture_2d
+        texture = gpu.texture.from_image(img)
+        gpu.state.blend_set('ALPHA')
+        draw_texture_2d(texture, (box.x0, box.y0), box.width, box.height)
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# The list
+# ---------------------------------------------------------------------------
+
+class LayerItem(Widget):
+    """The middle of a row: thumbnail, name, mode and opacity. Tap: paint on the layer;
+    drag up / down: move it (the window draws where it lands)."""
+
+    interactive = True
+
+    def __init__(self, menu, slot, **kwargs):
+        super().__init__(**kwargs)
+        self.menu = menu
+        self.slot = slot
+        self._press = None
+        self._moved = False
+
+    @property
+    def draggable(self):
+        return self.menu.slot_layer(self.slot) is not None
+
+    @property
+    def is_selected(self):
+        index = self.menu.slot_layer(self.slot)
+        stack = self.menu.a.layer_stack()
+        return stack is not None and index == stack.active
+
+    def measure(self, theme):
+        return theme.px(ITEM_W), theme.px(ROW_H)
+
+    def activate(self):
+        index = self.menu.slot_layer(self.slot)
+        if index is not None:
+            self.menu.a.layer_run('SELECT', index)
+
+    def drag_begin(self, x, y):
+        self._press = (x, y)
+        self._moved = False
+
+    def drag_update(self, x, y):
+        if self._press is None:
+            return
+        if not self._moved:
+            reach = self.menu.bar.overlay.theme.px(DRAG_THRESHOLD)
+            self._moved = abs(y - self._press[1]) >= reach or math.hypot(x - self._press[0], y - self._press[1]) >= reach * 2
+        if self._moved:
+            self.menu.drag_to(self.slot, y)
+
+    def drag_end(self, x, y, cancelled=False):
+        moved, self._moved, self._press = self._moved, False, None
+        if cancelled:
+            self.menu.drag = None
+            return
+        if moved:
+            self.menu.drop()
+        else:
+            self.menu.drag = None
+            self.activate()
+
+    def draw_self(self, dc):
+        index = self.menu.slot_layer(self.slot)
+        layer = self.menu.a.layer(index)
+        if layer is None:
+            return
+        theme = dc.theme
+        r = self.rect
+        dragged = self.menu.drag is not None and self.menu.drag[0] == index
+        alpha = dc.alpha * (0.45 if dragged else 1.0)
+        radius = min(theme.px(BUTTON_ROUND), r.height * 0.5)
+        fill, t = pen_fill(dc, self)
+        draw.rounded_rect(r, radius, with_alpha(fill, alpha), rim=theme.edge_for(fill, alpha))
+        if self.is_selected:
+            band = theme.px(3.0)
+            draw.rounded_rect(Rect(r.x0 + band * 0.8, r.y0 + band * 1.5, r.x0 + band * 1.8, r.y1 - band * 1.5),
+                              band, with_alpha(theme.accent, alpha))
+        if t > 0.01:
+            draw.rounded_rect_outline(r, radius, with_alpha(theme.accent, t * alpha), width=theme.px(1.5))
+        pad = theme.px(4.0)
+        thumb = Rect(r.x0 + pad * 2.0, r.y0 + pad, r.x0 + pad * 2.0 + r.height - 2 * pad, r.y1 - pad)
+        draw_image(self.menu.a.layer_image(index), thumb)
+        x = thumb.x1 + theme.px(6.0)
+        size = theme.px(9.5)
+        faded = 1.0 if layer.visible else 0.55
+        text_left(_fit(layer.name, 22), x, r.cy + size * 0.55, size, with_alpha(theme.text, 0.95 * alpha * faded),
+                  theme.font_id)
+        info = f"{blend_modes.label(layer.blend)}  {_percent(layer.opacity)}"
+        if layer.locked:
+            info += "  locked"
+        small = theme.px(8.0)
+        text_left(info, x, r.cy - small * 0.75, small, with_alpha(theme.text_muted, alpha * faded), theme.font_id)
+
+
+class MaskChip(PenButton):
+    """A row's mask: its thumbnail (tap: paint the mask / back to the layer, ringed while
+    painted); a faint '+' without a mask (tap: add one)."""
+
+    def __init__(self, menu, slot, **kwargs):
+        super().__init__("", layout='icon', size=(CHIP_W, ROW_H), **kwargs)
+        self.menu = menu
+        self.slot = slot
+        self.on_click = self._click
+        self.selected_binding = self._editing
+
+    def _editing(self):
+        index = self.menu.slot_layer(self.slot)
+        stack = self.menu.a.layer_stack()
+        return stack is not None and index == stack.active and stack.editing_mask()
+
+    def _click(self):
+        index = self.menu.slot_layer(self.slot)
+        layer = self.menu.a.layer(index)
+        if layer is None:
+            return
+        self.menu.a.layer_run('EDIT_MASK' if layer.has_mask else 'ADD_MASK', index)
+
+    def draw_self(self, dc):
+        super().draw_self(dc)
+        index = self.menu.slot_layer(self.slot)
+        layer = self.menu.a.layer(index)
+        if layer is None:
+            return
+        theme = dc.theme
+        r = self.rect
+        if not layer.has_mask:
+            icon_plus(dc, r.cx, r.cy, r.width * 0.6, dc.alpha * 0.5)
+            return
+        pad = theme.px(4.0)
+        side = min(r.width, r.height) - 2 * pad
+        box = Rect.from_center(r.cx, r.cy, side, side)
+        draw_image(self.menu.a.layer_image(index, mask=True), box)
+        if not layer.mask_enabled:   # crossed out while the mask is off
+            draw.polyline([(box.x0, box.y0), (box.x1, box.y1)], (0.95, 0.3, 0.3, dc.alpha), max(1.0, theme.px(1.5)))
+        if self._editing():
+            d = theme.px(1.5)
+            draw.rect_outline(Rect(box.x0 - d, box.y0 - d, box.x1 + d, box.y1 + d),
+                              with_alpha(theme.accent, dc.alpha), width=theme.px(2.0))
+
+
+class LayerRow(ShownRow):
+    def __init__(self, menu, slot):
+        a = menu.a
+        index = lambda: menu.slot_layer(slot)
+        layer = lambda: a.layer(index())
+        eye = PenButton("", painter=icon_visible(lambda: getattr(layer(), 'visible', True)), layout='icon',
+                        size=(ICON_W, ROW_H), key=f'LAYERS_VISIBLE_{slot}',
+                        on_click=lambda: a.layer_run('VISIBLE', index()))
+        lock = PenButton("", painter=icon_padlock(lambda: getattr(layer(), 'locked', False)), layout='icon',
+                         size=(ICON_W, ROW_H), key=f'LAYERS_LOCK_{slot}',
+                         on_click=lambda: a.layer_run('LOCK', index()))
+        item = LayerItem(menu, slot, key=f'LAYERS_ROW_{slot}')
+        chip = MaskChip(menu, slot, key=f'LAYERS_MASK_{slot}')
+        super().__init__([eye, lock, item, chip], gap=ROW_GAP, shown=lambda: index() is not None)
+        self.slot = slot
+
+
+class LayerList(Column):
+    """The rows (top layer first); while a row is dragged, a line where it would land."""
+
+    def __init__(self, menu, rows):
+        super().__init__(rows, gap=ROW_GAP)
+        self.menu = menu
+        self.rows = rows
+
+    def gap_at(self, y):
+        """The gap (0 = below the lowest layer) nearest to screen ``y``."""
+        last = None
+        for row in self.rows:
+            index = self.menu.slot_layer(row.slot)
+            if index is None or not row.visible:
+                continue
+            if y >= row.rect.cy:
+                return index + 1
+            last = index
+        return last if last is not None else 0
+
+    def draw(self, dc):
+        super().draw(dc)
+        drag = self.menu.drag
+        if drag is None or not self.visible:
+            return
+        src, gap = drag
+        if self.menu.a.layer_stack() is None or self.menu.a.layer_stack().drop_index(src, gap) == src:
+            return
+        theme = dc.theme
+        half = theme.px(ROW_GAP) * 0.5
+        y = None
+        for row in self.rows:
+            index = self.menu.slot_layer(row.slot)
+            if index is None:
+                continue
+            if index == gap:            # the layer right above the gap
+                y = row.rect.y0 - half
+            elif index == gap - 1:      # ... or right below it
+                y = row.rect.y1 + half
+                break
+        if y is None:
+            return
+        x0, x1 = self.rect.x0, self.rect.x1
+        color = with_alpha(theme.accent, dc.alpha)
+        draw.rounded_rect(Rect(x0, y - theme.px(1.5), x1, y + theme.px(1.5)), theme.px(1.5), color)
+        draw.circle(x0, y, theme.px(3.5), color, segments=12)
+
+
+# ---------------------------------------------------------------------------
+# The window
+# ---------------------------------------------------------------------------
+
+class LayersMenu:
+    """Builds the Layers window's body (``self.content``) and its blend mode popup
+    (``self.blend_flyout``, a flyout of the menu layer) for a :class:`ui.pen.bar.PenBar`."""
+
+    def __init__(self, bar):
+        self.bar = bar
+        self.a = a = bar.actions
+        self.drag = None     # (layer index, gap) while a row is dragged
+        has = lambda: a.layer_stack() is not None
+        active = lambda: a.layer(a.layer_active())
+        has_mask = lambda: getattr(active(), 'has_mask', False)
+
+        def button(label, key, action, painter=None, width=None, danger=False, **kwargs):
+            cls = DangerButton if danger else PenButton
+            layout = 'row' if label else 'icon'
+            return cls(label, painter=painter, layout=layout, size=(width or 32.0, 26.0), font_size=9.0, key=key,
+                       on_click=(lambda: a.layer_run(action)) if isinstance(action, str) else action, **kwargs)
+
+        # ---- no layers yet ----
+        enable = PenButton("Enable Layers", painter=paint_layers, layout='row', size=(INNER, 32.0),
+                           key='LAYERS_ENABLE', on_click=lambda: a.layer_run('ENABLE'))
+        off = ShownColumn([TextBlock(list(INTRO), size=8.5, width=INNER), enable,
+                           TextBlock(lambda: [_fit(a.layer_texture_name(), 46)], size=8.5, width=INNER)],
+                          gap=6.0, shown=lambda: not has())
+
+        # ---- toolbar ----
+        tools = Row([
+            button("", 'LAYERS_ADD', 'ADD', icon_plus, width=40.0),
+            button("", 'LAYERS_DUPLICATE', 'DUPLICATE', icon_duplicate, width=40.0),
+            button("", 'LAYERS_UP', 'UP', icon_move(1), width=40.0,
+                   enabled=lambda: a.layer_active() < a.layer_count() - 1),
+            button("", 'LAYERS_DOWN', 'DOWN', icon_move(-1), width=40.0, enabled=lambda: a.layer_active() > 0),
+            button("", 'LAYERS_MERGE_DOWN', 'MERGE_DOWN', icon_merge_down, width=40.0,
+                   enabled=lambda: a.layer_active() > 0),
+            button("", 'LAYERS_DELETE', 'DELETE', icon_trash, width=40.0, danger=True,
+                   enabled=lambda: a.layer_count() > 1),
+        ], gap=4.0)
+
+        # ---- the active layer ----
+        self.name_field = TextField(lambda: getattr(active(), 'name', ""), a.layer_rename, size=(INNER, 22.0),
+                                    font_size=9.5, max_length=40, key='LAYERS_NAME')
+        blend = PenButton(lambda: blend_modes.label(getattr(active(), 'blend', 'MIX')), layout='row',
+                          size=(100.0, 24.0), font_size=9.0, key='LAYERS_BLEND', options=MENU,
+                          selected=lambda: bar.flyout is self.blend_flyout)
+        blend.on_click = lambda: bar.toggle_flyout(self.blend_flyout, blend)
+        opacity = Slider("Opacity", lambda: getattr(active(), 'opacity', 1.0), a.set_layer_opacity,
+                         value_range=(0.0, 1.0), fmt=_percent, size=(INNER - 106.0, 24.0), corner=12.0,
+                         key='LAYERS_OPACITY')
+        props = Column([self.name_field, Row([blend, opacity], gap=6.0)], gap=5.0)
+
+        # ---- the list ----
+        self.rows = [LayerRow(self, k) for k in range(MAX_ROWS)]
+        self.list = LayerList(self, self.rows)
+        pager = ShownRow([
+            button("", 'LAYERS_PAGE_UP', lambda: self.scroll(-1), icon_move(1), width=40.0,
+                   enabled=lambda: self._offset() > 0),
+            TextBlock(lambda: [self._page_text()], size=9.0, color=TEXT_COLOR),
+            button("", 'LAYERS_PAGE_DOWN', lambda: self.scroll(1), icon_move(-1), width=40.0,
+                   enabled=lambda: self._offset() < self._max_offset()),
+        ], gap=8.0, shown=lambda: a.layer_count() > MAX_ROWS)
+        stack_group = PlainGroup(lambda: f"Layers of {_fit(a.layer_texture_name(), 26)}",
+                                 Column([tools, props, self.list, pager], gap=6.0), painter=paint_layers,
+                                 width=PAGE_WIDTH)
+
+        # ---- mask ----
+        w5 = (INNER - 4 * 4.0) / 5.0
+        mask_off = ShownRow([button("Add Mask", 'LAYERS_ADD_MASK', 'ADD_MASK', icon_mask, width=INNER)],
+                            shown=lambda: not has_mask())
+        mask_on = ShownRow([
+            button("Edit", 'LAYERS_EDIT_MASK', 'EDIT_MASK', width=w5,
+                   selected=lambda: bool(a.layer_stack() and a.layer_stack().editing_mask())),
+            button("Use", 'LAYERS_USE_MASK', 'MASK_ENABLED', width=w5,
+                   selected=lambda: getattr(active(), 'mask_enabled', False)),
+            button("Invert", 'LAYERS_INVERT_MASK', 'INVERT_MASK', width=w5),
+            button("Apply", 'LAYERS_APPLY_MASK', 'APPLY_MASK', width=w5),
+            button("", 'LAYERS_DELETE_MASK', 'DELETE_MASK', icon_trash, width=w5, danger=True),
+        ], gap=4.0, shown=has_mask)
+        mask_group = PlainGroup(lambda: "Mask (black hides, white shows)" if has_mask() else "Mask",
+                                Column([mask_off, mask_on], gap=4.0), width=PAGE_WIDTH)
+
+        # ---- merge / finish ----
+        w3 = (INNER - 2 * 4.0) / 3.0
+        merge = Row([
+            button("Merge Visible", 'LAYERS_MERGE_VISIBLE', 'MERGE_VISIBLE', width=w3),
+            button("Flatten", 'LAYERS_FLATTEN', self.flatten, width=w3),
+            button("Apply", 'LAYERS_APPLY', self.apply, width=w3, danger=True),
+        ], gap=4.0)
+        merge_group = PlainGroup("Finish", merge, width=PAGE_WIDTH)
+
+        on = ShownColumn([stack_group, mask_group, merge_group], gap=8.0, shown=has)
+        status = TextBlock(lambda: [_fit(a.layer_status(), 52)], size=9.0, width=PAGE_WIDTH)
+        self.content = Column([off, on, status], gap=8.0)
+        self.blend_flyout = self._build_blend_flyout()
+        self.blend_flyout.visible = False
+
+    # ---- slots / paging --------------------------------------------------------------
+
+    def _offset(self):
+        try:
+            value = int(self.a.get_state('pen_layers_scroll') or 0)
+        except (TypeError, ValueError):
+            value = 0
+        return max(0, min(self._max_offset(), value))
+
+    def _max_offset(self):
+        return max(0, self.a.layer_count() - MAX_ROWS)
+
+    def scroll(self, step):
+        self.a.set_state('pen_layers_scroll', max(0, min(self._max_offset(), self._offset() + step)))
+
+    def _page_text(self):
+        n = self.a.layer_count()
+        top = n - self._offset()
+        return f"{max(1, top - MAX_ROWS + 1)}-{top} of {n}"
+
+    def slot_layer(self, slot):
+        """Index of the layer shown in row ``slot`` (0 = the top row), or None."""
+        n = self.a.layer_count()
+        index = n - 1 - (self._offset() + slot)
+        return index if 0 <= index < n and slot < MAX_ROWS else None
+
+    # ---- drag & drop -----------------------------------------------------------------
+
+    def drag_to(self, slot, y):
+        src = self.slot_layer(slot)
+        if src is None:
+            self.drag = None
+            return
+        self.drag = (src, self.list.gap_at(y))
+
+    def drop(self):
+        drag, self.drag = self.drag, None
+        stack = self.a.layer_stack()
+        if drag is None or stack is None:
+            return
+        src, gap = drag
+        dst = stack.drop_index(src, gap)
+        if dst != src:
+            self.a.layer_move(src, dst)
+
+    # ---- confirmations ---------------------------------------------------------------
+
+    def flatten(self):
+        hidden = sum(1 for layer in self.a.layer_stack().layers if not layer.visible) if self.a.layer_stack() else 0
+        lines = ["Merge every layer into one?"]
+        if hidden:
+            lines.append(f"{hidden} hidden layer(s) will be dropped.")
+        self.bar.confirm(lines, lambda: self.a.layer_run('FLATTEN'), "Flatten")
+
+    def apply(self):
+        self.bar.confirm(["Keep the merged result as the texture", "and remove its layers?"],
+                         lambda: self.a.layer_run('APPLY'), "Apply")
+
+    # ---- the blend mode popup --------------------------------------------------------
+
+    def _build_blend_flyout(self):
+        a, bar = self.a, self.bar
+
+        def choose(blend_id):
+            a.set_layer_blend(blend_id)
+            bar.close_flyout()
+
+        def entry(blend_id):
+            return PenFlyoutButton(blend_modes.label(blend_id), key=f"LAYERS_BLEND_{blend_id}",
+                                   size=BLEND_ENTRY_SIZE,
+                                   selected=lambda b=blend_id: getattr(a.layer(a.layer_active()), 'blend', None) == b,
+                                   on_click=lambda b=blend_id: choose(b))
+
+        columns = []
+        for title, group in (("Common", 'COMMON'),) + BLEND_GROUPS:
+            columns.append(Column([Label(title, size=10.0)] + [entry(b) for b in blend_modes.ids(group)], gap=3.0))
+        panel = PenPanel(Row(columns, gap=10.0, align='top'), title="Layer Mode", padding=8.0)
+        panel.below_opener = True
+        return panel

@@ -150,6 +150,8 @@ from .windows.dialog import ConfirmDialog
 from .windows.extras import build_extras_window
 from .windows.brushes import build_brushes_window
 from .windows.backup import BackupMenu
+from .windows.layers import LayersMenu
+from .icons.layers import paint_layers
 from .icons.windows import paint_backup, paint_help, paint_help_mark
 from .windows.mask import build_mask_window
 from .icons.palettes import paint_library
@@ -204,6 +206,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.settings_menu = SettingsMenu(self)
         self.library_menu = PaletteLibrary(self)
         self.backup_menu = BackupMenu(self)
+        self.layers_menu = LayersMenu(self)
         self.confirm_dialog = ConfirmDialog(self)
         self.help = HelpMode(self)
         tab = RoundButton("Pen", radius=17.0, key='PEN_TAB', on_click=lambda: self.set_collapsed(False))
@@ -214,7 +217,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
                                  shape=lambda panel, theme: [dial_star(panel.content, theme.px(SHAPE_PAD))])
         popups = [window.popup for window in self.curve_windows.values()]
         self.root = MenuLayer(self.menu, [self.blend_flyout, self.shape_flyout, *popups,
-                                           self.curve_manager.panel],
+                                           self.curve_manager.panel, self.layers_menu.blend_flyout],
                                self.confirm_dialog.panel)
         self.overlay = Overlay(self.root, modal=False, animate=False)
 
@@ -246,6 +249,8 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             'extras': (build_extras_window, window_shapes, True),
             'brushes': (build_brushes_window, window_shapes, True),
             'backup': (lambda bar: build_body_window("Backup", self.backup_menu.content, paint_backup),
+                       body_shapes, False),
+            'layers': (lambda bar: build_body_window("Layers", self.layers_menu.content, paint_layers),
                        body_shapes, False),
             'help': (lambda bar: build_body_window("Help", build_help_content(bar), paint_help), body_shapes, False),
             **{name: (lambda bar, w=window: w.content, body_shapes, False)

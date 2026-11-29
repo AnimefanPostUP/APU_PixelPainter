@@ -67,6 +67,9 @@ def _paint(ctx, img, idx, rgb, opacity, secondary, message):
             rgb = rgb[keep]
     if len(idx) == 0:
         return 0
+    from ...layers import service as layers
+    if not layers.check_paintable(img):
+        return 0
     blend, strength, alpha = _brush(ctx, secondary)
     protect = bool(getattr(ctx.wm, 'pixel_painter_protect_transparent', False))
     pixel_io.end_stroke()      # never inside a brush stroke's working buffer
