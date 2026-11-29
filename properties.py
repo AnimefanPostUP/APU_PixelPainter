@@ -560,7 +560,8 @@ def tool_property_names(tool_id):
         for suffix in suffixes:
             names.append(f'{PREFIX}{tool_id}_{channel}{suffix}')
             names.append(f'{PREFIX}{tool_id}_use_global_{channel}{suffix}')
-    names += [f'{PREFIX}{tool_id}_jitter', f'{PREFIX}{tool_id}_use_global_jitter']
+    names += [f'{PREFIX}{tool_id}_jitter', f'{PREFIX}{tool_id}_use_global_jitter',
+              f'{PREFIX}{tool_id}_use_global_spacing']
     return names
 
 
@@ -576,6 +577,8 @@ def tool_property_defaults(tool_id):
     # Jitter: every tool uses the global radius until its own is switched on.
     defaults[f'{PREFIX}{tool_id}_jitter'] = 0
     defaults[f'{PREFIX}{tool_id}_use_global_jitter'] = True
+    # Spacing: the tool's own (with Spacing per Tool on) until it is set to the global one.
+    defaults[f'{PREFIX}{tool_id}_use_global_spacing'] = False
     return defaults
 
 

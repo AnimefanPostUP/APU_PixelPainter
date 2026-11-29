@@ -33,6 +33,7 @@ from .. import pickers
 from ...model import tertiary_color
 from .actions.backup import BackupActions
 from .actions.brushes import BrushesActions
+from .actions.custom_brushes import CustomBrushActions
 from .actions.colors import ColorActions
 from .actions.extras import ExtrasActions
 from .actions.layers import LayerActions
@@ -71,7 +72,7 @@ def _side_insets(area, region):
 
 
 class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, WindowActions, MaskActions,
-                 ExtrasActions, BrushesActions, BackupActions, LayerActions,
+                 ExtrasActions, BrushesActions, CustomBrushActions, BackupActions, LayerActions,
                  ToolFrame):
     label = "Pen Bar"
     is_global = True
@@ -116,6 +117,14 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_layers_panel':    False,  # the Layers window (texture layers, layers/) is shown
         'pen_layers_locked':   False,
         'pen_layers_scroll':   0,      # Layers window: rows scrolled past at the top of the list
+        'pen_brushlib_panel':  False,  # the Brushes window (custom brushes, brushes/) is shown
+        'pen_brushlib_locked': False,
+        'pen_brushlib_page':   0,      # Brushes window: page of the custom brushes
+        'pen_brushedit_panel': False,  # the Brush Edit window (the current brush's settings)
+        'pen_brushedit_locked': False,
+        'pen_brushedit_tab':   'VALUES',  # Brush Edit window: the page shown
+        'pen_brushedit_icon_tool': 'DRAW',  # Brush Edit window: the pixel icon's drawing tool
+        'pen_brushedit_icon_page': 0,   # Brush Edit window: page of the Blender icon popup
         'pen_log_panel':       False,  # the Log window (ui/pen/windows/log.py) is shown ...
         'pen_log_locked':      False,
         'pen_log_channel':     'layers',  # ... with the messages of this channel (model/message_log.py)
@@ -142,6 +151,8 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log', 'brushes_last',
                         'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked',
                         'pen_log_panel', 'pen_log_locked', 'pen_log_channel',
+                        'pen_brushlib_panel', 'pen_brushlib_locked', 'pen_brushedit_panel', 'pen_brushedit_locked',
+                        'pen_brushedit_tab', 'pen_brushedit_icon_tool',
                         *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')),
                         *(f'pen_curve_preset_{kind}' for kind in curve_presets.KINDS))
     # Saved per project (scene property, tools/pen/layout.py): the windows' open / collapsed
@@ -156,7 +167,8 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                    'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log',
                    'pen_backup_panel', 'pen_backup_locked', 'pen_help_panel', 'pen_help_locked',
                    'pen_layers_panel', 'pen_layers_locked', 'pen_log_panel', 'pen_log_locked',
-                   'pen_log_channel',
+                   'pen_log_channel', 'pen_brushlib_panel', 'pen_brushlib_locked',
+                   'pen_brushedit_panel', 'pen_brushedit_locked',
                    *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')))
 
     def __init__(self, registry):
@@ -177,6 +189,14 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         return bool(getattr(ctx.wm, 'pixel_painter_pen_bar', False))
 
     # ---- lifecycle -------------------------------------------------------------------
+
+    def on_activate(self, ctx, event):
+        # Session start: a custom brush whose tool was changed meanwhile ends (brushes/service.py).
+        try:
+            self.cb().validate(ctx.context)
+        except Exception:
+            import traceback
+            traceback.print_exc()
 
     def on_interrupt(self, ctx):
         if self.bar is not None:

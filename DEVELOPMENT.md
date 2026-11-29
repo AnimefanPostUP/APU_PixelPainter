@@ -24,7 +24,8 @@ core/                  manages tools, knows nothing about what they do
                        stroke_path, frames, surface_path, footprint, patch (Edge mode)
 model/                 pure domain data (no bpy): falloff, blend_modes, color_history,
                        color_palette, tertiary_color, value_curve (AO curve + presets),
-                       curve_presets (every curve window's presets, JSON library)
+                       curve_presets (every curve window's presets, JSON library),
+                       custom_brushes (brush settings, records, library, pixel icons, color shift)
 paint/                 pixel kernels, no tool logic: pixels (write / alpha), blending, smooth, special
                        (the special brushes: rust noise, noise blur, pull warp, heal, particle dents),
                        native_paths (C# fast paths of whole draw steps), region_paint (per-texel
@@ -65,8 +66,8 @@ ui/
                        options), texts
     windows/           frame (Window: move / lock / resize / extra corner button), parts, mask, view, settings,
                        palettes, extras, brushes, curve (the curve windows), dialog (ConfirmDialog),
-                       shapes (window backgrounds)
-    icons/             icon painters: menu, settings, palettes, windows, extras, brushes
+                       shapes (window backgrounds), custom_brushes (Brushes + Brush Edit)
+    icons/             icon painters: menu, settings, palettes, windows, extras, brushes, custom_brushes
   panels/              tool_settings (header / N-panel), settings_popup (tabbed settings popup)
   menus/               pie_menu (ToolPie / FalloffPie / FalloffPicker), native_menus (blend / mode
                        pies), selection_actions (buttons under the selection box)
@@ -75,12 +76,15 @@ ui/
   workspace_tool.py    the WorkSpaceTools (Image Editor, 3D Viewport) and their keymaps
   viewport_frame.py    the "special mode" frame around the editor
 utils/                 blender_utils, math_utils, native (C# loader), pixel_io, settings_service,
-                       persistence_settings, palette_library, palette_image
+                       persistence_settings, palette_library, palette_image, blender_icons (Blender's
+                       tool icons, .dat triangles)
 native/                the C# backend (see below)
 backup/                texture backup: helper (separate process), protocol, store (stdlib only),
                        service (Blender side), restore -- see below
 layers/                texture layers: service (stacks on images, paint target, merging, handlers,
                        ID repair), storage + properties (the Image.pixel_painter_stack group)
+brushes/               custom brushes: service (active brush, live values, Save / Reset, swap of
+                       shared values), storage (custom_brushes.json)
 tests/                 pure-Python unit tests (python -m unittest discover -s tests)
 ```
 
@@ -714,6 +718,46 @@ whole pixel arrays to the UV island (`island_keep`). The pixel math is pure NumP
   five brushes (Particles, Rust, Noise Blur, Pull, Repair; `BrushesActions.toggle_special`: tapping the selected one returns to
   state `brushes_return`), bottom the shown brush's two settings (`ShownArcSlider` /
   option buttons). Edge mode: the brushes work in image space (no seam crossing).
+
+## Custom brushes (`brushes/`, `model/custom_brushes.py`, `ui/pen/windows/custom_brushes.py`)
+
+A *brush* is a built-in tool (id = tool id) or a **custom brush** (`Brush`: id `CB<n>`, name,
+base tool, icon, settings). Library: `custom_brushes.json` in the add-on folder (shared by
+every project, gitignored), read / written by `brushes/storage.py`; it also keeps the built-in
+tools' saved values (`Library.builtin`), the active custom brush and its `stash`.
+
+* **Settings** (`model.custom_brushes.SETTINGS`): every value a brush stores, as
+  `[value, global]`. Kinds: `native` (per tool property + `_use_global_` toggle: size, S / A / M
+  per button, jitter, spacing -- one `pixel_painter_<TOOL>_use_global_spacing` for the spacing
+  group, honored by `SettingsService.spacing_prefix`), `tool` (the falloff type), `shared` (one
+  property for all tools: Shape hardness / sharpness, the brush curve, blend mode, Alphalock, the
+  special brushes' settings) and `brush` (the color shift: hue / saturation / value, only custom
+  brushes; `StrokeTool.paint` applies it via `brushes.service.shifted_color`). Which ones a brush
+  has: `applies(spec, traits, custom)` (`ToolTraits` from the tool: stroke tool, `uses_values`,
+  own falloff, `paints_color`).
+* **Live values** are always on the WindowManager properties the tools read: `BrushService.live`
+  / `set_value` / `set_global`. A custom brush's own value of a `shared` setting is written into
+  the shared property while it is active; the shared value waits in `Library.stash`.
+* **Switching** (`activate`): leaving a custom brush stores its live values in
+  `Brush.settings` (kept unsaved changes) and writes the stash back; entering one stashes every
+  property it writes (the tool's own values too; the brush curve before a falloff type, whose
+  update callback replaces the curve) and writes its values. `ToolManager.select_listeners` calls
+  `on_tool_picked`: picking any tool ends the custom brush; temporary switches (Alt / Shift) are
+  not picks. `PenBarTool.on_activate` -> `validate` at session start.
+* **Save / Reset**: Save stores the live entries as `Brush.saved` (built-ins:
+  `Library.builtin[tool].saved`; before that their saved values are the defaults); Reset sets the
+  toggle and value of every saved entry -- a global entry sets the *shared* value -- except the
+  brush's `ignore` set. `changed()` lights Save / Reset.
+* **Icons**: `{'kind': 'tool'}` (the tool's icon), `'pixels'` (a 64 x 64 `PixelIcon`, base64 RGBA,
+  drawn as one quad per run: `icons.custom_brushes.pixel_runs`, cached per brush revision) or
+  `'blender'` (`utils/blender_icons.py`: Blender's toolbar icons, the `.dat` triangle files in
+  `datafiles/icons` -- Blender's UI icons are not reachable from a GPU overlay).
+* **Windows** (`TOOL_WINDOWS` `brushlib` / `brushedit`; Windows ring, outer ring outside Color):
+  Brushes -- the tools and the custom brushes (`SLOTS` per page), Edit, Save as Preset; Brush
+  Edit -- icon / name, Reset, Save, move, Delete, the pages Values / Stroke / Color / Tool / Icon,
+  per row Global / Own, the value, the reset toggle (`ignore`, a dot while changed). Popups
+  (flyouts of the menu layer): falloff types, blend modes, Blender icons.
+* Tests: `tests/test_custom_brushes.py` (model, and the service over a fake WindowManager).
 
 ## Settings popup (`ui/panels/settings_popup.py`)
 

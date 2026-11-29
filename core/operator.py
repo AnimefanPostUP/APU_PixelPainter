@@ -23,6 +23,7 @@ from ..overlays import grid as draw_gridoverlay
 from ..overlays import element_outline
 from ..tools.mask import overlay as mask_overlay
 from ..tools import pickers
+from ..brushes import service as brush_service
 from ..tools.catalog import TOOLS, falloff_property_for, global_tools
 from . import history
 from .view3d import mesh as v3d_mesh, raycast
@@ -80,6 +81,9 @@ MANAGER.register_all(global_tools())
 # Picking a tool (pen menu, Special window, Shift+number, pies) stops the secondary
 # tools: an armed Filling tool, mask editing, the eyedroppers.
 MANAGER.select_listeners.append(lambda ctx, _tool_id: pickers.release_all(ctx.state))
+# ... and ends an active custom brush (brushes/service.py): its tool's and the shared
+# values come back. Temporary switches (Alt / Shift) are not picks.
+MANAGER.select_listeners.append(lambda ctx, tool_id: brush_service.service().on_tool_picked(ctx.context, tool_id))
 
 
 # ---------------------------------------------------------------------------

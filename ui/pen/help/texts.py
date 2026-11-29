@@ -52,6 +52,18 @@ WINDOWS = {
                    "Its Help mode toggle switches the explanations on / off -- they stay on when you "
                    "close the window: point at anything to see what it does.",
                    "Placement, size and opacity of the help box are set here."),
+    'BRUSHLIB_PANEL': ("Brushes",
+                       "The brushes: every painting tool and your custom brushes. Tap one to paint with it.",
+                       "A custom brush is a tool with all its settings stored (size, values, spacing, "
+                       "falloff, blend, color shift ...) and its own icon.",
+                       "Custom brushes are kept in custom_brushes.json in the add-on folder (every project)."),
+    'BRUSHEDIT_PANEL': ("Brush Edit",
+                        "The current brush's settings. Reset goes back to the saved values, Save stores "
+                        "the current ones (gray until something changed).",
+                        "Per value: Global / Own (the shared value or this brush's), the value, and the "
+                        "reset arrow (crossed out: Reset leaves it alone; a dot: changed).",
+                        "Built-in tools show the settings they have; name, icon and color shift are "
+                        "custom brushes only."),
     'LAYERS_PANEL': ("Layers",
                      "Paint on layers above the texture, to work without destroying what is below "
                      "or to keep details apart. The texture always shows the merged result.",
@@ -215,6 +227,8 @@ MENU = {
     'RING_BRUSHES': ("Special", "Opens the special brushes: Particles, Rust, Noise Blur, Pull, Repair."),
     'RING_BACKUP': ("Backup", "Opens the texture backup window."),
     'RING_LAYERS': ("Layers", "Opens the Layers window: paint on layers, merge them into the texture."),
+    'RING_BRUSHLIB': ("Brushes", "Opens the Brushes window: every tool and your custom brushes, Edit and "
+                                 "Save as Preset."),
 }
 
 # ---- color selector ----------------------------------------------------------------------
@@ -441,6 +455,44 @@ LAYERS = {
 
 # ---- Backup ------------------------------------------------------------------------------
 
+CUSTOM_BRUSHES = {
+    'CBLIB_EDIT': ("Edit", "Opens the Brush Edit window: the current brush's settings, Reset and Save."),
+    'CBLIB_PRESET': ("Save as Preset",
+                     "Stores the current tool (or custom brush) with all its settings as a new custom brush "
+                     "and paints with it.", "Give it a name and an icon in Brush Edit."),
+    'CBLIB_TOOL_*': ("Tool", "A built-in tool: tap to paint with it (a custom brush in use ends: its "
+                             "tool gets its own settings back)."),
+    'CBLIB_CUSTOM_*': ("Custom Brush", "Tap to paint with it: its tool with all of its stored settings.",
+                       "Switching away keeps its changes; Save in Brush Edit makes them the reset point."),
+    'CBLIB_PAGE_*': ("Page", "Shows more custom brushes."),
+    'CBEDIT_PREVIEW': ("Brush", "The current brush's icon. Tap: the Brushes window."),
+    'CBEDIT_NAME': ("Name", "Tap to rename the custom brush."),
+    'CBEDIT_RESET': ("Reset", "Back to the saved values. A value that uses the shared (global) value sets "
+                              "the shared value.", "Values whose reset arrow is crossed out are kept."),
+    'CBEDIT_SAVE': ("Save", "Stores the current values as the brush's saved values (what Reset goes back to).",
+                    "Gray while nothing differs from the saved values."),
+    'CBEDIT_MOVE_*': ("Move", "Moves the custom brush left / right in the Brushes window."),
+    'CBEDIT_DELETE': ("Delete", "Deletes the custom brush (asks first). Its tool gets its own settings back."),
+    'CBEDIT_TAB_*': ("Page", "Shows a group of the brush's settings."),
+    'CBEDIT_GLOBAL_*': ("Global / Own",
+                        "Global: the brush uses the shared value (changing it changes it for every tool "
+                        "that uses it). Own: the brush keeps its own value.",
+                        "Gray where it cannot switch (built-in tools keep shared settings shared)."),
+    'CBEDIT_IGNORE_*': ("Reset This Value",
+                        "On: Reset puts this value back. Off (crossed out): Reset leaves it alone.",
+                        "A dot: the value differs from the saved one."),
+    'CBEDIT_VALUE_*': ("Value", "The brush's value (or the shared one while Global is on)."),
+    'CBEDIT_FALLOFF_*': ("Falloff", "Tap to use this falloff for the brush."),
+    'CBEDIT_BLEND_*': ("Blend Mode", "Tap to paint with this blend mode."),
+    'CBEDIT_ICON_*': ("Icon", "Which icon the custom brush shows: its tool's, a pixel icon drawn here, "
+                              "or one of Blender's tool icons."),
+    'CBEDIT_CANVAS': ("Pixel Icon", "The brush's 64 x 64 icon: draw with the pen.",
+                      "Draw uses the primary color; Erase, Fill and Pick (the pixel's color becomes the "
+                      "primary color) on the right."),
+    'CBEDIT_PIXEL_*': ("Pixel Tool", "What the pen does on the pixel icon."),
+    'CBEDIT_BICON_*': ("Blender Icon", "Tap to use this icon for the brush; the arrows turn the pages."),
+}
+
 BACKUP = {
     'BACKUP_RUN': ("Backup Program", "Starts / stops the helper program that keeps the backups."),
     'BACKUP_SYNC': ("Sync Now", "Sends the changed textures to the helper now."),
@@ -511,7 +563,7 @@ def build_catalog(actions):
     tool list and the Settings properties)."""
     catalog = HelpCatalog()
     for table in (WINDOWS, FRAME, MENU, COLOR, MASK, VIEW, FILLING, SPECIAL, CURVES, LIBRARY, BACKUP, LAYERS,
-                  SETTINGS):
+                  SETTINGS, CUSTOM_BRUSHES):
         catalog.update(table)
 
     def tool_key(key):

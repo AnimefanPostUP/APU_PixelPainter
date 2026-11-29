@@ -193,3 +193,7 @@ settings.json
 curve_presets.json
 curve_presets.json.tmp
 settings.json
+
+# The user's custom brushes (pen UI Brushes window)
+custom_brushes.json
+custom_brushes.json.tmp

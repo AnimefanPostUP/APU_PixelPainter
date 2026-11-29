@@ -13,7 +13,7 @@ from ..widgets.color import ColorCorner, GradientSlider, PaletteSlot, Swatch, Te
 from ..widgets.falloff_field import FalloffField
 from ..widgets.grid_corner import GridCorner
 from ..icons.menu import captioned, paint_alpha_lock, paint_arrow, paint_color_wheel, paint_curve, paint_gear, paint_mask_menu, paint_save, paint_swap, paint_target_picker, paint_view, paint_windows
-from ..metrics import BOTTOM_LEFT_ARC, BOTTOM_LEFT_RING, ALPHA_LOCK_ARC, ALPHA_LOCK_RING, CONSTANT_ARC, CONSTANT_RING, BRUSH_MODE_RING, HISTORY_RING, PALETTE_DIVIDER, PALETTE_INNER, SLIDER_OUTER, JITTER_ARC, JITTER_WEIGHTS, TINT_JITTER, SPACING_ARC, SPACING_RING, SPACING_WEIGHTS, FALLOFF_FIELD_GAIN, CAPSULE_ROUND, COLORS_ARC, COLORS_WEIGHTS, COLOR_CORNER_INNER, COLOR_ROUND, COLOR_WHEEL_ARC, CORNER_INNER, BLEND_DROP_ANGLE, BLEND_DROP_RADIUS, DROP_FILLET, DROP_TOP, PALETTES_DROP_ANGLE, PALETTES_DROP_RADIUS, PALETTES_DROP_TOP, CUSTOM_TINT_AMOUNT, DIAL_GAP, FALLOFF_FIELD_ARC, FALLOFF_SPLIT, FAVORITES_ARC, FAVORITE_FONT, GROUP_GAP, HISTORY_ARC, HISTORY_BAND_ARC, HISTORY_DEPTH, INNER_RING, MAX_SIZE, OUTER_RING, PALETTE_ROWS, SIZE_RADIUS, SIZE_STEP_PX, SLIDERS, SLIDER_ARC, SQUARE_HALF, SWAP_DEPTH, TINT_CUSTOM, TINT_EXTRAS, TINT_FALLOFF, TINT_GRID, TINT_HISTORY, TINT_MASK, TINT_SPACING, TINT_ALPHA_LOCK, TINT_SAVE, TINT_TOOLS, TINT_VIEW, TINT_WINDOWS, TOOL_ARC, WINDOW_RING, WINDOW_RING_COVER, WINDOW_RING_START, INNER_FILL, TINT_BRUSHES, TINT_BACKUP, WINDOW_OUTER_RING, WINDOW_OUTER_START, WINDOW_OUTER_STEP, TINT_LAYERS, WINDOW_LAYERS_START
+from ..metrics import BOTTOM_LEFT_ARC, BOTTOM_LEFT_RING, ALPHA_LOCK_ARC, ALPHA_LOCK_RING, CONSTANT_ARC, CONSTANT_RING, BRUSH_MODE_RING, HISTORY_RING, PALETTE_DIVIDER, PALETTE_INNER, SLIDER_OUTER, JITTER_ARC, JITTER_WEIGHTS, TINT_JITTER, SPACING_ARC, SPACING_RING, SPACING_WEIGHTS, FALLOFF_FIELD_GAIN, CAPSULE_ROUND, COLORS_ARC, COLORS_WEIGHTS, COLOR_CORNER_INNER, COLOR_ROUND, COLOR_WHEEL_ARC, CORNER_INNER, BLEND_DROP_ANGLE, BLEND_DROP_RADIUS, DROP_FILLET, DROP_TOP, PALETTES_DROP_ANGLE, PALETTES_DROP_RADIUS, PALETTES_DROP_TOP, CUSTOM_TINT_AMOUNT, DIAL_GAP, FALLOFF_FIELD_ARC, FALLOFF_SPLIT, FAVORITES_ARC, FAVORITE_FONT, GROUP_GAP, HISTORY_ARC, HISTORY_BAND_ARC, HISTORY_DEPTH, INNER_RING, MAX_SIZE, OUTER_RING, PALETTE_ROWS, SIZE_RADIUS, SIZE_STEP_PX, SLIDERS, SLIDER_ARC, SQUARE_HALF, SWAP_DEPTH, TINT_CUSTOM, TINT_EXTRAS, TINT_FALLOFF, TINT_GRID, TINT_HISTORY, TINT_MASK, TINT_SPACING, TINT_ALPHA_LOCK, TINT_SAVE, TINT_TOOLS, TINT_VIEW, TINT_WINDOWS, TOOL_ARC, WINDOW_RING, WINDOW_RING_COVER, WINDOW_RING_START, INNER_FILL, TINT_BRUSHES, TINT_BACKUP, WINDOW_OUTER_RING, WINDOW_OUTER_START, WINDOW_OUTER_STEP, TINT_LAYERS, WINDOW_LAYERS_START, WINDOW_BRUSHLIB_START
 from ..widgets.window_ring import WindowRing
 from ..widgets.spacing import JitterSlider, SpacingConstantButton, SpacingModeButton, SpacingSlider, paint_jitter
 from ..icons.extras import paint_extras_menu
@@ -21,6 +21,7 @@ from ..icons.brushes import paint_brushes_menu
 from ..icons.windows import paint_backup
 from ..icons.layers import paint_layers
 from ..icons.palettes import paint_library, paint_palettes
+from ..icons.settings import icon_brush
 
 
 def _add_capsule(dial, segments, r0, r1, a0, a1, round=None, **kwargs):
@@ -302,6 +303,12 @@ class DialControls:
                         selected=lambda: a.panel_open('layers'),
                         on_click=self._flyout_action(lambda: self.toggle_window('layers'))),
         ], *WINDOW_OUTER_RING, WINDOW_LAYERS_START, WINDOW_OUTER_STEP)
+        # ... and Brushes (the custom brushes) outside Color.
+        self.window_ring.add_outer_entries(dial, [
+            RingSegment("Brushes", key='RING_BRUSHLIB', painter=captioned(icon_brush, "Brushes"), tint=TINT_TOOLS,
+                        selected=lambda: a.panel_open('brushlib'),
+                        on_click=self._flyout_action(lambda: self.toggle_window('brushlib'))),
+        ], *WINDOW_OUTER_RING, WINDOW_BRUSHLIB_START, WINDOW_OUTER_STEP)
 
     def _history(self, index):
         colors = self.actions.color_history()

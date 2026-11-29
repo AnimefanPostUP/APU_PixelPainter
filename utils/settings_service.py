@@ -336,8 +336,10 @@ class PixelPainterSettingsService:
 
     @staticmethod
     def spacing_prefix(wm, tool_mode):
-        """Property prefix holding ``tool_mode``'s spacing: its own or the global one."""
+        """Property prefix holding ``tool_mode``'s spacing: its own or the global one (Spacing
+        per Tool off, or the tool's ``_use_global_spacing`` on)."""
         if tool_mode and getattr(wm, 'pixel_painter_spacing_per_tool', True) \
+                and not getattr(wm, f'pixel_painter_{tool_mode}_use_global_spacing', False) \
                 and hasattr(wm, f'pixel_painter_{tool_mode}_spacing'):
             return f'pixel_painter_{tool_mode}_'
         return 'pixel_painter_'

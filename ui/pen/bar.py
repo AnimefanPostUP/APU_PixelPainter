@@ -125,6 +125,10 @@ everything here works with press, drag and release only.
   The Filling / Special windows' status line is behind their own log button instead.
   While a crash left texture backups the user has not looked at, a red *!* takes the
   *?*'s place: it opens the Backup window on the newest of them (then the *?* is back).
+* **Brushes** (``ui/pen/windows/custom_brushes.py``, Windows ring > outer ring): the
+  Brushes window holds only the brushes -- every painting tool and the custom brushes
+  (a tool with all its settings, a name and an icon) -- with *Edit* (the Brush Edit window:
+  the current brush's settings, Global / Own per value, Reset, Save) and *Save as Preset*.
 * **Logs** (``ui/pen/windows/log.py``): the Layers window's log button (top, left of its X)
   opens the shared Log window on its messages; its dot blinks orange on a warning, turns
   red on an error and is cleared by opening the log.
@@ -156,6 +160,9 @@ from .windows.extras import build_extras_window
 from .windows.brushes import build_brushes_window
 from .windows.backup import BackupMenu
 from .windows.layers import LayersMenu
+from .windows.custom_brushes import BrushEditMenu, BrushLibraryMenu
+from .icons.custom_brushes import icon_edit
+from .icons.settings import icon_brush
 from .windows.log import LogButton, LogMenu
 from .icons.layers import paint_layers
 from .icons.windows import paint_alert_mark, paint_backup, paint_help, paint_help_mark, paint_log
@@ -214,6 +221,8 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.library_menu = PaletteLibrary(self)
         self.backup_menu = BackupMenu(self)
         self.layers_menu = LayersMenu(self)
+        self.brushlib_menu = BrushLibraryMenu(self)
+        self.brushedit_menu = BrushEditMenu(self)
         self.log_menu = LogMenu(self)
         self.confirm_dialog = ConfirmDialog(self)
         self.help = HelpMode(self)
@@ -225,7 +234,8 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
                                  shape=lambda panel, theme: [dial_star(panel.content, theme.px(SHAPE_PAD))])
         popups = [window.popup for window in self.curve_windows.values()]
         self.root = MenuLayer(self.menu, [self.blend_flyout, self.shape_flyout, *popups,
-                                           self.curve_manager.panel, *self.layers_menu.flyouts],
+                                           self.curve_manager.panel, *self.layers_menu.flyouts,
+                                           *self.brushedit_menu.flyouts],
                                self.confirm_dialog.panel)
         self.overlay = Overlay(self.root, modal=False, animate=False)
 
@@ -263,6 +273,10 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             'layers': (lambda bar: build_body_window("Layers", self.layers_menu.content, paint_layers),
                        body_shapes, 'layers'),
             'log': (lambda bar: build_body_window("Log", self.log_menu.content, paint_log), body_shapes, False),
+            'brushlib': (lambda bar: build_body_window("Brushes", self.brushlib_menu.content, icon_brush),
+                         body_shapes, False),
+            'brushedit': (lambda bar: build_body_window("Brush Edit", self.brushedit_menu.content, icon_edit),
+                          body_shapes, False),
             'help': (lambda bar: build_body_window("Help", build_help_content(bar), paint_help), body_shapes, False),
             **{name: (lambda bar, w=window: w.content, body_shapes, False)
                for name, window in self.curve_windows.items()},
