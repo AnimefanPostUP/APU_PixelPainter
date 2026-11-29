@@ -129,3 +129,19 @@ def icon_trash(dc, x, y, size, alpha):
     draw.rect_outline(Rect(x - s * 0.85, y - s * 1.2, x + s * 0.85, y + s * 0.7), ink, lw)
     for f in (-0.35, 0.35):
         draw.polyline([(x + s * f, y - s * 0.9), (x + s * f, y + s * 0.4)], ink, lw)
+
+
+def icon_dots(dc, x, y, size, alpha):
+    """'...': three dots in a row (a menu of more actions)."""
+    ink = _ink(dc, alpha)
+    r = max(1.2, size * 0.055)
+    for f in (-1.0, 0.0, 1.0):
+        draw.circle(x + f * size * 0.2, y, r, ink, segments=12)
+
+
+def icon_check(dc, x, y, size, alpha):
+    """A check mark (finish: apply the layers)."""
+    s = size * 0.28
+    ink = _ink(dc, alpha)
+    lw = max(1.5, _width(dc, size) * 1.3)
+    draw.polyline([(x - s, y), (x - s * 0.3, y - s * 0.7), (x + s, y + s * 0.7)], ink, lw)

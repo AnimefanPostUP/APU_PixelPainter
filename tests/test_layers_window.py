@@ -175,11 +175,38 @@ class LayersWindowTest(unittest.TestCase):
         menu.blend_flyout.find('LAYERS_BLEND_MUL').activate()
         self.assertEqual(actions.calls[-1], ('BLEND', 'MUL'))
         self.assertIsNone(menu.bar.flyout)
-        menu.content.find('LAYERS_APPLY').activate()
+        self.assertIsNone(menu.content.find('LAYERS_APPLY'))       # in the '...' popup now
+        menu.content.find('LAYERS_MORE').activate()
+        self.assertIs(menu.bar.flyout, menu.more_flyout)
+        menu.more_flyout.find('LAYERS_APPLY').activate()
         self.assertEqual(actions.calls[-1], ('APPLY', None))
-        menu.content.find('LAYERS_FLATTEN').activate()
+        self.assertIsNone(menu.bar.flyout)
+        menu.more_flyout.find('LAYERS_FLATTEN').activate()
         self.assertEqual(actions.calls[-1], ('FLATTEN', None))
+        menu.more_flyout.find('LAYERS_MERGE_VISIBLE').activate()
+        self.assertEqual(actions.calls[-1], ('MERGE_VISIBLE', None))
         self.assertEqual(len(menu.bar.confirmed), 2)
+
+    def test_new_popup(self):
+        menu, actions, _ = build(2)
+        menu.content.find('LAYERS_ADD').activate()
+        self.assertIs(menu.bar.flyout, menu.add_flyout)
+        menu.add_flyout.find('LAYERS_NEW_PIXEL').activate()
+        self.assertEqual(actions.calls[-1], ('ADD', None))
+        mask = menu.add_flyout.find('LAYERS_NEW_MASK')
+        self.assertTrue(mask.is_enabled)
+        mask.activate()
+        self.assertEqual(actions.calls[-1], ('ADD_MASK', None))
+        actions.stack.active_layer.mask = "m"
+        self.assertFalse(mask.is_enabled)                        # the layer has a mask already
+
+    def test_delete_asks_first(self):
+        menu, actions, _ = build(2)
+        menu.content.find('LAYERS_DELETE').activate()
+        self.assertEqual(actions.calls[-1], ('DELETE', None))
+        lines, label = menu.bar.confirmed[-1]
+        self.assertEqual(label, "Delete")
+        self.assertIn("Layer 1", lines[0])
 
 
 if __name__ == '__main__':

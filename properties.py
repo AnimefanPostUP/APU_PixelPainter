@@ -321,8 +321,8 @@ def _static_properties():
             default='LEFT', update=_persist),
         # ---- help mode (the pen menu's Help window, ui/pen/help/) ----
         'help_enabled': bpy.props.BoolProperty(
-            name="Help Mode", description="While the Help window is open, explain the control or window "
-                                          "under the pointer", default=True, update=_persist),
+            name="Help Mode", description="Explain the control or window under the pointer (also with "
+                                          "the Help window closed)", default=False, update=_persist),
         'help_placement': bpy.props.EnumProperty(
             name="Help Placement", description="Where the help box shows",
             items=[('FIXED', "Fixed", "One fixed spot per window: underneath it, or another side with room "
@@ -687,7 +687,7 @@ def reset_tool_settings(wm):
     wm.pixel_painter_grid_opacity = 0.0
     wm.pixel_painter_grid_show = True
     wm.pixel_painter_help_placement = 'FIXED'
-    wm.pixel_painter_help_enabled = True
+    wm.pixel_painter_help_enabled = False
     wm.pixel_painter_help_size = 0.7
     wm.pixel_painter_help_opacity = 0.95
     for channel in ('size', 'strength', 'alpha', 'modifier'):

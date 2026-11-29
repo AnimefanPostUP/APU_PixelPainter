@@ -217,7 +217,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
                                  shape=lambda panel, theme: [dial_star(panel.content, theme.px(SHAPE_PAD))])
         popups = [window.popup for window in self.curve_windows.values()]
         self.root = MenuLayer(self.menu, [self.blend_flyout, self.shape_flyout, *popups,
-                                           self.curve_manager.panel, self.layers_menu.blend_flyout],
+                                           self.curve_manager.panel, *self.layers_menu.flyouts],
                                self.confirm_dialog.panel)
         self.overlay = Overlay(self.root, modal=False, animate=False)
 
@@ -273,7 +273,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
 
     def _build_help_button(self):
         """The '?' (opens / closes the Help window): a round pen-style button like the menu's
-        toggles, bright while help mode is on (window open and its toggle on)."""
+        toggles, bright while help mode is on (its toggle; the window may be closed)."""
         return DialCenter(painter=paint_help_mark, tint=TINT_HELP, radius=HELP_BUTTON_RADIUS, key='HELP_MODE',
                           selected=self.help.enabled, on_click=self.help.toggle)
 

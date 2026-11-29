@@ -1,6 +1,6 @@
 """The Help window's body (opened by the pen menu's '?', bottom left): the *Help mode*
-toggle (``pixel_painter_help_enabled``; help mode is on while the window is open and the
-toggle is on), a hint and the help box's options -- *Placement* (Fixed / Dynamic /
+toggle (``pixel_painter_help_enabled``; help mode follows it alone -- it stays on with the
+window closed), a hint and the help box's options -- *Placement* (Fixed / Dynamic /
 Corner, ``pixel_painter_help_placement``), *Size* (``_help_size``) and *Opacity*
 (``_help_opacity``). The keys ``SET_<property>[_<item>]`` get their help text from the
 properties' descriptions, like the Settings window's.
@@ -24,7 +24,7 @@ def build_help_content(bar):
                                selected=lambda p=pid: a.wm_get('help_placement', 'FIXED') == p,
                                on_click=lambda p=pid: a.wm_set('help_placement', p))
                      for pid, label in PLACEMENTS], gap=4.0)
-    enabled = lambda: bool(a.wm_get('help_enabled', True))
+    enabled = lambda: bool(a.wm_get('help_enabled', False))
     toggle = PenButton(lambda: "Help mode: On" if enabled() else "Help mode: Off", painter=paint_help,
                        layout='row', size=(PAGE_WIDTH, 30.0), key='SET_HELP_ENABLED', selected=enabled,
                        on_click=lambda: a.wm_set('help_enabled', not enabled()))

@@ -22,7 +22,7 @@ WINDOWS = {
                   "Everything for painting with a pen in one dial: size in the middle, tools, "
                   "sliders, colors, falloff and the windows around it.",
                   "Drag the empty background to move the menu; the triangle bottom right resizes it.",
-                  "End help mode with the ? next to the padlock, or close the Help window."),
+                  "End help mode with the Help mode toggle in the Help window (the ? next to the padlock)."),
     'COLOR_PANEL': ("Color Selector",
                     "Picks the color the pen paints (the primary, or the secondary while the RMB "
                     "lock is on).",
@@ -49,7 +49,8 @@ WINDOWS = {
                       "Brushes with their own behavior: Particles, Rust, Noise Blur, Pull and Repair.",
                       "Size, strength, alpha, M and the falloff stay on the pen menu, per brush."),
     'HELP_PANEL': ("Help",
-                   "Help mode is on while this window is open: point at anything to see what it does.",
+                   "Its Help mode toggle switches the explanations on / off -- they stay on when you "
+                   "close the window: point at anything to see what it does.",
                    "Placement, size and opacity of the help box are set here."),
     'LAYERS_PANEL': ("Layers",
                      "Paint on layers above the texture, to work without destroying what is below "
@@ -85,12 +86,13 @@ FRAME = {
     'HIDE': ("Collapse", "Folds the pen menu into a small Pen tab; tap the tab to bring it back."),
     'PEN_TAB': ("Pen", "Opens the pen menu again."),
     'HELP_MODE': ("Help",
-                  "Opens / closes the Help window. While it is open and its Help mode toggle is on, "
-                  "whatever is under the pointer is explained in a box like this one.",
+                  "Opens / closes the Help window. While its Help mode toggle is on (window open or "
+                  "not), whatever is under the pointer is explained in a box like this one.",
                   "Everything keeps working meanwhile, so you can try a control while reading."),
-    'HELP_HINT': ("Help", "Point at any control or window; close this window or switch Help mode off to end it."),
+    'HELP_HINT': ("Help", "Point at any control or window; switch Help mode off to end it (closing the "
+                          "window keeps it on)."),
     'SET_HELP_ENABLED': ("Help Mode",
-                         "Switches the explanations on / off; the window can stay open meanwhile."),
+                         "Switches the explanations on / off; they stay on after closing the window."),
     'SET_HELP_PLACEMENT_FIXED': ("Fixed",
                                  "The box stays in one spot per window: underneath it, or another side "
                                  "with room -- the same side for all of that window's controls."),
@@ -367,13 +369,18 @@ LAYERS = {
     'LAYERS_ENABLE': ("Enable Layers",
                       "Gives the texture layers: its pixels become the Background layer, new layers "
                       "go above it.", "The texture keeps showing (and saving) the merged result."),
-    'LAYERS_ADD': ("New Layer", "Adds an empty layer above the active one and paints on it."),
+    'LAYERS_ADD': ("New", "Opens a popup: a new Pixel Layer, or a Mask Layer on the active layer."),
+    'LAYERS_NEW_PIXEL': ("Pixel Layer", "Adds an empty layer above the active one and paints on it."),
+    'LAYERS_NEW_MASK': ("Mask Layer",
+                        "Adds a mask to the active layer and paints it: black hides, white shows.",
+                        "Grayed out while the layer already has one."),
+    'LAYERS_MORE': ("More", "Opens a popup: Merge Visible, Flatten and Apply Layers."),
     'LAYERS_DUPLICATE': ("Duplicate", "Copies the active layer (with its mask) above it."),
     'LAYERS_UP': ("Move Up", "Moves the active layer one step up."),
     'LAYERS_DOWN': ("Move Down", "Moves the active layer one step down."),
     'LAYERS_MERGE_DOWN': ("Merge Down",
                           "Merges the active layer into the one below (its mode, opacity and mask applied)."),
-    'LAYERS_DELETE': ("Delete Layer", "Deletes the active layer (undoable)."),
+    'LAYERS_DELETE': ("Delete Layer", "Deletes the active layer (asks first; undoable)."),
     'LAYERS_NAME': ("Layer Name", "Tap to rename the active layer."),
     'LAYERS_BLEND': ("Layer Mode", "How the active layer mixes with the layers below it. Tap for the list."),
     'LAYERS_BLEND_*': ("Layer Mode", "Tap to use this blend mode for the active layer."),

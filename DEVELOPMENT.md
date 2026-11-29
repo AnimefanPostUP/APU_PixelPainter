@@ -421,9 +421,9 @@ One global switch instead of a '?' per window: the round *?* in the pen menu's b
 corner (a pen-style `DialCenter`, `TINT_HELP`, on the diagonal between the Windows / Save /
 Grid capsule and the padlock: `HELP_BUTTON_*` in `metrics.py`, placed through
 `Window(extra=..., extra_anchor=PenBar._help_anchor)`) opens the **Help window** (`help` in
-`TOOL_WINDOWS`, movable / lockable / resizable, state `pen_help_panel`); while it is shown and
-its *Help mode* toggle (`pixel_painter_help_enabled`, default on) is on, the control or
-window under the pointer is explained in a callout. Controls keep working (it
+`TOOL_WINDOWS`, movable / lockable / resizable, state `pen_help_panel`); while its *Help mode*
+toggle (`pixel_painter_help_enabled`, default off) is on -- with the window open or closed,
+the pen menu not collapsed -- the control or window under the pointer is explained in a callout. Controls keep working (it
 does not touch event handling). The window (`ui/pen/help/window.py`) sets the box's
 placement, size and opacity -- WindowManager properties `pixel_painter_help_placement`
 (`FIXED` / `DYNAMIC` / `CORNER`), `_help_size` (default 70 %), `_help_opacity` (settings.json).

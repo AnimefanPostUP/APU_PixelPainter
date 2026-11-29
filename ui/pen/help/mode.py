@@ -1,6 +1,6 @@
-"""Help mode of the pen UI: while the Help window is open (the pen menu's '?', bottom left;
-state ``pen_help_panel``) and its *Help mode* toggle is on, the control or window under
-the pointer is explained in a box
+"""Help mode of the pen UI: while the *Help mode* toggle (``pixel_painter_help_enabled``, in
+the Help window -- the pen menu's '?', bottom left) is on, the control or window under the
+pointer is explained in a box -- also with the Help window closed
 (``kit.help.Callout``) with a line to the control (straight and 45 degree parts). Where
 the box goes, its size and opacity are the Help window's options (``window.py``):
 *Fixed* -- one spot per window, underneath it or another side with room, the same for all
@@ -21,7 +21,7 @@ from ..metrics import BAR_SCALE, POINTER_TYPES
 from ..windows.frame import MenuLayer
 from .texts import build_catalog
 
-WINDOW = 'help'      # the Help window (TOOL_WINDOWS): help mode is on while it is shown
+WINDOW = 'help'      # the Help window (TOOL_WINDOWS): the toggle and the box's options
 FADE = 0.12          # seconds: a new callout fades in
 
 
@@ -55,10 +55,11 @@ class HelpMode:
     # ---- state -------------------------------------------------------------------------
 
     def enabled(self):
-        """Help mode is on: the Help window is shown (open, the pen menu not collapsed) and
-        its *Help mode* toggle (``pixel_painter_help_enabled``) is on."""
-        entry = getattr(self.bar, 'tool_windows', {}).get(WINDOW)
-        return entry is not None and bool(entry[0].visible) and bool(self._option('help_enabled', True))
+        """Help mode is on: the *Help mode* toggle (``pixel_painter_help_enabled``) -- whether
+        the Help window is open or not -- and the pen menu is not collapsed."""
+        if getattr(self.bar.menu, 'collapsed', False):
+            return False
+        return bool(self._option('help_enabled', False))
 
     def toggle(self):
         """Open / close the Help window (the pen menu's '?')."""

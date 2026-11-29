@@ -2,17 +2,17 @@
 texture (``layers/service.py``).
 
 * Without layers: *Enable Layers* (the texture's pixels become the Background layer).
-* Top: New / Duplicate / Delete / Up / Down; the active layer's name (tap to rename), its
-  blend mode (opens the mode popup) and opacity.
+* Top: New (a popup: *Pixel Layer* -- a new empty layer -- or *Mask Layer* -- a mask on the
+  active layer), Duplicate, Up / Down, Merge Down, Delete (asks first); the active layer's
+  name (tap to rename), its blend mode (opens the mode popup) and opacity.
 * The list, top layer first (``MAX_ROWS`` at a time, paged): per row the eye (show / hide),
   the padlock (lock the pixels), the layer (a thumbnail, its name, mode and opacity; tap:
   paint on it, drag up / down: change the order -- a line shows where it lands) and its
   mask chip (tap: paint the mask / back to the layer; without a mask: add one).
 * Mask: Add / Edit, Use (on / off), Invert, Apply (into the layer's alpha), Delete.
-* Merge Down, Merge Visible, Flatten (one layer), Apply (keep the merged texture, remove
-  the layers; asks first).
-* The status line: the last message (also why a stroke did not paint: a locked / hidden
-  layer).
+* Bottom: the status line (the last message, also why a stroke did not paint: a locked /
+  hidden layer) and, bottom right, *...* (a popup: Merge Visible, Flatten -- one layer --,
+  Apply -- keep the merged texture, remove the layers; the last two ask first).
 """
 
 import math
@@ -22,7 +22,7 @@ from ...kit import draw
 from ...kit.form import text_left
 from ...kit.theme import with_alpha
 from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, pen_fill, BUTTON_ROUND
-from ..icons.layers import (icon_duplicate, icon_mask, icon_merge_down, icon_move, icon_padlock, icon_plus,
+from ..icons.layers import (icon_check, icon_dots, icon_duplicate, icon_mask, icon_merge_down, icon_move, icon_padlock, icon_plus,
                             icon_trash, icon_visible, paint_layers)
 from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
 from ....model import blend_modes
@@ -340,14 +340,14 @@ class LayersMenu:
 
         # ---- toolbar ----
         tools = Row([
-            button("", 'LAYERS_ADD', 'ADD', icon_plus, width=40.0),
+            self._opener("", 'LAYERS_ADD', lambda: self.add_flyout, icon_plus, 40.0),
             button("", 'LAYERS_DUPLICATE', 'DUPLICATE', icon_duplicate, width=40.0),
             button("", 'LAYERS_UP', 'UP', icon_move(1), width=40.0,
                    enabled=lambda: a.layer_active() < a.layer_count() - 1),
             button("", 'LAYERS_DOWN', 'DOWN', icon_move(-1), width=40.0, enabled=lambda: a.layer_active() > 0),
             button("", 'LAYERS_MERGE_DOWN', 'MERGE_DOWN', icon_merge_down, width=40.0,
                    enabled=lambda: a.layer_active() > 0),
-            button("", 'LAYERS_DELETE', 'DELETE', icon_trash, width=40.0, danger=True,
+            button("", 'LAYERS_DELETE', self.delete, icon_trash, width=40.0, danger=True,
                    enabled=lambda: a.layer_count() > 1),
         ], gap=4.0)
 
@@ -393,20 +393,24 @@ class LayersMenu:
         mask_group = PlainGroup(lambda: "Mask (black hides, white shows)" if has_mask() else "Mask",
                                 Column([mask_off, mask_on], gap=4.0), width=PAGE_WIDTH)
 
-        # ---- merge / finish ----
-        w3 = (INNER - 2 * 4.0) / 3.0
-        merge = Row([
-            button("Merge Visible", 'LAYERS_MERGE_VISIBLE', 'MERGE_VISIBLE', width=w3),
-            button("Flatten", 'LAYERS_FLATTEN', self.flatten, width=w3),
-            button("Apply", 'LAYERS_APPLY', self.apply, width=w3, danger=True),
-        ], gap=4.0)
-        merge_group = PlainGroup("Finish", merge, width=PAGE_WIDTH)
-
-        on = ShownColumn([stack_group, mask_group, merge_group], gap=8.0, shown=has)
-        status = TextBlock(lambda: [_fit(a.layer_status(), 52)], size=9.0, width=PAGE_WIDTH)
-        self.content = Column([off, on, status], gap=8.0)
+        on = ShownColumn([stack_group, mask_group], gap=8.0, shown=has)
+        # ---- bottom: status, '...' (Merge Visible / Flatten / Apply) bottom right ----
+        status = TextBlock(lambda: [_fit(a.layer_status(), 46)], size=9.0, width=PAGE_WIDTH - 40.0)
+        more = self._opener("", 'LAYERS_MORE', lambda: self.more_flyout, icon_dots, 34.0, enabled=has)
+        self.content = Column([off, on, Row([status, more], gap=6.0)], gap=8.0)
         self.blend_flyout = self._build_blend_flyout()
-        self.blend_flyout.visible = False
+        self.add_flyout = self._build_add_flyout()
+        self.more_flyout = self._build_more_flyout()
+        self.flyouts = (self.blend_flyout, self.add_flyout, self.more_flyout)
+        for flyout in self.flyouts:
+            flyout.visible = False
+
+    def _opener(self, label, key, flyout, painter, width, **kwargs):
+        """A button opening a popup (``flyout()``) under it, on the press."""
+        opener = PenButton(label, painter=painter, layout='icon', size=(width, 26.0), key=key, options=MENU,
+                           selected=lambda: self.bar.flyout is flyout(), **kwargs)
+        opener.on_click = lambda: self.bar.toggle_flyout(flyout(), opener)
+        return opener
 
     # ---- slots / paging --------------------------------------------------------------
 
@@ -455,6 +459,13 @@ class LayersMenu:
 
     # ---- confirmations ---------------------------------------------------------------
 
+    def delete(self):
+        layer = self.a.layer(self.a.layer_active())
+        if layer is None:
+            return
+        self.bar.confirm([f"Delete the layer '{_fit(layer.name, 24)}'?", "Undo brings it back."],
+                         lambda: self.a.layer_run('DELETE'), "Delete")
+
     def flatten(self):
         hidden = sum(1 for layer in self.a.layer_stack().layers if not layer.visible) if self.a.layer_stack() else 0
         lines = ["Merge every layer into one?"]
@@ -465,6 +476,39 @@ class LayersMenu:
     def apply(self):
         self.bar.confirm(["Keep the merged result as the texture", "and remove its layers?"],
                          lambda: self.a.layer_run('APPLY'), "Apply")
+
+    # ---- the popups (flyouts of the menu layer, under their buttons) -------------------
+
+    def _entry(self, label, key, painter, action, **kwargs):
+        def run():
+            self.bar.close_flyout()
+            action()
+        return PenFlyoutButton(label, painter=painter, layout='row', size=(150.0, 30.0), font_size=9.5, key=key,
+                               on_click=run, **kwargs)
+
+    def _popup(self, title, entries):
+        panel = PenPanel(Column(entries, gap=4.0), title=title, padding=8.0)
+        panel.below_opener = True
+        return panel
+
+    def _build_add_flyout(self):
+        """'+': a new empty layer, or a mask on the active layer."""
+        a = self.a
+        no_mask = lambda: not getattr(a.layer(a.layer_active()), 'has_mask', True)
+        return self._popup("New", [
+            self._entry("Pixel Layer", 'LAYERS_NEW_PIXEL', paint_layers, lambda: a.layer_run('ADD')),
+            self._entry("Mask Layer", 'LAYERS_NEW_MASK', icon_mask, lambda: a.layer_run('ADD_MASK'),
+                        enabled=no_mask),
+        ])
+
+    def _build_more_flyout(self):
+        """'...': Merge Visible, Flatten, Apply."""
+        return self._popup("Layers", [
+            self._entry("Merge Visible", 'LAYERS_MERGE_VISIBLE', icon_merge_down,
+                        lambda: self.a.layer_run('MERGE_VISIBLE')),
+            self._entry("Flatten", 'LAYERS_FLATTEN', paint_layers, self.flatten),
+            self._entry("Apply Layers", 'LAYERS_APPLY', icon_check, self.apply),
+        ])
 
     # ---- the blend mode popup --------------------------------------------------------
 
