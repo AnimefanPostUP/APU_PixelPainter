@@ -449,6 +449,9 @@ class LayerServiceTest(unittest.TestCase):
         self.service.enable(self.tex)
         self.service.add_layer(self.tex)
         self.service.add_mask(self.tex)
+        self.assertFalse(self.service.bundle_unsaved(self.tex))       # new layers are packed at once
+        for img in self.bpy.data.images:                               # ... then painted
+            img.is_dirty = True
         self.assertTrue(self.service.bundle_unsaved(self.tex))
         result = self.service.pack_layers(self.tex)
         self.assertEqual(result, {'layers': [2, 2], 'masks': [1, 1], 'errors': []})
@@ -610,6 +613,60 @@ class LayerServiceTest(unittest.TestCase):
         img[self.history.STAMP_KEY] = stamp
         self.history._on_undo_redo_post()                   # the redo: it is back
 
+    def _undo_like_blender(self, img):
+        """One Ctrl+Z over ``img``'s last stroke the way Blender does it: the image's ID is
+        re-read with the previous stamp; an unpacked *generated* image comes back from its
+        creation settings (blank), a packed one keeps its pixels. Then the handlers run."""
+        step = self.history.steps[img.get(self.history.STAMP_KEY)]
+        img[self.history.STAMP_KEY] = step.prev
+        if img.source == 'GENERATED' and img.packed_file is None:
+            fill = np.asarray(img.generated_color, dtype=np.float32)
+            img._px[:] = np.tile(fill, img._px.size // 4)
+        self.history._on_undo_redo_post()
+        self.service._on_undo_redo_post()
+        self.bpy.app.timers.run_all()
+
+    def test_undo_on_a_new_layer_takes_back_one_stroke(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        layer = self.target_paint_image()
+        self.assertIsNotNone(layer.packed_file)                 # packed when created
+        for x in range(3):
+            self.paint(layer, 1, x, (1.0, 0.0, 1.0, 1.0))
+        self._undo_like_blender(layer)
+        np.testing.assert_allclose(layer.view()[1, :2], [(1, 0, 1, 1)] * 2)    # strokes 1, 2 kept
+        np.testing.assert_allclose(layer.view()[1, 2], (0, 0, 0, 0))            # stroke 3 undone
+        np.testing.assert_allclose(self.tex.view()[1, :2], [(1, 0, 1, 1)] * 2)
+        np.testing.assert_allclose(self.tex.view()[1, 2], self.original[1, 2], atol=1e-6)
+
+    def test_undo_redo_when_blender_resets_the_image(self):
+        """What real Blender does to an image created in this session: every undo / redo that
+        re-reads it hands it back with its creation-time pixels (seen in Blender 4.2)."""
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        layer = self.target_paint_image()
+        stamps = [None]
+        for x in range(3):
+            self.paint(layer, 1, x, (1.0, 0.0, 1.0, 1.0))
+            stamps.append(layer.get(self.history.STAMP_KEY))
+
+        def reread(stamp):
+            layer[self.history.STAMP_KEY] = stamp
+            layer._px[:] = 0.0                                   # reset to the blank creation state
+            self.history._on_undo_redo_post()
+            self.service._on_undo_redo_post()
+            self.bpy.app.timers.run_all()
+
+        def present():
+            return [bool(np.allclose(layer.view()[1, x], (1, 0, 1, 1))) for x in range(3)]
+        for n in (2, 1, 0):                                      # undo x3
+            reread(stamps[n])
+            self.assertEqual(present(), [x < n for x in range(3)], f"undo to {n}")
+        for n in (1, 2, 3):                                      # redo x3
+            reread(stamps[n])
+            self.assertEqual(present(), [x < n for x in range(3)], f"redo to {n}")
+        np.testing.assert_allclose(self.tex.view()[1, :3], [(1, 0, 1, 1)] * 3)
+
     def test_redo_of_enable_keeps_the_background(self):
         self.service.enable(self.tex)
         base = self.target_paint_image()
@@ -681,6 +738,7 @@ class LayerServiceTest(unittest.TestCase):
     def test_failed_pack_is_reported(self):
         self.service.enable(self.tex)
         base = self.target_paint_image()
+        self.paint(base, 0, 0, (1, 1, 1, 1))                           # changed since its pack
 
         def broken():
             raise RuntimeError("disk full")

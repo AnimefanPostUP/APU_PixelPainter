@@ -738,6 +738,15 @@ using the texture unchanged: *Apply* just drops the stack.
     undo removed as `GONE` and, when one comes back, replays its whole chain from the
     creation (`transition`). Uniform boxes (a new image's blank "before") are stored as one
     broadcast pixel (`history._compact`), so these steps cost one copy of the content.
+  - *Undo / redo of images created in this session* (verified in Blender 4.2, headless): every
+    stroke changes the image's history stamp, so an undo / redo re-reads the image ID -- and
+    an image created in this session (a new layer, a New Image texture; packed or not) comes
+    back with its *creation-time* pixels, while one loaded from a file keeps its pixels. The
+    boxes of the undone steps alone then left the rest blank (one Ctrl+Z cleared a new layer;
+    redo brought back only one stroke). `history._current` keeps each image's full pixels at
+    its applied stamp; `_base_pixels` uses them as the base when the buffer differs from them
+    inside any box the image's steps painted (= Blender reset it), else the buffer (so edits
+    by Blender's own brushes elsewhere survive). Layer images are also packed when created.
   - Undo / Redo buttons record a slider's waiting step first (`flush_pending_undo`);
     Ctrl+Z drops it (`undo_pre`), so nothing is pushed after an undo (that would wipe redo).
 * **UI**: the pen window `ui/pen/windows/layers.py` (`LayersMenu`: rows with eye, padlock,

@@ -552,6 +552,15 @@ def _new_image(target, stack, name, pixels=None, fill=(0.0, 0.0, 0.0, 0.0)):
         # image (after undoing its creation) gets the content back.
         from ..core import history
         history.record_new(img, np.ascontiguousarray(pixels, dtype=np.float32).reshape(-1), "New Layer")
+    # Packed at once, like a layer after saving. Every stroke changes the image's history
+    # stamp, so an undo re-reads the image; Blender rebuilds an unpacked *generated* image
+    # from its creation settings then (blank), and the stroke history only restores the
+    # last stroke's box: everything else painted on a new layer was cleared by one Ctrl+Z.
+    # A packed image keeps its pixels when it is re-read.
+    try:
+        pack_image(img)
+    except Exception as exc:
+        print(f"Pixel Painter: could not pack the new layer image {img.name!r}: {exc}")
     return img
 
 

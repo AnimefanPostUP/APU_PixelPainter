@@ -58,6 +58,11 @@ _counter = itertools.count(1)
 GONE = "<gone>"   # _applied value of an image an undo removed (a redo may re-create it)
 steps = {}        # stamp -> _Step (insertion ordered = age)
 _applied = {}     # image key -> stamp whose pixels are currently in the buffer
+# image key -> the image's full pixels (flat) at its ``_applied`` stamp. Blender may hand an
+# image back *reset* after an undo re-read it (an image created in this session comes back
+# with its creation-time pixels): the boxes of the undone steps alone would then leave the
+# rest of it blank. See :func:`_base_pixels`.
+_current = {}
 _pending = {}     # image key -> (image name, pixels before the change)
 
 
@@ -251,6 +256,26 @@ def transition(key, old, new):
     return [(step, True)] if step is not None and step.image_key == key else None
 
 
+def _base_pixels(key, buf, w, h, plan):
+    """The pixels to apply ``plan`` to: the image's buffer -- unless Blender reset it when the
+    undo re-read the image (the box of the step next to the current state no longer holds
+    what that step left there), then the pixels recorded at the current stamp."""
+    known = _current.get(key)
+    if known is None or known.size != buf.size or not plan:
+        return buf
+    # Reset = the buffer differs from the recorded pixels inside any box this image's steps
+    # painted (a reset image lost them); edits made meanwhile elsewhere -- Blender's own
+    # brushes -- keep the buffer.
+    view, ref = buf.reshape(h, w, 4), known.reshape(h, w, 4)
+    for step in steps.values():
+        if step.image_key != key or step.size != (w, h):
+            continue
+        y0, y1, x0, x1 = step.region
+        if not np.array_equal(view[y0:y1, x0:x1], ref[y0:y1, x0:x1]):
+            return known.copy()
+    return buf
+
+
 def apply_transition(buf, w, h, plan):
     """Write the boxes of ``plan`` (see :func:`transition`) into the flat RGBA ``buf``.
     False (``buf`` untouched) when a step was recorded at another image size."""
@@ -307,6 +332,7 @@ def commit(img, message="Pixel Paint", push=True):
         return False  # linked / read-only image
     steps[stamp] = step
     _applied[key] = stamp
+    _current[key] = after
     _prune()
     if push:
         _push_undo(message)
@@ -332,6 +358,7 @@ def clear():
     steps.clear()
     _applied.clear()
     _pending.clear()
+    _current.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -358,13 +385,18 @@ def _on_undo_redo_post(*_args):
         if new == old:
             continue
         plan = transition(key, old, new)
+        w, h = img.size
         if plan:
-            w, h = img.size
             pixels = _pixels(img)
-            if pixels.size == w * h * 4 and apply_transition(pixels, w, h, plan):
-                img.pixels.foreach_set(pixels)
-                _refresh_display(img)
-                pixel_io.invalidate()
+            if pixels.size == w * h * 4:
+                pixels = _base_pixels(key, pixels, w, h, plan) if old != GONE else pixels
+                if apply_transition(pixels, w, h, plan):
+                    img.pixels.foreach_set(pixels)
+                    _refresh_display(img)
+                    pixel_io.invalidate()
+                    _current[key] = pixels
+        elif key in _current:
+            _current.pop(key, None)    # no known connection: the buffer is the truth now
         _applied[key] = new
     for key in _applied:
         if key not in present:
