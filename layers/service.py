@@ -520,14 +520,42 @@ def _editable(target):
     if target is None:
         set_status("No texture")
         return False
+    name = getattr(target, 'name', "?")
     if getattr(target, 'library', None) is not None:
-        set_status("Linked textures cannot have layers")
+        set_status(f"'{name}' is linked from another file: linked textures cannot have layers")
         return False
-    w, h = target.size
+    kind = getattr(target, 'type', 'IMAGE')
+    if kind not in _IMAGE_TYPES:
+        set_status(f"'{name}' is a {kind.replace('_', ' ').lower()}, not a texture: open a texture to paint on")
+        return False
+    w, h = target.size          # reading the size loads the image if it can be loaded
     if w == 0 or h == 0:
-        set_status("The texture has no pixels (missing file?)")
+        set_status(_no_pixels_reason(target))
         return False
     return True
+
+
+def _no_pixels_reason(img):
+    """Why ``img`` has no pixels (0 x 0): its file is missing / unreadable, or nothing was
+    loaded (e.g. a packed image that failed to decode)."""
+    name = getattr(img, 'name', "?")
+    try:
+        import os
+        source = img.source
+        path = img.filepath_raw
+        packed = img.packed_file is not None
+    except Exception:
+        return f"'{name}' has no pixels"
+    if source == 'TILED':
+        return f"'{name}' is a UDIM (tiled) image: layers need a single image"
+    if packed:
+        return f"'{name}' is packed but its pixels could not be read"
+    if path:
+        absolute = bpy.path.abspath(path)
+        if not os.path.exists(absolute):
+            return f"'{name}': its file is missing ({absolute})"
+        return f"'{name}': its file could not be read ({absolute})"
+    return f"'{name}' has no pixels (source: {source.lower()})"
 
 
 # ---------------------------------------------------------------------------

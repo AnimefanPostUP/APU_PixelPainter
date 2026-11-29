@@ -64,6 +64,7 @@ class FakeImage(dict):
         self.has_data = True
         self.alpha_mode = 'STRAIGHT'
         self.filepath_raw = ''
+        self.source = 'GENERATED'
 
     @property
     def name_full(self):
@@ -126,6 +127,7 @@ class FakeTimers:
 
 def _install_fake_bpy():
     bpy = types.ModuleType('bpy')
+    bpy.path = SimpleNamespace(abspath=lambda p: p.replace('//', '/project/', 1))
     sys.modules['bpy'] = bpy
     handlers = types.ModuleType('bpy.app.handlers')
     handlers.persistent = lambda fn: fn
@@ -361,6 +363,23 @@ class LayerServiceTest(unittest.TestCase):
         self.bpy.app.timers.run_all()
         np.testing.assert_allclose(self.tex.view()[0, 0], self.original[0, 0], atol=1e-6)
 
+
+    def test_why_a_texture_cannot_have_layers(self):
+        missing = self.bpy.data.images.new("Missing", 4, 3)
+        missing.size, missing.source, missing.filepath_raw = (0, 0), 'FILE', "//textures/gone.png"
+        self.assertIsNone(self.service.enable(missing))
+        self.assertEqual(self.service.STATUS['text'],
+                         "'Missing': its file is missing (/project/textures/gone.png)")
+        render = self.bpy.data.images.new("Render Result", 0, 0)
+        render.type = 'RENDER_RESULT'
+        self.service.add_layer(render)
+        self.assertEqual(self.service.STATUS['text'],
+                         "'Render Result' is a render result, not a texture: open a texture to paint on")
+        self.assertFalse(self.service.has_layers(render))
+        udim = self.bpy.data.images.new("Tiles", 4, 3)
+        udim.size, udim.source = (0, 0), 'TILED'
+        self.service.enable(udim)
+        self.assertIn("UDIM", self.service.STATUS['text'])
 
     def test_image_choices(self):
         self.service.enable(self.tex)
