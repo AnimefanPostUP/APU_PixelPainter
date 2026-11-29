@@ -65,7 +65,7 @@ def _update_mode(self, context):
 
 
 def _backup_config(self, context):
-    """Keep / days changed: the helper learns them, old backups go now."""
+    """Keep / days / autosave changed: the helper learns them, old backups go now."""
     try:
         from .backup.service import SERVICE
         SERVICE.config_changed()
@@ -372,9 +372,16 @@ def _static_properties():
         # ---- texture backup (backup/: a helper process keeps unsaved textures in RAM) ----
         'backup_enabled': bpy.props.BoolProperty(
             name="Texture Backup",
-            description="Run the backup program beside Blender: it keeps the unsaved textures in RAM "
-                        "and writes them to disk only when Blender closes or crashes",
-            default=False, update=_persist),
+            description="Run the backup program beside Blender: it keeps the unsaved textures in RAM, "
+                        "writes them to disk when Blender closes or crashes, and every few minutes "
+                        "while you work (Write To Disk Every)",
+            default=True, update=_persist),
+        'backup_autosave': bpy.props.IntProperty(
+            name="Write To Disk Every (min)",
+            description="Minutes between writes of the unsaved textures to disk while Blender runs (only when "
+                        "something changed; one backup per session, replaced each time), so a power cut or "
+                        "a system crash still leaves a backup. 0 = only when Blender closes or crashes",
+            min=0, max=60, soft_max=30, default=5, update=_backup_config),
         'backup_keep': bpy.props.IntProperty(
             name="Keep Backups", description="How many backups (one per closed / crashed session) are kept",
             min=1, max=5, default=3, update=_backup_config),

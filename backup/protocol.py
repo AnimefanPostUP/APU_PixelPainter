@@ -6,7 +6,8 @@ A message is one line of JSON (the header, UTF-8, ``\\n``-terminated) followed b
 
 Operations (``header['op']``):
 
-* ``config``  -- ``keep`` (saves kept, 1..5), ``days`` (max age, 0 = forever)
+* ``config``  -- ``keep`` (saves kept, 1..5), ``days`` (max age, 0 = forever),
+  ``autosave`` (seconds between auto saves to disk, 0 = off)
 * ``image``   -- ``key`` + metadata (``name``, ``width``, ``height``, ``channels``,
   ``dtype``, ...); the payload is the raw pixel buffer
 * ``forget``  -- ``key``: the image is saved / gone, drop it from the cache

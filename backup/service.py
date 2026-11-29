@@ -14,7 +14,13 @@ while ``pixel_painter_backup_enabled`` is on and keeps its RAM cache up to date.
 * A second, faster timer (``pixel_painter_backup_active_interval``, 0 = off) runs
   :meth:`BackupService.sync_active`: only the images being worked on
   (:func:`active_images`: shown in an Image Editor, or the canvas of an object in
-  Texture Paint mode), always checksummed.
+  Texture Paint mode). Only those images, their composite and the layer / mask being
+  painted are always checksummed (:func:`focus_names`, catches Blender's own brushes);
+  the other images of their bundles go by the history stamp, so a texture with many
+  layers costs no full read of every layer every few seconds.
+* The helper also writes an ``auto`` save to disk every
+  ``pixel_painter_backup_autosave`` minutes (0 = off) when something changed, so a
+  power cut / OS crash that kills both processes still leaves a backup.
 * **Layer bundles** (``backup/bundle.py``): a texture with layers goes as one bundle --
   the composite, every layer and mask image, with metadata naming the bundle (the
   composite carries the stack JSON). When one of them has unsaved changes all of them
@@ -146,6 +152,33 @@ def active_images():
             if img is not None:
                 found[img.name_full] = img
     return list(found.values())
+
+
+def focus_names(images):
+    """``name_full`` of the images that are painted right now: ``images`` themselves, and
+    for a texture with layers (or one of its layer images) its composite and the image
+    the tools paint (the active layer or its mask)."""
+    names = set()
+    layers = _layers()
+    for img in images:
+        try:
+            names.add(img.name_full)
+        except Exception:
+            continue
+        if layers is None:
+            continue
+        try:
+            composite = layers.composite_of(img)
+            if composite is not None:
+                names.add(composite.name_full)
+                names.add(layers.paint_target(composite).name_full)
+        except Exception:
+            pass
+    return names
+
+
+def _autosave_seconds():
+    return max(0, int(_setting('autosave', 5))) * 60
 
 
 def sendable(img):
@@ -307,7 +340,8 @@ class BackupService:
     def _send_config(self):
         if self.sender is not None:
             self.sender.put('__config__', {'op': 'config', 'keep': store_mod.clamp_keep(_setting('keep', 3)),
-                                           'days': int(_setting('days', 7)), 'blend': bpy.data.filepath})
+                                           'days': int(_setting('days', 7)), 'autosave': _autosave_seconds(),
+                                           'blend': bpy.data.filepath})
 
     def start(self):
         exe = python_executable()
@@ -316,7 +350,8 @@ class BackupService:
             return False
         root = self.root()
         cmd = [exe, '-I', HELPER, '--root', root, '--pid', str(os.getpid()),
-               '--keep', str(store_mod.clamp_keep(_setting('keep', 3))), '--days', str(int(_setting('days', 7)))]
+               '--keep', str(store_mod.clamp_keep(_setting('keep', 3))), '--days', str(int(_setting('days', 7))),
+               '--autosave', str(_autosave_seconds())]
         try:
             log = open(os.path.join(root, store_mod.LOG_FILE), 'wb')
         except OSError:
@@ -466,8 +501,9 @@ class BackupService:
 
     def sync_active(self):
         """The second, faster timer: only the images being worked on (:func:`active_images`;
-        a texture with layers: its whole bundle), always checksummed (catches Blender's own
-        brushes too). Never forgets anything.
+        a texture with layers: its whole bundle). The painted ones (:func:`focus_names`)
+        are always checksummed (catches Blender's own brushes too), the rest of a bundle
+        only when its history stamp changed. Never forgets anything.
         Returns the number sent, None when it has to wait (a stroke runs)."""
         if not self.running():
             return 0
@@ -476,8 +512,10 @@ class BackupService:
         blend = bpy.data.filepath
         blend_dirty = bool(bpy.data.is_dirty)
         sent = 0
-        for img, extra in self._collect(active_images(), blend_dirty):
-            sent += self._send(img, f"{blend}|{img.name_full}", blend, True, extra)
+        active = active_images()
+        focus = focus_names(active)
+        for img, extra in self._collect(active, blend_dirty):
+            sent += self._send(img, f"{blend}|{img.name_full}", blend, img.name_full in focus, extra)
         self.last_active_wall = time.time()
         return sent
 

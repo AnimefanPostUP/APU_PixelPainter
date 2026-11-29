@@ -39,9 +39,15 @@ Editor and saving keep using the texture as before: the finished texture.
   generated image (its pixels were never saved: :data:`_suspect`) -- the texture is *not*
   overwritten (it keeps its pixels) and merges / Apply / Flatten refuse; the status line
   names the layer. *Refresh* accepts the stack as it is.
+* **Texture file newer than the layers**: the layers live in the .blend, the texture may
+  have its own file. Saving the .blend records the file (:data:`FILE_STAMP_KEY`, size +
+  crc). When a load finds the file changed since then (saved without the .blend, or
+  edited elsewhere) and it does not show the merged layers, the merge would throw that
+  work away: its pixels become the top layer *Recovered* instead (:func:`_recover_drifted`).
 """
 
 import time
+import zlib
 
 import bpy
 import numpy as np
@@ -53,6 +59,8 @@ from ..paint import layer_composite as lc
 from ..utils import pixel_io
 from . import storage
 
+FILE_STAMP_KEY = "pixel_painter_file_stamp"   # on a composite: its file when the .blend was saved
+RECOVERED_NAME = "Recovered"
 STATUS = {'text': "", 'time': 0.0}   # last message (the Layers window's status line)
 PUSH_DELAY = 0.5                     # seconds without changes before a slider's undo step
 
@@ -455,9 +463,10 @@ def remerge(target):
     pixel_io._tag_redraw()
 
 
-def refresh_all(only_if_changed=True):
+def refresh_all(only_if_changed=True, skip=()):
+    """Merge every texture with layers (``skip``: keys of textures to leave as they are)."""
     for img in list(bpy.data.images):
-        if _raw(img):
+        if _raw(img) and _key(img) not in skip:
             try:
                 refresh(img, only_if_changed)
             except Exception:
@@ -1292,6 +1301,91 @@ def _remember_composites():
             _known.add(_key(img))
 
 
+def _file_stamp(img):
+    """``"<size>:<crc32>"`` of the file ``img`` is loaded from, or None (packed, generated,
+    no file / unreadable)."""
+    try:
+        if img.packed_file is not None or img.source != 'FILE' or not img.filepath_raw:
+            return None
+        path = bpy.path.abspath(img.filepath_raw)
+        crc, size = 0, 0
+        with open(path, 'rb') as f:
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    break
+                crc = zlib.crc32(chunk, crc)
+                size += len(chunk)
+        return f"{size}:{crc & 0xFFFFFFFF:08x}"
+    except Exception:
+        return None
+
+
+def _stamp_files():
+    """Saving the .blend: remember the file of every texture with layers as it is now
+    (:data:`FILE_STAMP_KEY`), so a load can tell that it was saved again later."""
+    for img in list(bpy.data.images):
+        if not _raw(img) or is_protected(img):
+            continue
+        try:
+            stamp = _file_stamp(img)
+            if stamp:
+                img[FILE_STAMP_KEY] = stamp
+            elif FILE_STAMP_KEY in img:
+                del img[FILE_STAMP_KEY]
+        except Exception:
+            pass
+
+
+def _recover_drifted():
+    """After loading: a texture whose file changed since the .blend (and its layers) was
+    saved -- saved again without the .blend, or edited in another program -- and no longer
+    shows what its layers merge to would be overwritten by the merge. Its pixels become a
+    new top layer *Recovered* instead (nothing is lost; the texture looks as its file).
+    Returns the keys of textures to leave unmerged (no room for another layer)."""
+    held, recovered = set(), []
+    for target in list(bpy.data.images):
+        if not _raw(target) or is_protected(target):
+            continue
+        try:
+            stored = target.get(FILE_STAMP_KEY)
+        except Exception:
+            stored = None
+        current = _file_stamp(target) if stored else None
+        if current is None or current == str(stored):
+            continue
+        stack = load(target)
+        if stack is None:
+            continue
+        invalidate()
+        cache, _built = _cache_for(target, stack)
+        if cache.missing:
+            continue                    # never merged anyway (the texture keeps its pixels)
+        if _matches(target, cache):
+            target[FILE_STAMP_KEY] = current
+            continue
+        if not stack.can_add():
+            held.add(_key(target))
+            set_status(f"'{target.name}': its file is newer than its layers and there is no room for "
+                       f"another layer: the texture keeps its pixels (Refresh merges the layers)")
+            continue
+        w, h = target.size
+        with _Op():
+            pixels = pixel_io.read(target).reshape(h, w, 4)
+            name = stack.unique_name(RECOVERED_NAME)
+            img = _new_image(target, stack, _image_name(target, name), pixels=pixels)
+            stack.insert(Layer(uid=uid_of(img), name=name), len(stack.layers))
+            _store(target, stack)
+        target[FILE_STAMP_KEY] = current
+        recovered.append(target.name)
+    invalidate()
+    if recovered:
+        names = ", ".join(f"'{n}'" for n in recovered[:3]) + (" ..." if len(recovered) > 3 else "")
+        set_status(f"{names}: the texture file is newer than the layers in this .blend -- kept as the "
+                   f"top layer '{RECOVERED_NAME}'")
+    return held
+
+
 def _load_refresh():
     try:
         repair()
@@ -1299,7 +1393,13 @@ def _load_refresh():
         import traceback
         traceback.print_exc()
     _find_suspects()
-    refresh_all()
+    held = set()
+    try:
+        held = _recover_drifted()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+    refresh_all(skip=held)
     _remember_composites()
     return None
 
@@ -1402,7 +1502,9 @@ def pack_layers(target):
 
 @persistent
 def _on_save_pre(*_args):
-    """Pack every layer / mask image whose pixels are not in the .blend yet."""
+    """Pack every layer / mask image whose pixels are not in the .blend yet; remember the
+    textures' files (:func:`_stamp_files`)."""
+    _stamp_files()
     for img in list(bpy.data.images):
         if not _raw(img):
             continue

@@ -92,6 +92,27 @@ class StoreTest(unittest.TestCase):
         self.store.prune(1, 0, now=2000.0)
         self.assertEqual([s['id'] for s in self.store.saves()], [ids[-1]])
 
+    def test_crash_save_outlives_manual_saves(self):
+        crash = self._save(1000.0, reason='crash')['id']
+        manual = [self._save(2000.0 + i * 10, reason='manual', keep=3)['id'] for i in range(4)]
+        ids = [s['id'] for s in self.store.saves()]
+        self.assertEqual(ids, [manual[3], manual[2], crash])      # the oldest manual ones went
+        self.assertTrue(os.path.isdir(self.store.save_dir(crash)))
+
+    def test_protected_saves_go_when_nothing_else_is_left(self):
+        old = self._save(1000.0, reason='crash')['id']
+        mid = self._save(2000.0, reason='auto')['id']
+        new = self._save(3000.0, reason='manual', keep=2)['id']   # the newest always stays
+        self.assertEqual([s['id'] for s in self.store.saves()], [new, mid])
+        self.assertFalse(os.path.exists(self.store.save_dir(old)))
+
+    def test_replaces_the_previous_save(self):
+        first = self._save(1000.0, reason='auto')
+        images = [(_meta('Body'), store.compress(_pixels(4, 0.9).tobytes()))]
+        second = self.store.write_save(images, 'auto', keep=5, now=2000.0, replaces=first['id'])
+        self.assertEqual([s['id'] for s in self.store.saves()], [second['id']])
+        self.assertFalse(os.path.exists(self.store.save_dir(first['id'])))
+
     def test_age_limit(self):
         day = store.DAY
         old = self._save(0.0)['id']
@@ -312,6 +333,68 @@ class HelperTest(unittest.TestCase):
     def test_no_textures_no_save(self):
         self._run_with_parent([], 'kill')
         self.assertEqual(store.Store(self.root).saves(), [])
+
+    # ---- auto saves (written while Blender runs) ------------------------------------
+
+    def test_auto_save_one_per_session(self):
+        cache = helper.Cache(3, 0, autosave=60.0)
+        cache.handle(_meta('Body'), _pixels(4, 0.25).tobytes())
+        t = cache.last_disk
+        self.assertIsNone(helper.auto_save(self.root, cache, now=t + 30.0))       # not yet
+        first = helper.auto_save(self.root, cache, now=t + 61.0)
+        self.assertEqual(first['reason'], 'auto')
+        self.assertIsNone(helper.auto_save(self.root, cache, now=t + 200.0))      # nothing changed
+        cache.handle(_meta('Body'), _pixels(4, 0.5).tobytes())
+        second = helper.auto_save(self.root, cache, now=cache.last_disk + 61.0)
+        saves = store.Store(self.root).saves()
+        self.assertEqual([s['id'] for s in saves], [second['id']])               # replaced
+        data = store.Store(self.root).read_pixels(second['id'], saves[0]['images'][0])
+        self.assertEqual(data, _pixels(4, 0.5).tobytes())
+        cache.handle({'op': 'forget', 'key': '|Body'}, b'')                        # saved in Blender
+        helper.auto_save(self.root, cache, now=cache.last_disk + 61.0)
+        self.assertEqual(store.Store(self.root).saves(), [])
+
+    def test_auto_save_off(self):
+        cache = helper.Cache(3, 0, autosave=0)
+        cache.handle(_meta('Body'), _pixels(4, 0.25).tobytes())
+        self.assertIsNone(helper.auto_save(self.root, cache, now=cache.last_disk + 1e6))
+
+    def test_auto_save_survives_a_power_cut(self):
+        """Blender and the helper die together: the auto save is left on disk."""
+        parent = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        proc = subprocess.Popen([sys.executable, '-I', HELPER, '--root', self.root, '--pid', str(parent.pid),
+                                 '--autosave', '0.3'],
+                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        try:
+            protocol.write_message(proc.stdin, _meta('Body'), _pixels(4, 0.25))
+            deadline = time.time() + 10.0
+            while not store.Store(self.root).saves() and time.time() < deadline:
+                time.sleep(0.1)
+            proc.kill()
+            parent.kill()
+            proc.wait(10)
+            parent.wait(10)
+        finally:
+            for p in (proc, parent):
+                if p.poll() is None:
+                    p.kill()
+            for stream in (proc.stdin, proc.stderr):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        self.assertEqual([s['reason'] for s in store.Store(self.root).saves()], ['auto'])
+
+    def test_crash_replaces_the_auto_save(self):
+        log = self._run_with_parent([({'op': 'config', 'autosave': 0.3}, None),
+                                     (_meta('Body'), _pixels(4, 0.25)),
+                                     ({'op': 'sleep', 'seconds': 1.5}, None),
+                                     (_meta('Body'), _pixels(4, 0.5))], 'kill')
+        self.assertIn("auto save", log)
+        saves = store.Store(self.root).saves()
+        self.assertEqual([s['reason'] for s in saves], ['crash'], log)
+        data = store.Store(self.root).read_pixels(saves[0]['id'], saves[0]['images'][0])
+        self.assertEqual(data, _pixels(4, 0.5).tobytes())
 
 
 if __name__ == '__main__':

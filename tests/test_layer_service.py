@@ -1081,6 +1081,89 @@ class LayerServiceTest(unittest.TestCase):
         np.testing.assert_allclose(self.tex.view(), saved)               # the texture is kept
         self.assertIn("were not saved in this file", self.service.STATUS['text'])
 
+    # ---- texture file vs. the layers in the .blend ------------------------------------
+
+    def _file_texture(self, content=b"png v1"):
+        """``self.tex`` as an image with its own file (the layers live in the .blend)."""
+        import tempfile
+        folder = tempfile.mkdtemp(prefix="pp_stamp_test_")
+        self.addCleanup(__import__('shutil').rmtree, folder, True)
+        path = os.path.join(folder, "tex.png")
+        with open(path, 'wb') as f:
+            f.write(content)
+        self.tex.source, self.tex.filepath_raw = 'FILE', path
+        return path
+
+    def _reopen(self):
+        self.service._on_load_post()
+        self.bpy.app.timers.run_all()
+
+    def test_newer_texture_file_becomes_a_recovered_layer(self):
+        path = self._file_texture()
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (1, 0, 0, 1))
+        self.service._on_save_pre()                          # the .blend is saved
+        self.assertIn(self.service.FILE_STAMP_KEY, self.tex)
+        newer = np.full((3, 4, 4), (0.9, 0.1, 0.5, 1.0), dtype=np.float32)
+        with open(path, 'wb') as f:                          # only the texture is saved later ...
+            f.write(b"png v2")
+        self.tex.view()[:] = newer                           # ... and that is what loads
+        self._reopen()
+        stack = self.service.peek(self.tex)
+        self.assertEqual(stack.layers[-1].name, "Recovered")
+        np.testing.assert_allclose(self.tex.view(), newer, atol=1e-6)     # nothing overwritten
+        recovered = self.service.find_image(stack.layers[-1].uid)
+        np.testing.assert_allclose(recovered.view(), newer, atol=1e-6)
+        self.assertIn("newer than the layers", self.service.STATUS['text'])
+        self._reopen()                                       # once only
+        self.assertEqual([l.name for l in self.service.peek(self.tex).layers].count("Recovered"), 1)
+
+    def test_unchanged_texture_file_is_merged(self):
+        self._file_texture()
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (1, 0, 0, 1))
+        merged = self.tex.view().copy()
+        self.service._on_save_pre()
+        self.tex.view()[:] = 0.0                              # an older file: the layers win
+        self._reopen()
+        self.assertEqual(len(self.service.peek(self.tex).layers), 2)
+        np.testing.assert_allclose(self.tex.view(), merged, atol=1e-6)
+
+    def test_resaved_file_showing_the_layers_adds_nothing(self):
+        path = self._file_texture()
+        self.service.enable(self.tex)
+        self.service._on_save_pre()
+        with open(path, 'wb') as f:
+            f.write(b"same pixels, other bytes")
+        self._reopen()
+        self.assertEqual([l.name for l in self.service.peek(self.tex).layers], ["Background"])
+
+    def test_active_sync_reads_only_the_painted_images(self):
+        self._bundle_setup()
+        stack = self.service.peek(self.tex)
+        painted = self.service.paint_target(self.tex)
+        other = next(self.service.find_image(u) for u in stack.image_uids()
+                     if self.service.find_image(u) is not painted)
+        sent = []
+        svc = self.backup.BackupService()
+        svc.running = lambda: True
+        svc.sender = SimpleNamespace(put=lambda key, header, payload=None: sent.append(header['name']))
+        self.bpy.data.filepath, self.bpy.data.is_dirty = "", True
+        old = self.backup.active_images
+        self.backup.active_images = lambda: [self.tex]
+        try:
+            svc.sync_active()
+            self.assertIn(other.name, sent)                   # first time: the whole bundle
+            sent.clear()
+            other._px[:] = 0.5                                # no history stamp: not read again
+            painted._px[:] = 0.5                              # e.g. Blender's own brush
+            svc.sync_active()
+            self.assertEqual(sent, [painted.name])
+        finally:
+            self.backup.active_images = old
+
     def test_failed_pack_is_reported(self):
         self.service.enable(self.tex)
         base = self.target_paint_image()

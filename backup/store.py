@@ -28,7 +28,7 @@ order (bottom to top) and full precision.
     {"version": 2,
      "saves": [                      # newest first
        {"id": "20261127-143005-1234", "created": "2026-11-27T14:30:05",
-        "timestamp": 1795793405.2, "reason": "crash" | "closed" | "manual",
+        "timestamp": 1795793405.2, "reason": "crash" | "closed" | "manual" | "auto",
         "blend": "C:/.../project.blend", "size": <bytes on disk>,
         "images": [{"name": "Body", "file": "000.png", "encoding": "png", "width": 64,
                     "height": 64, "channels": 4, "dtype": "uint8", "rows": "top_down",
@@ -38,6 +38,13 @@ order (bottom to top) and full precision.
 
 Saves of format 1 (every texture a ``.bin`` of float32, metadata only in the index)
 are still read.
+
+Reasons: ``crash`` (Blender ended without closing normally), ``closed`` (a normal close
+with unsaved textures), ``manual`` (*Backup now*) and ``auto`` (the helper's periodic
+write while Blender runs: one per session, each new one replaces the last; if the machine
+loses power it is what is left). ``crash`` and ``auto`` saves are *protected*: when there
+are more than ``keep`` saves, :meth:`Store.prune` removes ``closed`` / ``manual`` ones
+first, so *Backup now* never pushes the backup of a crash out.
 
 Every change to the index goes through :func:`_locked` (a lock file), so several
 Blender instances (each with its own helper) can share the cache.
@@ -68,6 +75,11 @@ PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 META_KEYWORD = b'pixel_painter'
 SOFTWARE = b'APU Pixel Painter texture backup'
 _ENTRY_SKIP = ('op', 'key', 'nbytes_raw')
+PROTECTED = ('crash', 'auto')   # reasons removed last when there are more than ``keep`` saves
+
+
+def is_protected(save):
+    return save.get('reason') in PROTECTED
 
 
 def compress(data):
@@ -356,11 +368,12 @@ class Store:
         t = time.localtime(now)
         return time.strftime("%Y%m%d-%H%M%S", t) + f"-{os.getpid() % 10000:04d}"
 
-    def write_save(self, images, reason, blend="", keep=3, days=0, now=None):
+    def write_save(self, images, reason, blend="", keep=3, days=0, now=None, replaces=None):
         """Write a save: ``images`` is a list of ``(meta dict, data)`` -- ``data`` from
         :func:`encode` (``meta['encoding']``), or zlib-compressed raw pixels. Returns the
-        save's index entry (None when there was nothing to save). Prunes to ``keep`` saves
-        / ``days`` afterwards."""
+        save's index entry (None when there was nothing to save). ``replaces``: the id of a
+        save this one supersedes (the session's last ``auto`` save), removed once the new
+        one is complete and listed. Prunes to ``keep`` saves / ``days`` afterwards."""
         if not images:
             return None
         now = time.time() if now is None else now
@@ -398,9 +411,12 @@ class Store:
         save = dict(info, size=size, images=entries)
         with self._locked():
             index = self.load_index()
-            index['saves'] = [s for s in index['saves'] if s['id'] != save_id]   # a rebuilt index may list it
+            gone = {save_id, replaces}             # a rebuilt index may list the new one
+            index['saves'] = [s for s in index['saves'] if s['id'] not in gone]
             index['saves'].insert(0, save)
             self._write_index(index)
+        if replaces and replaces != save_id:
+            shutil.rmtree(self.save_dir(replaces), ignore_errors=True)
         self.prune(keep, days, now=now)
         return save
 
@@ -430,8 +446,9 @@ class Store:
         shutil.rmtree(self.save_dir(save_id), ignore_errors=True)
 
     def prune(self, keep, days, now=None):
-        """Keep the newest ``keep`` saves (1..5), drop saves older than ``days``
-        (0 = no age limit). A folder the index does not list is adopted when its files
+        """Keep at most ``keep`` saves (1..5), drop saves older than ``days`` (0 = no age
+        limit). Over the limit the oldest ``closed`` / ``manual`` save goes first; a
+        protected one (``crash`` / ``auto``) only when no other is left (never the newest). A folder the index does not list is adopted when its files
         describe a save (else removed) once it is ``ORPHAN_AGE`` old -- younger, another
         helper may still be writing it. Returns the removed ids."""
         now = time.time() if now is None else now
@@ -465,10 +482,13 @@ class Store:
             kept, removed = [], []
             for save in index['saves']:
                 too_old = days and days > 0 and now - float(save.get('timestamp', now)) > days * DAY
-                if too_old or len(kept) >= keep:
-                    removed.append(save['id'])
-                else:
-                    kept.append(save)
+                (removed.append(save['id']) if too_old else kept.append(save))
+            while len(kept) > keep:                       # kept: newest first
+                older = kept[1:]
+                victim = (next((s for s in reversed(older) if not is_protected(s)), None)
+                          or older[-1])
+                kept.remove(victim)
+                removed.append(victim['id'])
             if removed or adopted or index.get('recovered') or not os.path.exists(self.index_path):
                 index['saves'] = kept
                 self._write_index(index)

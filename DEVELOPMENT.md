@@ -763,6 +763,13 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
     and not packed (their pixels were never saved) are `_suspect` and count as missing.
     *Refresh* accepts the stack: suspects are cleared, layers still missing are hidden
     (undoable) and the rest is merged.
+  - *Texture file newer than the layers*: `save_pre` (`_stamp_files`) stores the composite's
+    file as `size:crc32` in the ID property `pixel_painter_file_stamp`. On load
+    (`_recover_drifted`, before the merge) a changed file whose pixels do not match the
+    merged layers (saved again without the .blend, or edited in another program) becomes
+    the top layer *Recovered* instead of being overwritten; with no room for a layer
+    (`MAX_LAYERS`) the texture is left unmerged. Packed / generated composites have no
+    stamp (their pixels are saved with the layers).
   - *Redo of created images*: Blender rebuilds an image a redo re-creates from its creation
     settings (blank). `_new_image` (and backup restore) therefore create images blank and
     write their content as a history step (`history.record_new`); `history` marks images an
@@ -803,8 +810,9 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
 
 ## Texture backup (`backup/`, `ui/pen/windows/backup.py`, `ui/operators/backup.py`)
 
-An optional helper process keeps the project's unsaved textures in RAM and writes them
-to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, default off).
+A helper process keeps the project's unsaved textures in RAM and writes them to disk
+when Blender closes or crashes, and every `pixel_painter_backup_autosave` minutes while
+it runs (`pixel_painter_backup_enabled`, default on).
 
 * **Helper** (`backup/helper.py`, stdlib only, started as `python -I helper.py --root
   <cache> --pid <blender>` with Blender's Python, `service.python_executable`; Windows:
@@ -816,8 +824,13 @@ to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, def
   add-on disabled) it quits without saving. `quit` (backup switched off): no save.
   `save` (*Backup now*, `image.pixel_painter_backup_now` after a forced sync) writes a
   `manual` save at once and keeps running; on exit no new save when nothing changed since.
+  **Auto save** (`--autosave` / config `autosave`, seconds; 0 = off): when something
+  changed and that long passed since the last write, an `auto` save -- one per session,
+  each replacing the last (`write_save(replaces=...)`); the exit save and *Backup now*
+  replace it too, it is deleted when nothing is unsaved any more or the backup is switched
+  off. A power cut / OS crash (both processes die) leaves the last auto save.
 * **Protocol** (`backup/protocol.py`): a JSON header line + `nbytes` raw bytes; ops
-  `config`, `image`, `forget`, `detach`, `quit`.
+  `config` (`keep`, `days`, `autosave`), `image`, `forget`, `save`, `detach`, `quit`.
 * **Store** (`backup/store.py`): `<Blender config>/apu_pixel_painter/backup/` with
   `index.json` (every save and its files: name, size, dtype, crc, colorspace, uids, ...;
   newest first), `saves/<id>/NNN.png` (8-bit textures: a plain RGBA PNG, rows top to
@@ -831,7 +844,10 @@ to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, def
   `ORPHAN_AGE` that describes a save (else removes it) -- a broken index never deletes the
   backups. Chunk CRCs are checked on reading. Saves of format 1 (`.bin` only) still read.
   Index writes are atomic and go through a lock file (several Blender instances share the
-  cache). `prune(keep, days)`: newest `keep` (1..5), none older than `days` (0 = no limit).
+  cache). `prune(keep, days)`: at most `keep` (1..5), none older than `days` (0 = no
+  limit); over the limit the oldest `closed` / `manual` save goes first, `crash` / `auto`
+  (`PROTECTED`) only when no other is left and never the newest -- *Backup now* never
+  pushes a crash backup out.
 * **Service** (`backup/service.py`, `SERVICE`): a persistent 1 s timer follows the
   setting (starts / restarts / stops the helper) and every `pixel_painter_backup_interval`
   s syncs: images `wants()` (type IMAGE / UV_TEST, `is_dirty`, or packed while the
@@ -842,8 +858,9 @@ to disk only when Blender closes or crashes (`pixel_painter_backup_enabled`, def
   the rest (Blender's own brushes). Saved / removed images are `forget`-ed. A `_Sender`
   thread writes the pipe (latest message per image wins); no sync during a stroke.
   A second timer (`pixel_painter_backup_active_interval`, default 5 s, 0 = off) runs
-  `sync_active`: only `active_images()` (Image Editor images, Texture Paint canvases),
-  always checksummed, never forgets.
+  `sync_active`: only `active_images()` (Image Editor images, Texture Paint canvases) and
+  their bundles; `focus_names()` (those images, their composite, the painted layer / mask)
+  are always checksummed, the other bundle members only by history stamp; never forgets.
   Keep / days changes prune after `PRUNE_DELAY` (a dragged slider passes smaller values).
 * **Layer bundles** (`backup/bundle.py`, stdlib only; `layers.service.bundle`): a texture
   with layers is backed up as a bundle -- the composite plus every layer and mask image,

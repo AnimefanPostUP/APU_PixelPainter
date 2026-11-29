@@ -305,6 +305,7 @@ def _draw_backup(layout, context):
     col = layout.column(align=True)
     col.prop(wm, "pixel_painter_backup_keep")
     col.prop(wm, "pixel_painter_backup_days")
+    col.prop(wm, "pixel_painter_backup_autosave")
     col.prop(wm, "pixel_painter_backup_interval")
     col.prop(wm, "pixel_painter_backup_active_interval")
     layout.prop(wm, "pixel_painter_backup_restore_copy")
@@ -314,7 +315,8 @@ def _draw_backup(layout, context):
         box.label(text="No backups in the cache.")
     for save in saves:
         when = time.strftime("%b %d %H:%M", time.localtime(float(save.get('timestamp', 0.0))))
-        reason = {'crash': "crashed", 'closed': "closed", 'manual': "manual"}.get(save.get('reason'), save.get('reason', ""))
+        reason = {'crash': "crashed", 'closed': "closed", 'manual': "manual",
+                  'auto': "auto"}.get(save.get('reason'), save.get('reason', ""))
         blend = bpy.path.basename(save.get('blend') or "") or "(unsaved file)"
         row = box.row(align=True)
         from ...backup import bundle as bundle_mod
@@ -326,8 +328,8 @@ def _draw_backup(layout, context):
     row = layout.row()
     row.operator("image.pixel_painter_backup_clear", text="Clear Cache", icon='TRASH')
     row.operator("wm.path_open", text="Open Folder", icon='FILE_FOLDER').filepath = SERVICE.root()
-    _hints(layout, ("A separate program keeps unsaved textures in RAM and writes them to disk only",
-                    "when Blender closes or crashes, then quits. Restore them here after a restart."))
+    _hints(layout, ("A separate program keeps unsaved textures in RAM and writes them to disk every few",
+                    "minutes and when Blender closes or crashes. Restore them here after a restart."))
 
 
 _SHORTCUTS = (

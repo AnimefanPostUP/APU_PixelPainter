@@ -79,7 +79,7 @@ class HelperKeepsBundlesTest(unittest.TestCase):
                           nbytes=len(data))
             cache.handle(header, data)
             payloads[entry['name']] = data
-        saved = store.Store(root).write_save(cache.snapshot(), 'crash', blend="p.blend")
+        saved = store.Store(root).write_save(cache.snapshot()[0], 'crash', blend="p.blend")
         loaded = store.Store(root).find(saved['id'])
         rows = bundle.group(loaded['images'])
         self.assertEqual([r['kind'] for r in rows], ['bundle'])

@@ -5,13 +5,15 @@
   its status (textures and MB held in RAM, last sync), *Sync now* (send changed textures
   to its RAM) and *Backup now* (also write a ``manual`` save to disk).
 * *Backups*: the saves in the cache (newest first, up to ``pixel_painter_backup_keep``,
-  1..5), each written when a Blender session with unsaved textures closed or crashed:
+  1..5), each written when a Blender session with unsaved textures closed or crashed
+  (``auto``: written while it ran, every ``pixel_painter_backup_autosave`` minutes):
   *Images* lists its textures below, *Restore* restores all of them, the bin deletes it.
 * *Images*: the chosen save's textures, each with its own *Restore*; a texture with
   layers is one row ("+ 3 layers") and restores with its layers (``backup/bundle.py``);
   *As copy* (``pixel_painter_backup_restore_copy``) always restores into new images.
 * *Options*: backups kept, delete after (days, 0 = never), the sync interval of all
-  textures and the faster one of the image being worked on (0 = off); *Clear
+  textures and the faster one of the image being worked on (0 = off), the auto save to
+  disk (minutes, 0 = only on close / crash); *Clear
   cache* (after a confirmation), *Open folder*.
 """
 
@@ -30,10 +32,10 @@ PAGE_WIDTH = 300.0
 IMAGES_PER_PAGE = 4
 ROW_H = 22.0
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
-REASONS = {'crash': "crashed", 'closed': "closed", 'manual': "manual"}
-DEFAULT_STATUS = "Backups are written when Blender closes or crashes."
-HELP = ("Keeps unsaved textures in RAM; writes them to disk when",
-        "Blender closes / crashes. Sync: to RAM now; Backup: to disk.")
+REASONS = {'crash': "crashed", 'closed': "closed", 'manual': "manual", 'auto': "auto"}
+DEFAULT_STATUS = "Backups are written every few minutes and when Blender closes / crashes."
+HELP = ("Keeps unsaved textures in RAM; writes them to disk every few",
+        "minutes and when Blender closes / crashes. Sync: to RAM; Backup: to disk.")
 
 
 def _fit(text, chars):
@@ -109,11 +111,13 @@ class BackupMenu:
         interval = int_slider('backup_interval', "Sync all every", 5, 300, lambda v: f"{int(round(v))} s", 30)
         active = int_slider('backup_active_interval', "Sync active image every", 0, 60,
                             lambda v: "off" if v < 0.5 else f"{int(round(v))} s", 5)
+        autosave = int_slider('backup_autosave', "Write to disk every", 0, 30,
+                              lambda v: "on close only" if v < 0.5 else f"{int(round(v))} min", 5)
         clear = DangerButton("Clear cache", painter=paint_trash, layout='row', size=(130.0, 28.0),
                              key='BACKUP_CLEAR', on_click=self.clear)
         folder = PenButton("Open folder", layout='row', size=(130.0, 28.0), key='BACKUP_FOLDER',
                            on_click=self.open_folder)
-        options = PlainGroup("Options", Column([keep, days, interval, active, Row([clear, folder], gap=6.0)], gap=6.0),
+        options = PlainGroup("Options", Column([keep, days, interval, active, autosave, Row([clear, folder], gap=6.0)], gap=6.0),
                              width=PAGE_WIDTH)
 
         status = TextBlock(lambda: [_fit(a.get_state('pen_backup_status') or DEFAULT_STATUS, 58)],
