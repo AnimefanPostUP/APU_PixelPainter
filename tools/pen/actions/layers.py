@@ -16,6 +16,15 @@ class LayerActions:
         img = self.layer_target()
         return img.name if img is not None else "(no texture)"
 
+    def layer_needs_copy(self):
+        """The shown texture is protected (linked) and has no layers: Enable makes a local
+        copy (``layers.make_local_copy``)."""
+        try:
+            target = self.layer_target()
+            return layers.peek(target) is None and layers.is_protected(target)
+        except Exception:
+            return False
+
     def layer_stack(self):
         try:
             return layers.peek(self.layer_target())

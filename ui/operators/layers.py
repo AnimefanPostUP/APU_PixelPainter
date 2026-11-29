@@ -40,6 +40,23 @@ class PixelPainterLayerOperator(Operator):
     def poll(cls, context):
         return blender_utils.get_display_image(context) is not None
 
+    def invoke(self, context, event):
+        target = shown_target(context)
+        if self.action in ('ENABLE', 'ADD', 'LOCAL_COPY') and layers.peek(target) is None \
+                and layers.is_protected(target):
+            # A protected (linked) texture cannot hold layers: offer a local copy instead.
+            self.action = 'LOCAL_COPY'
+            message = (f"'{target.name}' is protected (linked from another file). "
+                       f"Read its pixels into a local copy, use the copy in its place "
+                       f"and give the copy layers? The original stays unchanged.")
+            try:
+                return context.window_manager.invoke_confirm(
+                    self, event, title="Protected Texture", message=message,
+                    confirm_text="Make Local Copy", icon='WARNING')
+            except TypeError:   # before Blender 4.1: no title / message
+                return context.window_manager.invoke_confirm(self, event)
+        return self.execute(context)
+
     def execute(self, context):
         layers.run(shown_target(context), self.action, self.index)
         screen = context.screen
@@ -120,7 +137,11 @@ def draw_layers_section(context, layout):
     header = box.row(align=True)
     header.label(text="Layers", icon='RENDERLAYERS')
     if stack is None:
-        header.operator(op, text="Enable", icon='ADD').action = 'ENABLE'
+        if layers.is_protected(target):
+            header.operator(op, text="Local Copy", icon='LIBRARY_DATA_DIRECT').action = 'LOCAL_COPY'
+            box.label(text="Protected (linked) texture", icon='LOCKED')
+        else:
+            header.operator(op, text="Enable", icon='ADD').action = 'ENABLE'
         return
     col = box.column(align=True)
     for i in reversed(range(len(stack))):

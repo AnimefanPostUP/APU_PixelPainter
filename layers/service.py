@@ -588,13 +588,34 @@ class _Op:
         return False
 
 
+def is_protected(img):
+    """``img`` cannot be changed here (linked from another .blend file, a library override
+    or otherwise not editable): it cannot have layers, but a local copy of it can
+    (:func:`make_local_copy`)."""
+    if img is None:
+        return False
+    try:
+        if getattr(img, 'library', None) is not None:
+            return True
+        if getattr(img, 'override_library', None) is not None:
+            return True
+        return not getattr(img, 'is_editable', True)
+    except Exception:
+        return False
+
+
+def _protected_text(name):
+    return (f"'{name}' is protected (linked from another file): make a local copy "
+            f"to give it layers")
+
+
 def _editable(target):
     if target is None:
         set_status("No texture")
         return False
     name = getattr(target, 'name', "?")
-    if getattr(target, 'library', None) is not None:
-        set_status(f"'{name}' is linked from another file: linked textures cannot have layers")
+    if is_protected(target):
+        set_status(_protected_text(name))
         return False
     kind = getattr(target, 'type', 'IMAGE')
     if kind not in _IMAGE_TYPES:
@@ -647,6 +668,92 @@ def enable(target):
         _commit(target, stack, "Enable Layers")
     set_status("Layers on: paint on the new layers, the texture shows the result")
     return stack
+
+
+def _swap_image_users(old, new):
+    """Show / use ``new`` wherever ``old`` was: Image Editors, texture paint canvases and
+    the image nodes of local materials / node groups. Returns (swapped nodes, nodes in
+    linked trees that keep ``old``)."""
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type != 'IMAGE_EDITOR':
+                continue
+            for space in area.spaces:
+                try:
+                    if space.type == 'IMAGE_EDITOR' and space.image == old:
+                        space.image = new
+                except Exception:
+                    pass
+    for scene in bpy.data.scenes:
+        try:
+            ip = scene.tool_settings.image_paint
+            if ip.canvas == old:
+                ip.canvas = new
+        except Exception:
+            pass
+    swapped = kept = 0
+    trees = [m.node_tree for m in bpy.data.materials if getattr(m, 'node_tree', None) is not None]
+    trees += list(bpy.data.node_groups)
+    for tree in trees:
+        for node in tree.nodes:
+            if getattr(node, 'image', None) != old:
+                continue
+            owner = getattr(tree, 'id_data', tree)
+            if getattr(owner, 'library', None) is not None or getattr(tree, 'library', None) is not None:
+                kept += 1
+                continue
+            try:
+                node.image = new
+                swapped += 1
+            except Exception:
+                kept += 1
+    return swapped, kept
+
+
+def make_local_copy(target):
+    """A local, packed duplicate of the protected texture ``target`` (its pixels, size,
+    depth, color space and alpha mode), used in place of ``target`` everywhere it can be
+    (:func:`_swap_image_users`) and given layers (``target``'s pixels become the
+    Background layer of the copy). ``target`` itself stays unchanged. Returns the copy."""
+    if target is None:
+        set_status("No texture")
+        return None
+    name = getattr(target, 'name', "?")
+    try:
+        w, h = target.size
+        if w == 0 or h == 0:
+            set_status(_no_pixels_reason(target))
+            return None
+        pixels = pixel_io.read(target)
+    except Exception as exc:
+        set_status(f"Could not read '{name}': {exc}")
+        return None
+    with _Op():
+        copy = bpy.data.images.new(f"{name}.local", w, h, alpha=True,
+                                   float_buffer=bool(target.is_float))
+        try:
+            copy.alpha_mode = target.alpha_mode
+        except Exception:
+            pass
+        try:
+            copy.colorspace_settings.name = target.colorspace_settings.name
+        except Exception:
+            pass
+        copy.pixels.foreach_set(np.ascontiguousarray(pixels, dtype=np.float32).reshape(-1))
+        copy.update()
+        copy.use_fake_user = True
+        try:
+            pack_image(copy)   # a generated image would come back blank after reopening / undo
+        except Exception as exc:
+            print(f"Pixel Painter: could not pack the local copy {copy.name!r}: {exc}")
+        swapped, kept = _swap_image_users(target, copy)
+    if enable(copy) is None:
+        return copy
+    text = f"Layers on a local copy of '{name}': '{copy.name}'"
+    if kept:
+        text += f" ({kept} node(s) in linked materials still use the original)"
+    set_status(text)
+    return copy
 
 
 def add_layer(target, name=None):
@@ -1236,6 +1343,8 @@ def unregister():
 
 ACTIONS = (   # (id, label, description)
     ('ENABLE', "Enable Layers", "Give the texture layers: its pixels become the Background layer"),
+    ('LOCAL_COPY', "Local Copy with Layers",
+     "The texture is protected (linked): use a local copy of it instead and give that layers"),
     ('ADD', "New Layer", "Add an empty layer above the active one"),
     ('DUPLICATE', "Duplicate", "Copy the active layer (with its mask)"),
     ('DELETE', "Delete", "Delete the layer"),
@@ -1263,6 +1372,9 @@ def run(target, action, index=None):
     the layer (None / < 0: the active one)."""
     if target is None:
         set_status("No texture")
+        return
+    if action == 'LOCAL_COPY':
+        make_local_copy(target)
         return
     if action == 'ENABLE':
         enable(target)

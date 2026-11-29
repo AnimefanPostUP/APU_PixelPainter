@@ -131,6 +131,13 @@ class LayersWindowTest(unittest.TestCase):
         self.assertEqual(actions.calls, [('ENABLE', None)])
         self.assertFalse(any(row.visible for row in menu.rows))
 
+    def test_protected_texture_asks_for_a_local_copy(self):
+        menu, actions, _ = build(0)
+        actions.layer_needs_copy = lambda: True
+        menu.content.find('LAYERS_ENABLE').activate()
+        self.assertEqual(menu.bar.confirmed[0][1], "Make Copy")
+        self.assertEqual(actions.calls, [('LOCAL_COPY', None)])
+
     def test_rows_show_top_layer_first(self):
         menu, actions, _ = build(3)
         self.assertEqual([menu.slot_layer(k) for k in range(4)], [2, 1, 0, None])

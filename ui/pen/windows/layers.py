@@ -344,7 +344,7 @@ class LayersMenu:
 
         # ---- no layers yet ----
         enable = PenButton("Enable Layers", painter=paint_layers, layout='row', size=(INNER, 32.0),
-                           key='LAYERS_ENABLE', on_click=lambda: a.layer_run('ENABLE'))
+                           key='LAYERS_ENABLE', on_click=self.enable)
         off = ShownColumn([TextBlock(list(INTRO), size=8.5, width=INNER), enable,
                            TextBlock(lambda: [_fit(a.layer_texture_name(), 46)], size=8.5, width=INNER)],
                           gap=6.0, shown=lambda: not has())
@@ -477,6 +477,17 @@ class LayersMenu:
             self.a.layer_move(src, dst)
 
     # ---- confirmations ---------------------------------------------------------------
+
+    def enable(self):
+        """Enable Layers; a protected (linked) texture asks to use a local copy instead."""
+        needs_copy = getattr(self.a, 'layer_needs_copy', None)
+        if needs_copy is not None and needs_copy():
+            self.bar.confirm([f"'{_fit(self.a.layer_texture_name(), 30)}' is protected (linked).",
+                              "Use a local copy of it with layers?",
+                              "The original stays unchanged."],
+                             lambda: self.a.layer_run('LOCAL_COPY'), "Make Copy")
+            return
+        self.a.layer_run('ENABLE')
 
     def delete(self):
         layer = self.a.layer(self.a.layer_active())

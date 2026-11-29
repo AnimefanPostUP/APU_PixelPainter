@@ -370,7 +370,9 @@ LIBRARY = {
 LAYERS = {
     'LAYERS_ENABLE': ("Enable Layers",
                       "Gives the texture layers: its pixels become the Background layer, new layers "
-                      "go above it.", "The texture keeps showing (and saving) the merged result."),
+                      "go above it.", "The texture keeps showing (and saving) the merged result. "
+                                      "A protected (linked) texture asks first, then uses a local "
+                                      "copy of it with layers instead."),
     'LAYERS_ADD': ("New", "Opens a popup: a new Pixel Layer, a Mask Layer on the active layer, or an "
                           "existing image as a layer."),
     'LAYERS_NEW_IMAGE': ("Image as Layer", "Lists the project's images: tap one to add a copy of it as a "
