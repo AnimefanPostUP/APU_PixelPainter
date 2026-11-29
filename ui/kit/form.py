@@ -134,15 +134,16 @@ class Slider(Widget):
     callable returning it; ``step`` rounds (1 for integers); ``fmt(v) -> str`` the
     value text (default: percent for 0..1, else the number).
 
-    A tap sets the value where it lands; dragging opens the 360 degree radial slider
-    around the press point (:mod:`.radial_slider`: the pointer's direction sets the value,
-    farther out = finer). ``radial=False``: a plain slider -- dragging sets the value under
-    the pointer along the track. ESC / right click restore the value from before."""
+    A press sets the value under the pointer, dragging moves it along the track (a long
+    slider needs no popup). ``radial=True``: dragging opens the 360 degree radial slider
+    around the press point instead (:mod:`.radial_slider`: the pointer's direction sets the
+    value, farther out = finer; a tap still sets the value where it lands). ESC / right
+    click restore the value from before."""
 
     interactive = True
 
     def __init__(self, label, value, on_value, *, value_range=(0.0, 1.0), step=None, fmt=None,
-                 size=(200.0, 24.0), fill_color=None, font_size=9.5, corner=0.0, radial=True, on_end=None,
+                 size=(200.0, 24.0), fill_color=None, font_size=9.5, corner=0.0, radial=False, on_end=None,
                  **kwargs):
         super().__init__(**kwargs)
         self.use_radial = radial

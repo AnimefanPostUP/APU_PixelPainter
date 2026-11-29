@@ -318,7 +318,7 @@ def build_modifiers_window(bar):
         return Slider(label, value or (lambda: a.mod_get(name, lo)), on_value or set_value,
                       value_range=value_range or (lo, hi), step=1 if integer else None, fmt=fmt,
                       size=(W, SLIDER_H), corner=SLIDER_H * 0.5, fill_color=(*tint, 1.0), font_size=9.0,
-                      enabled=enabled, key=key)
+                      enabled=enabled, key=key, radial=False)
 
     def toggle(key, label, name, tint, width=W, default=False, enabled=True):
         on = lambda: bool(a.mod_get(name, default))
@@ -431,18 +431,18 @@ def build_modifiers_window(bar):
             return Slider("Range", lambda: a.mod_get('mod_jit_hue_range', 30.0),
                           lambda v: a.mod_set('mod_jit_hue_range', round(float(v), 1)), value_range=(0.0, m.HUE_RANGE),
                           fmt=lambda v: f"± {int(round(v))}°", size=(range_w, SLIDER_H), corner=SLIDER_H * 0.5,
-                          fill_color=(*J, 1.0), font_size=9.0, enabled=on, key='MOD_JIT_HUE_RANGE')
+                          fill_color=(*J, 1.0), font_size=9.0, enabled=on, key='MOD_JIT_HUE_RANGE', radial=False)
         name = f'mod_jit_{channel}_range'
         return Slider("Range", lambda: a.mod_get(name, 0.25), lambda v: a.mod_set(name, round(float(v), 3)),
                       value_range=(0.0, 1.0), fmt=lambda v: f"± {v * 100:.0f}%", size=(range_w, SLIDER_H),
                       corner=SLIDER_H * 0.5, fill_color=(*J, 1.0), font_size=9.0, enabled=on,
-                      key=f'MOD_JIT_{channel.upper()}_RANGE')
+                      key=f'MOD_JIT_{channel.upper()}_RANGE', radial=False)
 
     place_on = lambda: bool(a.mod_get('mod_jit_place', True))
     radius = Slider("Radius", a.jitter, lambda v: a.set_jitter(int(round(v))), value_range=a.jitter_range, step=1,
                     fmt=lambda v: a.jitter_text(v), size=(range_w, SLIDER_H), corner=SLIDER_H * 0.5,
                     fill_color=(*J, 1.0), font_size=9.0, enabled=lambda: place_on() and a.spacing_uses_value(),
-                    key='MOD_JITTER_RADIUS')
+                    key='MOD_JITTER_RADIUS', radial=False)
     jitter_rows = [
         caption("Each channel: on / off, how far, how it spreads"),
         jitter_row('place', radius),

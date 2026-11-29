@@ -558,7 +558,7 @@ class RadialSliderTests(unittest.TestCase):
 class SliderRadialTests(unittest.TestCase):
     def setUp(self):
         self.value = 0.5
-        self.slider = Slider("S", lambda: self.value, self._set, size=(200, 24))
+        self.slider = Slider("S", lambda: self.value, self._set, size=(200, 24), radial=True)
         self.ov = Overlay(self.slider, modal=False, animate=False, origin=(300.0, 300.0))
 
     def _set(self, v):
@@ -596,6 +596,28 @@ class SliderRadialTests(unittest.TestCase):
         self.ov.handle(move(r.cx + 80, r.cy + 10))   # a little above right: ~0.23 -> 2
         self.ov.handle(ev('LEFTMOUSE', 'RELEASE', r.cx + 80, r.cy + 10))
         self.assertEqual(self.value, 2)
+
+
+class SliderPlainTests(unittest.TestCase):
+    """The default: a plain slider -- the value follows the pointer along the track, no popup."""
+
+    def setUp(self):
+        self.value = 0.5
+        self.slider = Slider("S", lambda: self.value, self._set, size=(200, 24))
+        self.ov = Overlay(self.slider, modal=False, animate=False, origin=(300.0, 300.0))
+
+    def _set(self, v):
+        self.value = v
+
+    def test_drag_follows_the_x(self):
+        r = self.slider.rect
+        self.ov.handle(ev('LEFTMOUSE', 'PRESS', r.x0 + r.width * 0.25, r.cy))
+        self.assertAlmostEqual(self.value, 0.25)
+        self.ov.handle(move(r.x0 + r.width * 0.75, r.cy - 60))      # off the track: only x counts
+        self.assertAlmostEqual(self.value, 0.75)
+        self.assertFalse(self.slider.radial.active)                 # no radial popup
+        self.ov.handle(ev('LEFTMOUSE', 'RELEASE', r.x0 + r.width * 0.75, r.cy - 60))
+        self.assertAlmostEqual(self.value, 0.75)
 
 
 class RoundStripTests(unittest.TestCase):
