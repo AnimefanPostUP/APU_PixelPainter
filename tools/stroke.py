@@ -4,7 +4,6 @@ import time
 
 from ..core import history
 from ..layers import service as layers
-from ..brushes import service as brush_service
 from ..core.view3d import footprint, islands as v3d_islands, patch, stroke_path
 from ..core.framework import Shortcut
 from ..utils import blender_utils, math_utils, pixel_io
@@ -310,7 +309,7 @@ class StrokeTool(ToolBase):
             state=state,
             img=img,
             mode=mode,
-            color=brush_service.shifted_color(mode, self._brush_color(ctx)),   # a custom brush's color shift
+            color=self._brush_color(ctx),
             blend=blender_utils.get_brush_blend_mode(context),
             opacity=strength,
             alpha_opacity=alpha_opacity,

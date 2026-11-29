@@ -123,7 +123,8 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_brushedit_panel': False,  # the Brush Edit window (the current brush's settings)
         'pen_brushedit_locked': False,
         'pen_brushedit_tab':   'VALUES',  # Brush Edit window: the page shown
-        'pen_brushedit_icon_tool': 'DRAW',  # Brush Edit window: the pixel icon's drawing tool
+        'pen_brushedit_icon_status': None,  # Brush Edit window: why Draw with Tools could not start
+        'pen_brushlib_tools_open': True,  # Brushes window: the Tools group is unfolded
         'pen_brushedit_icon_page': 0,   # Brush Edit window: page of the Blender icon popup
         'pen_log_panel':       False,  # the Log window (ui/pen/windows/log.py) is shown ...
         'pen_log_locked':      False,
@@ -152,7 +153,7 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked',
                         'pen_log_panel', 'pen_log_locked', 'pen_log_channel',
                         'pen_brushlib_panel', 'pen_brushlib_locked', 'pen_brushedit_panel', 'pen_brushedit_locked',
-                        'pen_brushedit_tab', 'pen_brushedit_icon_tool',
+                        'pen_brushedit_tab', 'pen_brushlib_tools_open',
                         *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')),
                         *(f'pen_curve_preset_{kind}' for kind in curve_presets.KINDS))
     # Saved per project (scene property, tools/pen/layout.py): the windows' open / collapsed

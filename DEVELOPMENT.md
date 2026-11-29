@@ -25,7 +25,7 @@ core/                  manages tools, knows nothing about what they do
 model/                 pure domain data (no bpy): falloff, blend_modes, color_history,
                        color_palette, tertiary_color, value_curve (AO curve + presets),
                        curve_presets (every curve window's presets, JSON library),
-                       custom_brushes (brush settings, records, library, pixel icons, color shift)
+                       custom_brushes (brush settings, records, library, pixel icons, icon color)
 paint/                 pixel kernels, no tool logic: pixels (write / alpha), blending, smooth, special
                        (the special brushes: rust noise, noise blur, pull warp, heal, particle dents),
                        native_paths (C# fast paths of whole draw steps), region_paint (per-texel
@@ -84,7 +84,8 @@ backup/                texture backup: helper (separate process), protocol, stor
 layers/                texture layers: service (stacks on images, paint target, merging, handlers,
                        ID repair), storage + properties (the Image.pixel_painter_stack group)
 brushes/               custom brushes: service (active brush, live values, Save / Reset, swap of
-                       shared values), storage (custom_brushes.json)
+                       shared values), storage (custom_brushes.json), icon_mode (an icon painted
+                       with the real tools)
 tests/                 pure-Python unit tests (python -m unittest discover -s tests)
 ```
 
@@ -731,10 +732,8 @@ tools' saved values (`Library.builtin`), the active custom brush and its `stash`
   per button, jitter, spacing -- one `pixel_painter_<TOOL>_use_global_spacing` for the spacing
   group, honored by `SettingsService.spacing_prefix`), `tool` (the falloff type), `shared` (one
   property for all tools: Shape hardness / sharpness, the brush curve, blend mode, Alphalock, the
-  special brushes' settings) and `brush` (the color shift: hue / saturation / value, only custom
-  brushes; `StrokeTool.paint` applies it via `brushes.service.shifted_color`). Which ones a brush
-  has: `applies(spec, traits, custom)` (`ToolTraits` from the tool: stroke tool, `uses_values`,
-  own falloff, `paints_color`).
+  special brushes' settings). Which ones a brush has: `applies(spec, traits)` (`ToolTraits` from
+  the tool: stroke tool, `uses_values`, own falloff, `paints_color`).
 * **Live values** are always on the WindowManager properties the tools read: `BrushService.live`
   / `set_value` / `set_global`. A custom brush's own value of a `shared` setting is written into
   the shared property while it is active; the shared value waits in `Library.stash`.
@@ -748,12 +747,26 @@ tools' saved values (`Library.builtin`), the active custom brush and its `stash`
   `Library.builtin[tool].saved`; before that their saved values are the defaults); Reset sets the
   toggle and value of every saved entry -- a global entry sets the *shared* value -- except the
   brush's `ignore` set. `changed()` lights Save / Reset.
-* **Icons**: `{'kind': 'tool'}` (the tool's icon), `'pixels'` (a 64 x 64 `PixelIcon`, base64 RGBA,
-  drawn as one quad per run: `icons.custom_brushes.pixel_runs`, cached per brush revision) or
-  `'blender'` (`utils/blender_icons.py`: Blender's toolbar icons, the `.dat` triangle files in
-  `datafiles/icons` -- Blender's UI icons are not reachable from a GPU overlay).
+* **Icons** (`Brush.icon`, changed at once, not part of Save / Reset): `{'kind': 'tool'}` (the
+  tool's icon), `'pixels'` (a 64 x 64 `PixelIcon`, base64 RGBA, drawn as one quad per run:
+  `icons.custom_brushes.pixel_runs`, cached per brush revision; *From Tool Icon* scales the tool's
+  PNG into it) or `'blender'` (`utils/blender_icons.py`: Blender's toolbar icons, the `.dat`
+  triangle files in `datafiles/icons` -- Blender's UI icons are not reachable from a GPU
+  overlay). `hue` / `saturation` / `value` keys: the icon's color adjustment
+  (`model.custom_brushes.icon_adjustment`, applied to pixel and Blender icons by
+  `icons.custom_brushes.shift_colors`, NumPy HSV).
+* **Icon draw mode** (`brushes/icon_mode.py`): *Draw with Tools* writes the pixel icon into the
+  hidden image `.Pixel Painter Brush Icon` (64 x 64, reused, left without users) and shows it in the
+  session's Image Editor (the image before is remembered, with the space); every tool paints it.
+  The core's 2D draw callback calls `icon_mode.tick` (copies the image back into the brush icon,
+  `SYNC_INTERVAL`) and `draw_frame` (yellow `viewport_frame.ICON_EDIT_COLOR` frame while the editor
+  shows it). `mask.data.allowed` skips the image. The mode belongs to a brush id, not to the
+  active brush: picking tools meanwhile does not end it; *Done* (`stop`: a last copy, the library
+  written, the image before shown again) -- in the Icon page and as a banner in both windows.
+  Clear / From Tool Icon reach the image through `icon_mode.load`.
 * **Windows** (`TOOL_WINDOWS` `brushlib` / `brushedit`; Windows ring, outer ring outside Color):
-  Brushes -- the tools and the custom brushes (`SLOTS` per page), Edit, Save as Preset; Brush
+  Brushes -- the tools (`FoldoutGroup`: the title strip folds it, state `pen_brushlib_tools_open`)
+  and the custom brushes (`SLOTS` per page), Edit, Save as Preset; Brush
   Edit -- icon / name, Reset, Save, move, Delete, the pages Values / Stroke / Color / Tool / Icon,
   per row Global / Own, the value, the reset toggle (`ignore`, a dot while changed). Popups
   (flyouts of the menu layer): falloff types, blend modes, Blender icons.

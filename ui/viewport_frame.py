@@ -20,6 +20,8 @@ _CORNER_STEPS = 8
 
 MASK_EDIT_COLOR = (1.0, 0.55, 0.15)     # orange
 MASK_EDIT_LABEL = "Pixelpainter - Editing Mask"
+ICON_EDIT_COLOR = (1.0, 0.85, 0.1)      # yellow: drawing a custom brush's icon (brushes/icon_mode.py)
+ICON_EDIT_LABEL = "Pixelpainter - Drawing Brush Icon"
 
 
 def frame_path(rect, radius, gap_width):

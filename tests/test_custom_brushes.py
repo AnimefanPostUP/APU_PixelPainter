@@ -1,6 +1,6 @@
 """Unit tests for custom brushes: the model (model/custom_brushes.py) and the service
 (brushes/service.py) over a fake WindowManager -- switching brushes, Save / Reset, ignored
-settings, shared values swapped in and out, the color shift.
+settings, shared values swapped in and out, the icon's hue / saturation / brightness.
 
     python -m unittest discover -s tests -v
 """
@@ -21,6 +21,7 @@ cb = importlib.import_module(f'{_PACKAGE}.model.custom_brushes')
 service_mod = importlib.import_module(f'{_PACKAGE}.brushes.service')
 settings_mod = importlib.import_module(f'{_PACKAGE}.utils.settings_service')
 blender_icons = importlib.import_module(f'{_PACKAGE}.utils.blender_icons')
+icons = importlib.import_module(f'{_PACKAGE}.ui.pen.icons.custom_brushes')
 
 
 # ---------------------------------------------------------------------------
@@ -133,8 +134,7 @@ class ModelTest(unittest.TestCase):
         self.assertIn('falloff', keys)
         self.assertIn('blend', keys)
         self.assertNotIn('modifier', keys)            # Circle does not read M
-        self.assertNotIn('hue_shift', keys)           # built-in: no color shift
-        self.assertIn('hue_shift', cb.keys_for(circle, custom=True))
+        self.assertEqual(keys, cb.keys_for(circle, custom=True))
         smooth = cb.traits_of(TOOLS.get('SMOOTH'))
         self.assertIn('modifier', cb.keys_for(smooth, custom=False))
         self.assertNotIn('blend', cb.keys_for(smooth, custom=True))   # does not paint a color
@@ -150,7 +150,7 @@ class ModelTest(unittest.TestCase):
         self.assertTrue(cb.same_value([(0, 1, 'AUTO')], [[0, 1, 'AUTO']]))
         self.assertTrue(cb.same_entry([1, True], [1, True]))
         self.assertFalse(cb.same_entry([1, True], [1, False]))
-        self.assertEqual(cb.format_value(cb.setting('hue_shift'), 30), "+30°")
+        self.assertEqual(cb.format_value(cb.setting('size'), 3), "3 px")
         self.assertEqual(cb.format_value(cb.setting('spacing_mode'), 'TIME'), "Time")
 
     def test_shift_color(self):
@@ -161,6 +161,30 @@ class ModelTest(unittest.TestCase):
         r, g, b = cb.shift_color((1.0, 0.0, 0.0), saturation=-1.0)
         self.assertAlmostEqual(r, g)
         self.assertEqual(cb.shift_color((0.5, 0.5, 0.5, 0.3), value=1.0)[3], 0.3)
+
+    def test_icon_adjustment(self):
+        self.assertEqual(cb.icon_adjustment({}), (0.0, 0.0, 0.0))
+        self.assertEqual(cb.icon_adjustment({'hue': 400, 'saturation': -0.5, 'value': 'x'}), (180.0, -0.5, 0.0))
+
+    def test_array_shift_matches_shift_color(self):
+        import numpy as np
+        colors = np.array([[1.0, 0.0, 0.0, 1.0], [0.2, 0.6, 0.3, 0.5], [0.5, 0.5, 0.5, 1.0],
+                           [0.1, 0.2, 0.9, 1.0]], dtype=np.float32)
+        for shift in ((90.0, 0.0, 0.0), (-150.0, -0.3, 0.2), (0.0, 0.5, -0.4)):
+            out = icons.shift_colors(colors, shift)
+            for row, got in zip(colors, out):
+                want = cb.shift_color(tuple(row), *shift)
+                for a, b in zip(want, got):
+                    self.assertAlmostEqual(float(a), float(b), places=4)
+        self.assertIs(icons.shift_colors(colors, (0.0, 0.0, 0.0)), colors)
+
+    def test_pixel_runs(self):
+        icon = cb.PixelIcon()
+        icon.line(2, 3, 6, 3, (10, 20, 30, 255))
+        icon.set(7, 3, (1, 2, 3, 255))
+        quads, colors = icons.pixel_runs(icon)
+        self.assertEqual(len(quads), 2)
+        self.assertEqual(tuple(quads[0]), (2.0, 3.0, 7.0, 4.0))
 
     def test_pixel_icon(self):
         icon = cb.PixelIcon()
@@ -368,14 +392,13 @@ class CustomBrushTest(unittest.TestCase):
         self.svc.validate(self.ctx)
         self.assertIsNone(self.svc.active_brush())
 
-    def test_color_shift(self):
+    def test_icon_adjustment_is_not_a_setting(self):
         brush = self._create()
-        self.assertIsNone(self.svc.color_shift('CIRCLE'))
-        self.svc.set_value(self.ctx, 'hue_shift', 90)
-        self.assertEqual(self.svc.color_shift('CIRCLE'), (90.0, 0.0, 0.0))
-        self.assertIsNone(self.svc.color_shift('SMOOTH'))
-        self.assertTrue(self.svc.changed(self.ctx))
-        self.assertEqual(brush.settings['hue_shift'], [90, False])
+        revision = brush.revision
+        self.svc.set_icon_adjustment(brush.id, 'hue', 90)
+        self.assertEqual(cb.icon_adjustment(brush.icon), (90.0, 0.0, 0.0))
+        self.assertGreater(brush.revision, revision)       # the icon caches redraw
+        self.assertFalse(self.svc.changed(self.ctx))       # not part of Save / Reset
 
     def test_delete_and_rename(self):
         wm = self.h.wm
@@ -394,8 +417,9 @@ class CustomBrushTest(unittest.TestCase):
     def test_slider_edits_write_on_release(self):
         self._create()
         saves = self.h.saves
-        self.svc.set_value(self.ctx, 'hue_shift', 10)
-        self.svc.set_value(self.ctx, 'hue_shift', 20)
+        brush = self.svc.active_brush()
+        self.svc.set_icon_adjustment(brush.id, 'hue', 10)
+        self.svc.set_icon_adjustment(brush.id, 'hue', 20)
         self.assertEqual(self.h.saves, saves)
         self.svc.flush()
         self.assertEqual(self.h.saves, saves + 1)

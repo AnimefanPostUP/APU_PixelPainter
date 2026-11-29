@@ -67,6 +67,9 @@ class CustomBrushActions:
 
     def cb_delete(self, brush_id):
         ctx = self._c()
+        from ....brushes import icon_mode
+        if icon_mode.brush_id() == brush_id:
+            icon_mode.stop(ctx.context)
         self.cb().delete(ctx.context, brush_id)
         ctx.apply_tool_settings()
 
@@ -188,11 +191,82 @@ class CustomBrushActions:
         self.cb().set_icon(brush.id, {**brush.icon, 'kind': 'pixels', 'data': pixels.encode()}, write=write)
         cache = self.__dict__.setdefault('_cb_pixel_cache', {})
         cache[brush.id] = ((brush.id, brush.revision), pixels)
+        from ....brushes import icon_mode
+        icon_mode.load(brush.id, pixels)      # drawn in the Image Editor right now: show it there too
 
     def cb_flush(self):
         self.cb().flush()
 
-    def cb_pick_color(self, rgb):
-        """The pixel icon's Pick: ``rgb`` becomes the primary color."""
+    # ---- the icon's hue / saturation / brightness -----------------------------------------
+
+    def cb_icon_adjust(self, key):
+        return dict(zip((k for k, _l, _r in cb.ICON_ADJUSTMENTS), cb.icon_adjustment(self.cb_icon())))[key]
+
+    def cb_set_icon_adjust(self, key, value):
+        brush = self.cb().active_brush()
+        if brush is not None:
+            self.cb().set_icon_adjustment(brush.id, key, value)
+
+    # ---- a pixel icon from the tool's icon -----------------------------------------------
+
+    def _tool_icon_path(self, tool_id):
+        from ....ui.icons.tool_icons import ICONS    # late import: ui.icons imports the tool catalog
+        return ICONS.path(tool_id) if self.registry.get(tool_id).icon else None
+
+    def cb_has_tool_icon(self):
+        brush = self.cb().active_brush()
+        return brush is not None and self._tool_icon_path(brush.tool) is not None
+
+    def cb_pixels_from_tool(self):
+        """The base tool's icon image, scaled to the pixel icon (nearest), as the brush's
+        pixel icon -- to recolor or draw on."""
+        import bpy
+        import numpy as np
+        brush = self.cb().active_brush()
+        path = self._tool_icon_path(brush.tool) if brush is not None else None
+        if path is None:
+            return
+        img = bpy.data.images.load(path, check_existing=True)
+        w, h = img.size
+        if w <= 0 or h <= 0:
+            return
+        arr = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(arr)
+        arr = arr.reshape(h, w, 4)
+        n = cb.ICON_SIZE
+        rows = (np.arange(n) * h // n).clip(0, h - 1)
+        cols = (np.arange(n) * w // n).clip(0, w - 1)
+        small = arr[rows][:, cols]
+        data = (np.clip(small, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8).tobytes()
+        self.cb_store_pixels(cb.PixelIcon(data))
+
+    # ---- icon draw mode (brushes/icon_mode.py) ------------------------------------------
+
+    def cb_icon_mode(self):
+        """The custom brush whose icon is being drawn with the tools, or None."""
+        from ....brushes import icon_mode
+        return self.cb_brush(icon_mode.brush_id()) if icon_mode.active() else None
+
+    def cb_toggle_icon_mode(self):
+        """Draw with Tools: start drawing the current custom brush's icon -- or Done."""
+        from ....brushes import icon_mode
         ctx = self._c()
-        ctx.settings.set_brush_rgb(ctx.context, *rgb[:3])
+        if icon_mode.active():
+            icon_mode.stop(ctx.context)
+            ctx.state['pen_brushedit_icon_status'] = None
+            return
+        brush = self.cb().active_brush()
+        if brush is None:
+            return
+        message = icon_mode.start(ctx.context, brush.id, self.cb_pixels(brush.id))
+        ctx.state['pen_brushedit_icon_status'] = message
+        if message is None:
+            self.cb().set_icon(brush.id, {**brush.icon, 'kind': 'pixels'})
+
+    def cb_icon_status(self):
+        return self._c().state.get('pen_brushedit_icon_status')
+
+    def cb_in_image_editor(self):
+        """The pen UI runs in an Image Editor (Draw with Tools works only there)."""
+        space = getattr(self._c().context, 'space_data', None)
+        return getattr(space, 'type', None) == 'IMAGE_EDITOR'

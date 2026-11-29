@@ -285,6 +285,9 @@ def allowed(context, image, refresh_data=True):
     wm = context.window_manager
     if not active(wm) or image is None:
         return None
+    from ...brushes import icon_mode    # a brush icon being drawn is not on the mesh
+    if icon_mode.is_icon_image(image):
+        return None
     mask_data = refresh(context, image) if refresh_data else _data
     if mask_data is None or not mask_data.elements or tuple(mask_data.size) != tuple(image.size):
         return None   # no mesh / UVs to mask with: paint normally

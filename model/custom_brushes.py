@@ -39,9 +39,11 @@ PAGES = (('VALUES', "Values"), ('STROKE', "Stroke"), ('COLOR', "Color"), ('TOOL'
 #   'native' -- per tool properties with a use-global toggle (size, strength, jitter, spacing);
 #   'tool'   -- a per tool property without a global one (the falloff type);
 #   'shared' -- one property for every tool; a custom brush may keep its own value, swapped in
-#               while it is active (built-in tools always use the shared value);
-#   'brush'  -- only custom brushes have it (the color shift); read while painting.
-NATIVE, TOOL, SHARED, BRUSH = 'native', 'tool', 'shared', 'brush'
+#               while it is active (built-in tools always use the shared value).
+NATIVE, TOOL, SHARED = 'native', 'tool', 'shared'
+# A custom brush's icon adjustments (``Brush.icon``): hue in degrees, saturation / brightness -1 .. 1.
+ICON_ADJUSTMENTS = (('hue', "Hue", (-180, 180)), ('saturation', "Saturation", (-1.0, 1.0)),
+                    ('value', "Brightness", (-1.0, 1.0)))
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,7 @@ class Setting:
     fmt: str = ''                 # '' | 'px' | 'ms' | 'percent' | 'signed_percent' | 'deg'
     items: Tuple = ()             # enum: ((id, label), ...); empty = the property's own items
     tools: Optional[Tuple[str, ...]] = None   # only these tools (None: ``rule`` decides)
-    rule: str = 'stroke'          # 'stroke' | 'modifier' | 'falloff' | 'color' | 'all'
+    rule: str = 'stroke'          # 'stroke' | 'strength' | 'alpha' | 'modifier' | 'falloff' | 'color'
     group: str = ''               # settings sharing one use-global toggle (spacing)
 
     @property
@@ -91,14 +93,9 @@ SETTINGS = (
     Setting('falloff_sharpness', "Shape Sharpness", 'STROKE', SHARED, 'float', 0.0, (0.0, 1.0), 'percent',
             rule='falloff'),
     Setting('falloff_curve', "Custom Curve", 'STROKE', SHARED, 'curve', None, rule='falloff'),
-    # ---- Color: blend mode, Alphalock, the color shift ----
+    # ---- Color: blend mode, Alphalock ----
     Setting('blend', "Blend", 'COLOR', SHARED, 'enum', 'MIX', rule='color'),
     Setting('protect_transparent', "Alphalock", 'COLOR', SHARED, 'bool', False),
-    Setting('hue_shift', "Hue Shift", 'COLOR', BRUSH, 'int', 0, (-180, 180), 'deg', rule='color'),
-    Setting('saturation_shift', "Saturation", 'COLOR', BRUSH, 'float', 0.0, (-1.0, 1.0), 'signed_percent',
-            rule='color'),
-    Setting('value_shift', "Brightness", 'COLOR', BRUSH, 'float', 0.0, (-1.0, 1.0), 'signed_percent',
-            rule='color'),
     # ---- Tool: the settings of one tool (shared properties) ----
     Setting('spray_strength', "Spray Density", 'TOOL', SHARED, 'float', 0.1, (0.01, 1.0), 'percent',
             tools=('SPRAY',)),
@@ -146,11 +143,9 @@ def traits_of(tool):
                       paints_color=bool(getattr(tool, 'paints_color', False)))
 
 
-def applies(spec, traits, custom):
-    """Does the setting ``spec`` belong to a brush of the tool ``traits``? ``custom``: a
-    custom brush (the color shift only exists there)."""
-    if spec.kind == BRUSH and not custom:
-        return False
+def applies(spec, traits, custom=False):
+    """Does the setting ``spec`` belong to a brush of the tool ``traits``? (``custom``: a
+    custom brush -- today both have the same settings.)"""
     if spec.tools is not None:
         return traits.tool_id in spec.tools
     if not traits.stroke:
@@ -241,8 +236,19 @@ def format_value(spec, value):
 
 
 # ---------------------------------------------------------------------------
-# Color shift
+# Icon color adjustment
 # ---------------------------------------------------------------------------
+
+def icon_adjustment(icon):
+    """``(hue degrees, saturation, value)`` of an icon record (zeros when unset)."""
+    out = []
+    for key, _label, (lo, hi) in ICON_ADJUSTMENTS:
+        try:
+            out.append(max(lo, min(hi, float((icon or {}).get(key, 0.0) or 0.0))))
+        except (TypeError, ValueError):
+            out.append(0.0)
+    return tuple(out)
+
 
 def shift_color(rgb, hue_deg=0.0, saturation=0.0, value=0.0):
     """``rgb`` with its hue turned by ``hue_deg`` degrees and ``saturation`` / ``value``

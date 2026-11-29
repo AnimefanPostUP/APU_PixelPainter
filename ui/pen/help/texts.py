@@ -431,8 +431,8 @@ LAYERS = {
                        "Hovering a mode previews it on the texture; moving away puts the layer's "
                        "own mode back."),
     'LAYERS_OPACITY': ("Layer Opacity", "How strongly the active layer shows."),
-    'LAYERS_PAGE_UP': ("Scroll Up", "Shows the layers further up."),
-    'LAYERS_PAGE_DOWN': ("Scroll Down", "Shows the layers further down."),
+    'LAYERS_SCROLL': ("Scroll", "Drag the thumb (or tap the track) to scroll the layer list.",
+                      "The mouse wheel over the list scrolls it too."),
     'LAYERS_VISIBLE_*': ("Show / Hide", "Shows or hides the layer in the texture.",
                          "Hidden layers cannot be painted."),
     'LAYERS_LOCK_*': ("Lock", "Locks the layer's pixels: nothing paints on it."),
@@ -486,10 +486,20 @@ CUSTOM_BRUSHES = {
     'CBEDIT_BLEND_*': ("Blend Mode", "Tap to paint with this blend mode."),
     'CBEDIT_ICON_*': ("Icon", "Which icon the custom brush shows: its tool's, a pixel icon drawn here, "
                               "or one of Blender's tool icons."),
-    'CBEDIT_CANVAS': ("Pixel Icon", "The brush's 64 x 64 icon: draw with the pen.",
-                      "Draw uses the primary color; Erase, Fill and Pick (the pixel's color becomes the "
-                      "primary color) on the right."),
-    'CBEDIT_PIXEL_*': ("Pixel Tool", "What the pen does on the pixel icon."),
+    'CBEDIT_CANVAS': ("Pixel Icon", "The brush's 64 x 64 icon as it shows (with its hue / saturation / "
+                                    "brightness).", "Draw with Tools paints it with the real tools."),
+    'CBEDIT_PIXEL_DRAW': ("Draw with Tools",
+                          "Shows the pixel icon in the Image Editor: paint it with every tool, as any "
+                          "texture (a yellow frame marks the mode). Tap again (Done) to finish.",
+                          "Needs Pixel Painter running in an Image Editor."),
+    'CBEDIT_PIXEL_FROM_TOOL': ("From Tool Icon", "Copies the tool's icon into the pixel icon, to recolor "
+                                                 "or draw on it."),
+    'CBEDIT_PIXEL_CLEAR': ("Clear", "Empties the pixel icon (asks first)."),
+    '*_ICON_DONE': ("Done", "Ends drawing the brush icon with the tools: the Image Editor shows the image "
+                            "from before again."),
+    'CBEDIT_ICON_ADJUST_*': ("Icon Color", "Hue, saturation and brightness of the brush's icon (pixel and "
+                                           "Blender icons)."),
+    'CBLIB_TOOLS_FOLD': ("Tools", "Tap the title to fold / unfold the built-in tools."),
     'CBEDIT_BICON_*': ("Blender Icon", "Tap to use this icon for the brush; the arrows turn the pages."),
 }
 

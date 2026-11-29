@@ -7,7 +7,8 @@ texture (``layers/service.py``).
   ``IMAGE_ROWS`` at a time: the texture's size first, the open ones first, no hidden '.'
   images; other sizes are scaled to the texture by nearest neighbour), Duplicate, Up / Down, Merge Down, Delete (asks first); the active layer's
   name (tap to rename), its blend mode (opens the mode popup) and opacity.
-* The list, top layer first (``MAX_ROWS`` at a time, paged): per row the eye (show / hide),
+* The list, top layer first (``MAX_ROWS`` at a time; the mouse wheel over it or the scrollbar
+  on its right -- drag the thumb, or tap the track -- scroll it): per row the eye (show / hide),
   the padlock (lock the pixels), the layer (a thumbnail, its name, mode and opacity; tap:
   paint on it, drag up / down: change the order -- a line shows where it lands; with the
   setting *Show Layer Image* on, a tap on its picture also shows the layer's own image in
@@ -26,6 +27,7 @@ import math
 
 from ...kit import MENU, Column, Label, Rect, Row, Slider, TextBlock, TextField, Widget
 from ...kit import draw
+from ...kit.events import PRESS
 from ...kit.form import text_left
 from ...kit.theme import with_alpha
 from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, pen_fill, BUTTON_ROUND
@@ -41,7 +43,9 @@ ROW_GAP = 3.0
 MAX_ROWS = 8
 ICON_W = 24.0                 # eye / padlock
 CHIP_W = 30.0                 # the mask chip
-ITEM_W = INNER - 2 * ICON_W - CHIP_W - 3 * ROW_GAP
+SCROLL_W = 10.0               # the scrollbar right of the rows
+ITEM_W = INNER - 2 * ICON_W - CHIP_W - SCROLL_W - 4 * ROW_GAP
+MIN_THUMB = 18.0              # unscaled px: the scrollbar thumb is never shorter
 DRAG_THRESHOLD = 6.0          # unscaled px before a press on a row becomes a drag
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 CHECKER = ((0.32, 0.32, 0.32, 1.0), (0.22, 0.22, 0.22, 1.0))
@@ -344,6 +348,86 @@ class LayerList(Column):
         draw.circle(x0, y, theme.px(3.5), color, segments=12)
 
 
+class LayerScrollBar(Widget):
+    """Right of the rows while there are more layers than ``MAX_ROWS``: the thumb shows
+    which part of the list is visible. Drag the thumb, or tap / drag on the track."""
+
+    interactive = True
+
+    def __init__(self, menu, **kwargs):
+        super().__init__(**kwargs)
+        self.menu = menu
+        self._grab = None      # pointer y minus the thumb's top while dragging the thumb
+
+    @property
+    def draggable(self):
+        return self.menu._max_offset() > 0
+
+    def measure(self, theme):
+        n = min(self.menu.a.layer_count(), MAX_ROWS)
+        h = n * theme.px(ROW_H) + max(0, n - 1) * theme.px(ROW_GAP)
+        return theme.px(SCROLL_W), max(h, 0.0)
+
+    def thumb(self, theme):
+        """``(top, height)`` of the thumb in screen px."""
+        r = self.rect
+        count = max(1, self.menu.a.layer_count())
+        h = max(theme.px(MIN_THUMB), r.height * min(1.0, MAX_ROWS / count))
+        h = min(h, r.height)
+        span = max(1, self.menu._max_offset())
+        return r.y1 - (r.height - h) * self.menu._offset() / span, h
+
+    def _scroll_to(self, top, theme):
+        r = self.rect
+        _top, h = self.thumb(theme)
+        room = max(1e-6, r.height - h)
+        frac = min(1.0, max(0.0, (r.y1 - top) / room))
+        self.menu.scroll_to(int(round(frac * self.menu._max_offset())))
+
+    def drag_begin(self, x, y):
+        theme = self.menu.bar.overlay.theme
+        top, h = self.thumb(theme)
+        if top - h <= y <= top:
+            self._grab = top - y            # keep the spot of the thumb that was pressed
+        else:
+            self._grab = h * 0.5            # a tap on the track: the thumb centers there
+            self._scroll_to(y + self._grab, theme)
+
+    def drag_update(self, x, y):
+        if self._grab is not None:
+            self._scroll_to(y + self._grab, self.menu.bar.overlay.theme)
+
+    def drag_end(self, x, y, cancelled=False):
+        self._grab = None
+
+    def draw_self(self, dc):
+        if self.menu._max_offset() <= 0 or self.rect.height <= 0:
+            return
+        theme = dc.theme
+        r = self.rect
+        half = r.width * 0.5
+        draw.rounded_rect(r, half, with_alpha(theme.surface_pressed, 0.6 * dc.alpha))
+        top, h = self.thumb(theme)
+        thumb = Rect(r.x0 + theme.px(1.5), top - h, r.x1 - theme.px(1.5), top)
+        color = theme.accent if (self._grab is not None or self.hover_t > 0.01) else theme.text_muted
+        draw.rounded_rect(thumb, thumb.width * 0.5, with_alpha(color, 0.85 * dc.alpha))
+
+
+class LayerScrollArea(Row):
+    """The rows and the scrollbar; the mouse wheel over them scrolls the list."""
+
+    def __init__(self, menu, children, **kwargs):
+        super().__init__(children, **kwargs)
+        self.menu = menu
+
+    def on_key(self, event, ui):
+        if event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and event.value == PRESS \
+                and self.visible and self.rect.contains(event.x, event.y):
+            self.menu.scroll(-1 if event.type == 'WHEELUPMOUSE' else 1)
+            return True
+        return super().on_key(event, ui)
+
+
 # ---------------------------------------------------------------------------
 # The window
 # ---------------------------------------------------------------------------
@@ -403,15 +487,11 @@ class LayersMenu:
         # ---- the list ----
         self.rows = [LayerRow(self, k) for k in range(MAX_ROWS)]
         self.list = LayerList(self, self.rows)
-        pager = ShownRow([
-            button("", 'LAYERS_PAGE_UP', lambda: self.scroll(-1), icon_move(1), width=40.0,
-                   enabled=lambda: self._offset() > 0),
-            TextBlock(lambda: [self._page_text()], size=9.0, color=TEXT_COLOR),
-            button("", 'LAYERS_PAGE_DOWN', lambda: self.scroll(1), icon_move(-1), width=40.0,
-                   enabled=lambda: self._offset() < self._max_offset()),
-        ], gap=8.0, shown=lambda: a.layer_count() > MAX_ROWS)
-        stack_group = PlainGroup(lambda: f"Layers of {_fit(a.layer_texture_name(), 26)}",
-                                 Column([tools, props, self.list, pager], gap=6.0), painter=paint_layers,
+        self.scrollbar = LayerScrollBar(self, key='LAYERS_SCROLL')
+        scroll = LayerScrollArea(self, [self.list, self.scrollbar], gap=ROW_GAP, align='top')
+        stack_group = PlainGroup(lambda: f"Layers of {_fit(a.layer_texture_name(), 26)}"
+                                         + (f"  ({self._page_text()})" if a.layer_count() > MAX_ROWS else ""),
+                                 Column([tools, props, scroll], gap=6.0), painter=paint_layers,
                                  width=PAGE_WIDTH)
 
         # ---- mask (only while the active layer has one: the row's '+' chip adds it) ----
@@ -467,7 +547,10 @@ class LayersMenu:
         return max(0, self.a.layer_count() - MAX_ROWS)
 
     def scroll(self, step):
-        self.a.set_state('pen_layers_scroll', max(0, min(self._max_offset(), self._offset() + step)))
+        self.scroll_to(self._offset() + step)
+
+    def scroll_to(self, offset):
+        self.a.set_state('pen_layers_scroll', max(0, min(self._max_offset(), int(offset))))
 
     def _page_text(self):
         n = self.a.layer_count()

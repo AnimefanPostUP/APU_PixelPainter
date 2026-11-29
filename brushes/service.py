@@ -14,8 +14,7 @@ WindowManager properties the tools read (``model/custom_brushes.py`` describes t
   - ``shared`` (Shape hardness / sharpness, the custom curve, blend mode, Alphalock, the
     special brushes' settings): one property for all tools. Built-in brushes always use it;
     a custom brush may keep its *own* value: while it is active its value is written into
-    the property and the shared one is kept in ``Library.stash``;
-  - ``brush`` (the color shift): only in the custom brush's record.
+    the property and the shared one is kept in ``Library.stash``.
 
 * **Switching.** Activating a custom brush selects its tool, keeps every property it
   writes in the stash (the tool's own values too) and writes its working values
@@ -26,6 +25,8 @@ WindowManager properties the tools read (``model/custom_brushes.py`` describes t
 * **Save / Reset.** *Save* stores the live values as the brush's saved values (built-in
   tools: ``Library.builtin``); *Reset* writes them back -- for a setting that uses the
   shared value it sets the shared value -- except the ignored ones.
+* Name and icon (with its hue / saturation / brightness, ``Brush.icon``) change at once;
+  they are not part of Save / Reset.
 """
 
 import traceback
@@ -256,11 +257,8 @@ class BrushService:
             return [cb.clean_value(spec, self._get(context, name)), is_global]
         if spec.kind == cb.TOOL:
             return [cb.clean_value(spec, self._get(context, self.tool_prop(tool_id, key))), False]
-        if spec.kind == cb.SHARED:
-            is_global = True if brush is None else bool(self._entry(brush, key)[1])
-            return [cb.clean_value(spec, self._get(context, self.shared_prop(key))), is_global]
-        entry = self._entry(brush, key) if brush is not None else [spec.default, False]
-        return [cb.clean_value(spec, entry[0]), False]
+        is_global = True if brush is None else bool(self._entry(brush, key)[1])
+        return [cb.clean_value(spec, self._get(context, self.shared_prop(key))), is_global]
 
     def value(self, context, key):
         return self.live(context, key)[0]
@@ -291,11 +289,8 @@ class BrushService:
             self._set_native(context, tool_id, key, value)
         elif spec.kind == cb.TOOL:
             self._set(context, self.tool_prop(tool_id, key), value)
-        elif spec.kind == cb.SHARED:
+        else:
             self._set(context, self.shared_prop(key), value)
-        elif brush is not None:
-            brush.settings[key] = [value, False]
-            self._changed(write)
 
     def _set_native(self, context, tool_id, key, value):
         svc = self.settings
@@ -354,9 +349,7 @@ class BrushService:
             return [spec.default, use_global]
         if spec.kind == cb.TOOL:
             return [self._property_default(self.tool_prop(tool_id, key)), False]
-        if spec.kind == cb.SHARED:
-            return [spec.default, True]
-        return [spec.default, False]
+        return [spec.default, True]
 
     @staticmethod
     def _property_default(name):
@@ -560,17 +553,11 @@ class BrushService:
         if self.library.move(brush_id, step):
             self._changed()
 
-    # ---- painting --------------------------------------------------------------------------
-
-    def color_shift(self, tool_id):
-        """``(hue degrees, saturation, value)`` the active custom brush shifts its color by
-        while ``tool_id`` paints, or None."""
-        brush = self.active_brush()
-        if brush is None or brush.tool != tool_id:
-            return None
-        shift = tuple(float((brush.settings.get(k) or (0, False))[0] or 0.0)
-                      for k in ('hue_shift', 'saturation_shift', 'value_shift'))
-        return shift if any(shift) else None
+    def set_icon_adjustment(self, brush_id, key, value, write=False):
+        """The icon's hue (degrees) / saturation / value (brightness) shift."""
+        brush = self.library.get(brush_id)
+        if brush is not None:
+            self.set_icon(brush_id, {**brush.icon, key: float(value)}, write=write)
 
 
 _SERVICE = None
@@ -584,12 +571,3 @@ def service():
         from ..utils.settings_service import PixelPainterSettingsService
         _SERVICE = BrushService(TOOLS, PixelPainterSettingsService())
     return _SERVICE
-
-
-def shifted_color(tool_id, rgb):
-    """``rgb`` with the active custom brush's color shift for ``tool_id`` (unchanged without)."""
-    try:
-        shift = service().color_shift(tool_id)
-    except Exception:
-        return rgb
-    return rgb if shift is None else cb.shift_color(rgb, *shift)

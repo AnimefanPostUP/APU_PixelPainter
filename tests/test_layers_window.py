@@ -173,6 +173,31 @@ class LayersWindowTest(unittest.TestCase):
         menu.scroll(-1)
         self.assertEqual(menu._offset(), 2)
 
+    def test_scrollbar_and_wheel(self):
+        menu, actions, _ = build(win.MAX_ROWS + 4)
+        bar = menu.content.find('LAYERS_SCROLL')
+        self.assertTrue(bar.draggable)
+        r = bar.rect
+        self.assertGreater(r.height, 0.0)
+        bar.drag_begin(r.cx, r.y0 + 1.0)                 # the bottom of the track: the end
+        bar.drag_end(r.cx, r.y0 + 1.0)
+        self.assertEqual(menu._offset(), 4)
+        bar.drag_begin(r.cx, r.y0 + 1.0)                 # on the thumb: drag it up to the top
+        bar.drag_update(r.cx, r.y1 + 50.0)
+        bar.drag_end(r.cx, r.y1 + 50.0)
+        self.assertEqual(menu._offset(), 0)
+        area = bar.parent
+        wheel = kit.UIEvent(type='WHEELDOWNMOUSE', value='PRESS', x=area.rect.cx, y=area.rect.cy)
+        self.assertTrue(area.on_key(wheel, None))
+        self.assertEqual(menu._offset(), 1)
+        outside = kit.UIEvent(type='WHEELDOWNMOUSE', value='PRESS', x=area.rect.x1 + 500.0, y=area.rect.cy)
+        self.assertFalse(area.on_key(outside, None))
+        self.assertEqual(menu._offset(), 1)
+
+    def test_few_layers_need_no_scrollbar(self):
+        menu, _actions, _ = build(3)
+        self.assertFalse(menu.content.find('LAYERS_SCROLL').draggable)
+
     def test_drag_moves_a_layer(self):
         menu, actions, _ = build(4)
         rows = menu.rows

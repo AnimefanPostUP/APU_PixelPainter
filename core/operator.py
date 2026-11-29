@@ -24,6 +24,7 @@ from ..overlays import element_outline
 from ..tools.mask import overlay as mask_overlay
 from ..tools import pickers
 from ..brushes import service as brush_service
+from ..brushes import icon_mode
 from ..tools.catalog import TOOLS, falloff_property_for, global_tools
 from . import history
 from .view3d import mesh as v3d_mesh, raycast
@@ -198,6 +199,8 @@ def _register_draw_handler(space, context):
                     cursor_overlays.draw_view3d_offmesh_cursor(ctx, _state)
             else:
                 mask_overlay.draw_2d(ctx, tctx.v2d, tctx.image)
+                icon_mode.tick(ctx)                         # a brush icon being drawn: copy it back
+                icon_mode.draw_frame(ctx, tctx.image)       # ... and the yellow frame
                 element_outline.draw_2d(ctx, tctx.v2d, tctx.image, _state)
                 wm = ctx.window_manager
                 if wm.pixel_painter_grid_show:

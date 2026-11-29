@@ -1,31 +1,35 @@
 """The custom brush windows (``brushes/service.py``, ``model/custom_brushes.py``):
 
 * **Brushes** (Windows ring > outer ring > *Brushes*; window ``brushlib``): only the
-  brushes -- every painting tool and below them the custom brushes (``SLOTS`` at a time,
-  paged). A tap makes one the current brush (a custom brush: its tool with all its
-  values). On top *Edit* (opens the Brush Edit window) and *Save as Preset* (the current
-  brush with all its values as a new custom brush).
+  brushes -- every painting tool (a foldout: tap the Tools title) and below them the custom
+  brushes (``SLOTS`` at a time, paged). A tap makes one the current brush (a custom brush:
+  its tool with all its values). On top *Edit* (opens the Brush Edit window) and *Save as
+  Preset* (the current brush with all its values as a new custom brush).
 * **Brush Edit** (window ``brushedit``): the current brush's settings. Top: its icon and
   name (custom brushes: tap to rename), *Reset* (back to the saved values -- shared values
   too, for settings that use them) and *Save* (gray until something differs from the saved
   values); custom brushes also move left / right and Delete. Then pages: Values (size,
-  S / A / M per button), Stroke (spacing, jitter, falloff), Color (blend, Alphalock, the
-  color shift), Tool (the tool's own settings) and Icon (custom brushes: the tool's icon, a
-  64 x 64 pixel icon drawn here, or one of Blender's tool icons). Every row: *Global* /
+  S / A / M per button), Stroke (spacing, jitter, falloff), Color (blend, Alphalock), Tool
+  (the tool's own settings) and Icon (custom brushes: the tool's icon, a 64 x 64 pixel icon
+  -- *Draw with Tools* paints it with the real tools, ``brushes/icon_mode.py`` -- or one of
+  Blender's tool icons; hue / saturation / brightness of the icon). Every row: *Global* /
   *Own* (the shared value or the brush's own; gray where it cannot switch), the value, and
   the reset toggle (crossed out: Reset leaves this value alone; a dot: it differs from the
-  saved value). Built-in tools show the settings they have (no icon, name or color shift).
+  saved value). Built-in tools show the settings they have (no icon or name).
+* While an icon is drawn with the tools, both windows show a banner with *Done*.
 """
 
 from ...kit import MENU, Column, Grid, Label, Row, Slider, TextBlock, TextField, Widget
 from ...kit import draw
 from ...kit.theme import with_alpha
+from ...kit.widget import _resolve
 from ....model import blend_modes, falloff as falloff_model
 from ....model import custom_brushes as cb
 from ....utils import blender_icons
-from ..icons.custom_brushes import (blender_icon_painter, draw_checker, draw_pixels, icon_arrow_side, icon_edit,
-                                    icon_pixel_clear, icon_pixel_draw, icon_pixel_erase, icon_pixel_fill,
-                                    icon_pixel_pick, icon_preset, icon_reset_mark, paint_brush)
+from ..icons.custom_brushes import (blender_icon_painter, draw_checker, draw_pixels, icon_arrow_side,
+                                    icon_draw_tools, icon_edit, icon_pixel_clear, icon_preset, icon_reset_mark,
+                                    icon_warning, paint_brush, paint_tool_icon)
+from ..icons.layers import icon_check, icon_move
 from ..icons.layers import icon_trash
 from ..icons.menu import paint_curve, paint_save
 from ..icons.settings import icon_blend, icon_brush, icon_falloff, icon_reset
@@ -43,15 +47,13 @@ ROW_H = 24.0
 GLOBAL_W = 54.0
 RESET_W = 28.0
 VALUE_W = INNER - GLOBAL_W - RESET_W - 2 * 5.0
-CANVAS = 192.0                # the pixel icon editor, unscaled px (3 px per icon pixel)
+CANVAS = 128.0                # the pixel icon preview, unscaled px (2 px per icon pixel)
 ICON_COLUMNS, ICON_ROWS = 8, 5
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 
 EDIT_PAGES = cb.PAGES + (('ICON', "Icon"),)
 PAGE_PAINTERS = {'VALUES': icon_brush, 'STROKE': icon_falloff, 'COLOR': icon_blend, 'TOOL': icon_edit,
                  'ICON': None}
-PIXEL_TOOLS = (('DRAW', "Draw", icon_pixel_draw), ('ERASE', "Erase", icon_pixel_erase),
-               ('FILL', "Fill", icon_pixel_fill), ('PICK', "Pick", icon_pixel_pick))
 ICON_KINDS = (('tool', "Tool"), ('pixels', "Pixels"), ('blender', "Blender"))
 
 
@@ -72,78 +74,85 @@ class _ShownField(_Shown, TextField):
     pass
 
 
-# ---------------------------------------------------------------------------
-# The pixel icon editor
-# ---------------------------------------------------------------------------
+class _ShownSlider(_Shown, Slider):
+    pass
 
-class PixelCanvas(Widget):
-    """The custom brush's 64 x 64 pixel icon, drawn with the pen: Draw (the primary color),
-    Erase, Fill (flood fill) or Pick (the pixel's color becomes the primary color)."""
+
+class FoldoutGroup(PlainGroup):
+    """A :class:`PlainGroup` whose title strip folds it: ``opened()`` / ``on_toggle()``;
+    folded, only the title shows (an arrow at its right end says which)."""
 
     interactive = True
+
+    def __init__(self, title, content, opened, on_toggle, **kwargs):
+        super().__init__(title, content, **kwargs)
+        self.opened = opened
+        self.on_click = on_toggle
+
+    def _open(self):
+        return bool(_resolve(self.opened, True))
+
+    def measure(self, theme):
+        self.content.visible = self._open()
+        w, h = super().measure(theme)
+        if not self._open():
+            h = self._title_h(theme) + theme.px(self.padding) * 2.0
+        return w, h
+
+    def arrange(self, rect, theme):
+        self.content.visible = self._open()
+        self._strip = rect.y1 - self._title_h(theme) - theme.px(self.padding)   # bottom of the title strip
+        if self._open():
+            super().arrange(rect, theme)
+        else:
+            self.rect = rect
+
+    _strip = 0.0
+
+    def contains(self, x, y):
+        """Only the title strip is the button."""
+        return self.rect.contains(x, y) and y >= self._strip
+
+    def draw_self(self, dc):
+        theme = dc.theme
+        super().draw_self(dc)
+        r = self.rect
+        if self.hover_t > 0.01:
+            draw.rounded_rect(type(r)(r.x0, self._strip, r.x1, r.y1), theme.px(9.0),
+                              with_alpha(theme.accent, 0.12 * self.hover_t * dc.alpha))
+        size = theme.px(self.title_size)
+        pad = theme.px(self.padding)
+        icon_move(-1 if self._open() else 1)(dc, r.x1 - pad - size * 0.6, r.y1 - pad - size * 0.5, size * 1.6,
+                                             dc.alpha * 0.8)
+
+
+class IconMark(Widget):
+    """A painted icon without a button (the warning sign)."""
+
+    def __init__(self, painter, size, **kwargs):
+        super().__init__(**kwargs)
+        self.painter = painter
+        self.size = size
+
+    def measure(self, theme):
+        return theme.px(self.size), theme.px(self.size)
+
+    def draw_self(self, dc):
+        r = self.rect
+        self.painter(dc, r.cx, r.cy, r.width, dc.alpha)
+
+
+class PixelPreview(Widget):
+    """The custom brush's pixel icon, large, as it shows (with its hue / saturation /
+    brightness), over a checkerboard with a light 8 px grid."""
 
     def __init__(self, menu, size=CANVAS, **kwargs):
         super().__init__(**kwargs)
         self.menu = menu
         self.size = size
-        self._last = None
-        self._pixels = None
-
-    @property
-    def draggable(self):
-        return self.menu.a.cb_is_custom()
 
     def measure(self, theme):
         return theme.px(self.size), theme.px(self.size)
-
-    def cell(self, x, y):
-        r = self.rect
-        n = cb.ICON_SIZE
-        return (int((x - r.x0) / max(1e-6, r.width) * n), int((y - r.y0) / max(1e-6, r.height) * n))
-
-    def _rgba(self):
-        tool = self.menu.icon_tool()
-        if tool == 'ERASE':
-            return (0, 0, 0, 0)
-        rgb = self.menu.a.colors()[0]
-        return (*(cb.to_byte(c) for c in rgb[:3]), 255)
-
-    def drag_begin(self, x, y):
-        a = self.menu.a
-        pixels = a.cb_pixels()
-        if pixels is None:
-            return
-        self._pixels = pixels
-        cx, cy = self.cell(x, y)
-        tool = self.menu.icon_tool()
-        if tool == 'PICK':
-            rgba = pixels.get(cx, cy)
-            if rgba is not None and rgba[3] > 0:
-                a.cb_pick_color(tuple(c / 255.0 for c in rgba[:3]))
-            self._pixels = None
-            return
-        if tool == 'FILL':
-            if pixels.fill(cx, cy, self._rgba()):
-                a.cb_store_pixels(pixels)
-            self._pixels = None
-            return
-        self._last = (cx, cy)
-        if pixels.line(cx, cy, cx, cy, self._rgba()):
-            a.cb_store_pixels(pixels, write=False)
-
-    def drag_update(self, x, y):
-        if self._pixels is None or self._last is None:
-            return
-        cx, cy = self.cell(x, y)
-        if self._pixels.line(*self._last, cx, cy, self._rgba()):
-            self.menu.a.cb_store_pixels(self._pixels, write=False)
-        self._last = (cx, cy)
-
-    def drag_end(self, x, y, cancelled=False):
-        if self._pixels is not None:
-            self.menu.a.cb_store_pixels(self._pixels, write=True)
-        self._pixels = None
-        self._last = None
 
     def draw_self(self, dc):
         a = self.menu.a
@@ -155,13 +164,24 @@ class PixelCanvas(Widget):
         draw_checker(r, cells=8, alpha=dc.alpha)
         pixels = a.cb_pixels()
         if pixels is not None:
-            draw_pixels(pixels, r, dc.alpha, key=(brush.id, brush.revision))
+            draw_pixels(pixels, r, dc.alpha, key=(brush.id, brush.revision), shift=cb.icon_adjustment(brush.icon))
         step = r.width / 8.0
         line = with_alpha(theme.text_muted, 0.18 * dc.alpha)
         for i in range(1, 8):
             draw.polyline([(r.x0 + i * step, r.y0), (r.x0 + i * step, r.y1)], line, 1.0)
             draw.polyline([(r.x0, r.y0 + i * step), (r.x1, r.y0 + i * step)], line, 1.0)
         draw.rect_outline(r, with_alpha(theme.text_muted, 0.6 * dc.alpha), width=1.0)
+
+
+def icon_mode_banner(bar, key):
+    """While an icon is drawn with the tools: which brush, and *Done*."""
+    a = bar.actions
+    drawing = lambda: a.cb_icon_mode() is not None
+    text = TextBlock(lambda: [f"Drawing the icon of '{_fit(getattr(a.cb_icon_mode(), 'name', ''), 18)}'",
+                              "with the tools (yellow frame)."], size=8.5, width=INNER - 88.0, color=TEXT_COLOR)
+    done = PenButton("Done", painter=icon_check, layout='row', size=(80.0, 30.0), font_size=9.5, key=key,
+                     on_click=a.cb_toggle_icon_mode, tint=(1.0, 0.85, 0.1), tint_amount=0.35)
+    return ShownRow([text, done], gap=8.0, shown=drawing)
 
 
 # ---------------------------------------------------------------------------
@@ -199,10 +219,14 @@ class BrushLibraryMenu:
             PenButton("", painter=icon_arrow_side(1), layout='icon', size=(40.0, 24.0), key='CBLIB_PAGE_NEXT',
                       on_click=lambda: self.turn(1), enabled=lambda: self._page() < self._pages() - 1),
         ], gap=8.0, shown=lambda: self._pages() > 1)
+        tools_open = lambda: a.get_state('pen_brushlib_tools_open') is not False
         self.content = Column([
+            icon_mode_banner(bar, 'CBLIB_ICON_DONE'),
             Row([edit, preset], gap=6.0),
             current,
-            PlainGroup("Tools", tools, painter=icon_brush, width=PAGE_WIDTH),
+            FoldoutGroup("Tools", tools, tools_open,
+                         lambda: a.set_state('pen_brushlib_tools_open', not tools_open()),
+                         painter=icon_brush, width=PAGE_WIDTH, key='CBLIB_TOOLS_FOLD'),
             PlainGroup(lambda: f"Custom Brushes ({len(a.cb_brushes())})",
                        Column([empty, Grid(custom_tiles, columns=TOOL_COLUMNS, gap=4.0), pager], gap=6.0),
                        painter=icon_preset, width=PAGE_WIDTH),
@@ -296,7 +320,8 @@ class BrushEditMenu:
         pages = _Pages([(page, self._page(page)) for page, _label in EDIT_PAGES], self.tab)
         hint = TextBlock(["Global: the shared value; Own: this brush's.",
                           "Arrow: crossed out = Reset skips it; dot = changed."], size=8.0, width=INNER)
-        self.content = Column([header, buttons, tabs, pages, hint], gap=8.0)
+        self.content = Column([icon_mode_banner(bar, 'CBEDIT_ICON_DONE'), header, buttons, tabs, pages, hint],
+                              gap=8.0)
 
     # ---- tabs ----
 
@@ -333,7 +358,7 @@ class BrushEditMenu:
 
         def global_label():
             if not spec.can_global:
-                return "Brush" if spec.kind == cb.BRUSH else "Tool"
+                return "Tool"
             return "Global" if a.cb_global(key) else "Own"
 
         toggle = PenButton(global_label, painter=None, layout='row', size=(GLOBAL_W, ROW_H), font_size=8.5,
@@ -391,9 +416,6 @@ class BrushEditMenu:
 
     # ---- the icon page ----
 
-    def icon_tool(self):
-        return self.a.get_state('pen_brushedit_icon_tool') or 'DRAW'
-
     def _build_icon_page(self):
         a = self.a
         kind = lambda: a.cb_icon().get('kind', 'tool')
@@ -401,27 +423,50 @@ class BrushEditMenu:
                                key=f'CBEDIT_ICON_{k.upper()}', selected=lambda k=k: kind() == k,
                                on_click=lambda k=k: a.cb_set_icon_kind(k))
                      for k, label in ICON_KINDS], gap=4.0)
-        canvas = PixelCanvas(self, key='CBEDIT_CANVAS')
-        tools = [PenButton(label, painter=painter, layout='row', size=(INNER - CANVAS - 8.0, 30.0), font_size=8.5,
-                           key=f'CBEDIT_PIXEL_{tool}', selected=lambda t=tool: self.icon_tool() == t,
-                           on_click=lambda t=tool: a.set_state('pen_brushedit_icon_tool', t))
-                 for tool, label, painter in PIXEL_TOOLS]
-        clear = PenButton("Clear", painter=icon_pixel_clear, layout='row', size=(INNER - CANVAS - 8.0, 30.0),
+        side = INNER - CANVAS - 8.0
+        drawing = lambda: a.cb_icon_mode() is not None and a.cb_icon_mode() is a.cb().active_brush()
+        draw_tools = PenButton(lambda: "Done" if drawing() else "Draw with Tools", painter=icon_draw_tools,
+                               layout='row', size=(side, 34.0), font_size=8.5, key='CBEDIT_PIXEL_DRAW',
+                               selected=drawing, on_click=a.cb_toggle_icon_mode,
+                               enabled=lambda: drawing() or a.cb_in_image_editor())   # Done always works
+        no_editor = lambda: kind() == 'pixels' and not a.cb_in_image_editor() and not drawing()
+        warning = ShownRow([IconMark(icon_warning, 22.0),
+                            TextBlock(["Draw with Tools works only in the Image Editor,",
+                                       "not in the 3D Viewport."], size=8.5, width=INNER - 30.0,
+                                      color=(1.0, 0.8, 0.35, 1.0))],
+                           gap=6.0, shown=no_editor)
+        from_tool = PenButton("From Tool Icon", layout='row', size=(side, 30.0), font_size=8.5,
+                              key='CBEDIT_PIXEL_FROM_TOOL', enabled=a.cb_has_tool_icon,
+                              on_click=a.cb_pixels_from_tool)
+        clear = PenButton("Clear", painter=icon_pixel_clear, layout='row', size=(side, 30.0),
                           font_size=8.5, key='CBEDIT_PIXEL_CLEAR', on_click=self.clear_pixels)
-        pixels = ShownRow([canvas, Column([*tools, clear], gap=4.0)], gap=8.0, align='top',
-                          shown=lambda: kind() == 'pixels')
-        pixel_hint = _ShownText(["Draws with the primary color; Pick takes a pixel's color."], size=8.0,
-                                width=INNER, shown=lambda: kind() == 'pixels')
+        pixels = ShownRow([PixelPreview(self, key='CBEDIT_CANVAS'), Column([draw_tools, from_tool, clear], gap=4.0)],
+                          gap=8.0, align='top', shown=lambda: kind() == 'pixels')
+        pixel_hint = _ShownText(lambda: [a.cb_icon_status() or "Draw with Tools: paint the icon with every tool "
+                                         "in the Image Editor."], size=8.0, width=INNER,
+                                shown=lambda: kind() == 'pixels')
         name = lambda: a.cb_icon().get('name') or ""
+        shift = lambda: cb.icon_adjustment(a.cb_icon())
         choose = self._opener(lambda: f"Icon: {blender_icons.label(name()) or 'choose...'}", 'CBEDIT_ICON_CHOOSE',
                               lambda: self.icon_flyout, INNER - 60.0)
-        blender = ShownRow([PenButton("", painter=blender_icon_painter(name), layout='icon', size=(52.0, 52.0),
+        blender = ShownRow([PenButton("", painter=blender_icon_painter(name, shift), layout='icon', size=(52.0, 52.0),
                                       key='CBEDIT_ICON_SHOWN', on_click=lambda: self.bar.toggle_flyout(
                                           self.icon_flyout, choose)), choose],
                            gap=8.0, shown=lambda: kind() == 'blender')
-        tool_hint = _ShownText(["The brush shows its tool's icon."], size=8.5, width=INNER,
-                               shown=lambda: kind() == 'tool')
-        return PlainGroup("Icon", Column([kinds, pixels, pixel_hint, blender, tool_hint], gap=6.0),
+        tool_icon = PenButton("", painter=lambda dc, x, y, size, alpha: paint_tool_icon(
+                                  self.bar, a.cb_current()[1], dc, x, y, size, alpha),
+                              layout='icon', size=(52.0, 52.0), key='CBEDIT_ICON_TOOL_SHOWN')
+        tool = ShownRow([tool_icon, TextBlock(["The brush shows its tool's icon.",
+                                               "Hue / saturation / brightness: pixel",
+                                               "and Blender icons."], size=8.5, width=INNER - 60.0)],
+                        gap=8.0, shown=lambda: kind() == 'tool')
+        adjust = [_ShownSlider(label, lambda k=k: a.cb_icon_adjust(k), lambda v, k=k: a.cb_set_icon_adjust(k, v),
+                               value_range=rng, step=1 if k == 'hue' else None,
+                               fmt=(lambda v: f"{int(round(v)):+d}°") if k == 'hue' else (lambda v: f"{v * 100:+.0f}%"),
+                               size=(INNER, ROW_H), corner=ROW_H * 0.5, on_end=a.cb_flush,
+                               key=f'CBEDIT_ICON_ADJUST_{k.upper()}', shown=lambda: kind() != 'tool')
+                  for k, label, rng in cb.ICON_ADJUSTMENTS]
+        return PlainGroup("Icon", Column([kinds, warning, pixels, pixel_hint, blender, tool, *adjust], gap=6.0),
                           width=PAGE_WIDTH)
 
     def clear_pixels(self):
