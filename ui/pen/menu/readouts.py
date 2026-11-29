@@ -7,10 +7,11 @@ import time
 
 from ...kit import Rect
 from ...kit import anim, draw
+from ...kit.form import text_left
 from ...kit.theme import with_alpha
 from ....model import falloff
 from ....model import spacing as spacing_model
-from ..metrics import SPACING_FLASH, TINT_SPACING, ARM_HINTS, CHANNEL_LABELS, FALLOFF_PREVIEW_SIZE, FLYOUT_GAP, MASK_PICK_HINT, TINT_MASK
+from ..metrics import SAVE_REPORT, TINT_SAVE, SPACING_FLASH, TINT_SPACING, ARM_HINTS, CHANNEL_LABELS, FALLOFF_PREVIEW_SIZE, FLYOUT_GAP, MASK_PICK_HINT, TINT_MASK
 from ..windows.palettes import draw_palette_cells
 
 
@@ -38,6 +39,42 @@ class Readouts:
         draw.rect_outline(box, faded(border), width=theme.px(1.0))
         draw.text_centered(text, box.cx, box.cy, size, faded(theme.text), theme.font_id)
         return box
+
+    def _draw_save_report(self):
+        """The Save popup: what the last Save did (``pen_save_report``: ``(time, lines)``, set
+        by ``image.pixel_painter_save_image``), beside the menu at the Save button for
+        ``SAVE_REPORT`` seconds, then fading. The first line is the title."""
+        report = self._get('pen_save_report')
+        button = getattr(self, 'save_button', None)
+        if not report or button is None or self.menu.collapsed:
+            return
+        since, lines = report
+        shown, fade = SAVE_REPORT
+        t = time.perf_counter() - since
+        if t >= shown + fade or not lines:
+            return
+        anim.request_frame()
+        alpha = 1.0 if t <= shown else 1.0 - anim.ease_in((t - shown) / fade)
+        theme = self.overlay.theme
+        big, small = theme.px(13.0), theme.px(10.5)
+        sizes = [big] + [small] * (len(lines) - 1)
+        step = 1.45
+        pad = theme.px(9.0)
+        w = max(draw.text_size(line, size, theme.font_id)[0] for line, size in zip(lines, sizes)) + pad * 2.0
+        h = sum(size * step for size in sizes) + pad * 2.0 - small * (step - 1.0)
+        top = min(button.rect.cy + h * 0.5, (self._args[1] if self._args else h) - theme.px(4.0))
+        box = Rect.from_size(self._beside(self.menu.rect, w), max(theme.px(4.0), top - h), w, h)
+
+        def faded(color, amount=1.0):
+            return with_alpha(color, (color[3] if len(color) > 3 else 1.0) * alpha * amount)
+        draw.rounded_rect(box, theme.px(7.0), faded(theme.surface_dark))
+        draw.rounded_rect_outline(box, theme.px(7.0), faded((*TINT_SAVE, 1.0)), width=theme.px(1.5))
+        y = box.y1 - pad
+        for i, (line, size) in enumerate(zip(lines, sizes)):
+            y -= size * 0.5
+            color = theme.text if i == 0 else theme.text_muted
+            text_left(line, box.x0 + pad, y, size, faded(color), theme.font_id)
+            y -= size * (step - 0.5)
 
     _spacing_flash_at = None
 

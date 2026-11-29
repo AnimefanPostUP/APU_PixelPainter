@@ -18,7 +18,7 @@ Paint in the 3D Viewport (Texture Paint mode) with pixel-exact brushes: every st
 - **Pixel grid on the mesh**: a texel-border overlay drawn on the model; it fades out when texels get too small to read.
 - **View window**: axis views, orbit / roll steps, Fit, Center, Zoom and Persp / Ortho, so you can navigate with a pen alone.
 - **Paint Selected Faces**: fills the UV area of the selected faces with the primary color.
-- **Save button**: saves or packs the painted image; a dot shows while it has unsaved changes.
+- **Save button**: saves or packs the painted image and packs its layers and masks into the .blend; a popup beside the menu lists what was saved. *Also save the project* (Settings > Pen, default off) saves the .blend too. A dot shows while the image or one of its layers has unsaved changes.
 
 ## Tools
 

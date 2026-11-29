@@ -375,7 +375,7 @@ class SettingsMenu:
         a = self.a
         methods = Row([self._choice('save_image_method', m, label, size=(86.0, 26.0))
                        for m, label in SAVE_METHODS], gap=6.0)
-        blend = self._toggle('save_image_blend', "Also save the .blend", size=(170.0, 28.0))
+        blend = self._toggle('save_image_blend', "Also save the project (.blend)", size=(210.0, 28.0))
 
         def hint():
             method = a.wm_get('save_image_method', 'AUTO')
@@ -383,7 +383,8 @@ class SettingsMenu:
             if method == 'FILE':
                 lines += [f"  {a.wm_get('save_image_folder', '') or '//'}<name>.png",
                           "(folder: settings popup; // = next to the .blend)"]
-            return lines + ["Packed pixels reach the disk with the .blend."]
+            return lines + ["Layers are packed too; packed pixels reach the disk",
+                            "with the .blend (the project)."]
 
         return Column([methods, blend, TextBlock(hint, size=9.0, width=PAGE_WIDTH - 20.0)], gap=6.0)
 

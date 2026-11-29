@@ -910,6 +910,57 @@ def _on_load_post(*_args):
         bpy.app.timers.register(_refresh_soon, first_interval=0.1)
 
 
+def needs_pack(img):
+    """The image's pixels are not in the .blend's packed data yet (new or changed)."""
+    return img.packed_file is None or bool(img.is_dirty)
+
+
+def pack_image(img):
+    """Pack a layer / mask image (PNG; OpenEXR for float images); True when it was packed."""
+    img.use_fake_user = True
+    if not needs_pack(img):
+        return False
+    img.file_format = 'OPEN_EXR' if img.is_float else 'PNG'
+    img.pack()
+    return True
+
+
+def bundle_unsaved(target):
+    """A layer / mask image of the composite ``target`` is not packed / has changes."""
+    stack = peek(target)
+    if stack is None:
+        return False
+    for uid in stack.image_uids():
+        img = find_image(uid)
+        try:
+            if img is not None and needs_pack(img):
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def pack_layers(target):
+    """Pack every layer and mask image of ``target`` that needs it (the pen menu's Save).
+    Returns ``{'layers': (packed, total), 'masks': (packed, total), 'errors': [...]}``."""
+    result = {'layers': [0, 0], 'masks': [0, 0], 'errors': []}
+    stack = peek(target)
+    if stack is None:
+        return result
+    pixel_io.flush()
+    for layer in stack.layers:
+        for uid, kind in ((layer.uid, 'layers'), (layer.mask, 'masks')):
+            img = find_image(uid) if uid else None
+            if img is None:
+                continue
+            result[kind][1] += 1
+            try:
+                result[kind][0] += bool(pack_image(img))
+            except Exception as exc:
+                result['errors'].append(f"{layer.name}: {exc}")
+    return result
+
+
 @persistent
 def _on_save_pre(*_args):
     """Pack every layer / mask image whose pixels are not in the .blend yet."""
@@ -924,10 +975,7 @@ def _on_save_pre(*_args):
             if layer_img is None:
                 continue
             try:
-                if layer_img.packed_file is None or layer_img.is_dirty:
-                    layer_img.file_format = 'OPEN_EXR' if layer_img.is_float else 'PNG'
-                    layer_img.pack()
-                layer_img.use_fake_user = True
+                pack_image(layer_img)
             except Exception as exc:   # keep saving the others
                 print(f"Pixel Painter: could not pack layer image {layer_img.name!r}: {exc}")
 

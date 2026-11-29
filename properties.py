@@ -359,8 +359,9 @@ def _static_properties():
             description="Folder for images that have no file yet (File method); // = next to the .blend",
             default="//textures/", subtype='DIR_PATH', update=_persist),
         'save_image_blend': bpy.props.BoolProperty(
-            name="Also Save .blend",
-            description="Save the .blend file after the image (packed pixels only reach the disk with the .blend)",
+            name="Also Save Project",
+            description="The pen menu's Save also saves the project (.blend) after the image and its layers "
+                        "(packed pixels and layers only reach the disk with the .blend)",
             default=False, update=_persist),
         # ---- texture backup (backup/: a helper process keeps unsaved textures in RAM) ----
         'backup_enabled': bpy.props.BoolProperty(

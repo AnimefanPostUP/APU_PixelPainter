@@ -62,10 +62,16 @@ class MaskActions:
         self._run_deferred(lambda: bpy.ops.image.pixel_painter_save_image())
 
     def image_unsaved(self):
-        """The painted image has changes that are not saved / packed yet."""
+        """The shown texture -- or one of its layer / mask images -- has changes that are not
+        saved / packed yet."""
+        from ....layers import service as layers
+        from ....utils import blender_utils
         try:
-            image = self._c().image
-            return bool(image is not None and image.is_dirty)
+            image = blender_utils.get_display_image(self._c().context)
+            if image is None:
+                return False
+            image = layers.target_for(image)
+            return bool(image.is_dirty or layers.bundle_unsaved(image))
         except Exception:
             return False
 

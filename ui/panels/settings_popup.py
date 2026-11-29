@@ -224,7 +224,7 @@ def _draw_pen(layout, context):
     folder = layout.row(align=True)
     folder.enabled = wm.pixel_painter_save_image_method == 'FILE'
     folder.prop(wm, "pixel_painter_save_image_folder", text="Folder")
-    layout.prop(wm, "pixel_painter_save_image_blend", text="Also Save .blend", toggle=True, icon='BLENDER')
+    layout.prop(wm, "pixel_painter_save_image_blend", text="Also Save Project (.blend)", toggle=True, icon='BLENDER')
     _hints(layout, (
         "Auto: repack packed images, save images with a file, pack new ones.",
         "Pack: always pack into the .blend. File: always write a file;",

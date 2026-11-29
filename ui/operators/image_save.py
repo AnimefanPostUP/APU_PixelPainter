@@ -13,16 +13,28 @@ Editor's image or the 3D Viewport's paint canvas) the way the settings say
     ``pixel_painter_save_image_folder`` / ``<image name>.png`` (relative paths
     need a saved .blend; a packed image is unpacked to that file).
 
-* ``pixel_painter_save_image_blend``: also save the .blend afterwards (packed
-  pixels only reach the disk with the .blend).
+* ``pixel_painter_save_image_blend`` (default off): also save the .blend afterwards
+  (packed pixels only reach the disk with the .blend).
+
+A texture with layers (``layers/service.py``): the texture holds the merged result and is
+saved as above; its layer and mask images are packed into the .blend (only the changed
+ones). What was saved goes to the pen menu's popup beside Save (state
+``pen_save_report``: ``(time, lines)``, lines from ``model/save_report.py``) and the
+status bar.
 """
 
 import os
+import time
 
 import bpy
 from bpy.types import Operator
 
+from ...core.state import STATE
+from ...layers import service as layers
+from ...model import save_report
 from ...utils import blender_utils
+
+REPORT_KEY = 'pen_save_report'
 
 
 def _pack(image):
@@ -91,25 +103,44 @@ class PixelPainterSaveImageOperator(Operator):
         if image is None:
             self.report({'WARNING'}, "No image to save")
             return {'CANCELLED'}
+        image = layers.target_for(image)                    # a layer image shown: its texture
         method = getattr(wm, 'pixel_painter_save_image_method', 'AUTO')
         folder = getattr(wm, 'pixel_painter_save_image_folder', "//textures/") or "//"
+        report = {'texture': image.name, 'texture_done': None, 'texture_error': None,
+                  'layers': (0, 0), 'masks': (0, 0), 'blend': None, 'errors': []}
         try:
-            what = save_image(image, method, folder)
+            report['texture_done'] = _short(save_image(image, method, folder))
         except Exception as exc:
-            self.report({'ERROR'}, f"Could not save “{image.name}”: {exc}")
-            return {'CANCELLED'}
-
-        message = f"“{image.name}” {what}"
+            report['texture_error'] = f"not saved: {exc}"
+        if layers.has_layers(image):
+            packed = layers.pack_layers(image)
+            report['layers'], report['masks'] = tuple(packed['layers']), tuple(packed['masks'])
+            report['errors'] += packed['errors']
         if getattr(wm, 'pixel_painter_save_image_blend', False):
-            if bpy.data.is_saved:
-                bpy.ops.wm.save_mainfile()
-                message += ", .blend saved"
+            if not bpy.data.is_saved:
+                report['blend'] = 'unsaved'
             else:
-                message += " (.blend not saved yet: use File > Save)"
-        self.report({'INFO'}, message)
+                try:
+                    bpy.ops.wm.save_mainfile()
+                    report['blend'] = 'saved'
+                except Exception as exc:
+                    report['blend'] = 'failed'
+                    report['errors'].append(str(exc))
+        lines = save_report.lines(report)
+        STATE[REPORT_KEY] = (time.perf_counter(), lines)
+        failed = report['texture_error'] or report['errors'] or report['blend'] == 'failed'
+        self.report({'WARNING' if failed else 'INFO'}, "; ".join(lines))
         for area in context.screen.areas if context.screen else ():
             area.tag_redraw()
-        return {'FINISHED'}
+        return {'FINISHED'} if save_report.count(report) else {'CANCELLED'}
+
+
+def _short(what):
+    """``saved to C:/long/path/tex.png`` -> ``saved to tex.png`` (the popup is narrow)."""
+    for prefix in ("saved to ", "unpacked to "):
+        if what.startswith(prefix):
+            return prefix + os.path.basename(what[len(prefix):]) or what
+    return what
 
 
 classes = (PixelPainterSaveImageOperator,)

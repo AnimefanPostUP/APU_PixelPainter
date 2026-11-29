@@ -376,7 +376,12 @@ confirms; ESC/RMB cancel; actions run after the close animation.
   Pen > Save Image: `pixel_painter_save_image_method` (`AUTO`: repack packed,
   save to its file, else pack / `PACK` / `FILE`: write a file, images without
   one go to `pixel_painter_save_image_folder`/`<name>.png`) and
-  `pixel_painter_save_image_blend` (save the .blend afterwards).
+  `pixel_painter_save_image_blend` (*Also save the project*, default off: save the .blend
+  afterwards). A texture with layers: its layer / mask images are packed too
+  (`layers.service.pack_layers`, only the changed ones). What was saved pops up beside the
+  menu at Save for `SAVE_REPORT` seconds (state `pen_save_report` = `(time, lines)`, text from
+  `model/save_report.py`, drawn by `Readouts._draw_save_report`); the dot also shows while a
+  layer is unsaved (`layers.service.bundle_unsaved`).
   *Grid* (bottom-right corner, first before Save and Windows, `GridCorner`) shows `pixel_painter_grid_opacity` in percent:
   a tap toggles `pixel_painter_grid_show` (a grid at 0 % comes on at
   `GRID_DEFAULT_OPACITY`), a vertical drag sets the opacity (`GRID_DRAG_PX` for

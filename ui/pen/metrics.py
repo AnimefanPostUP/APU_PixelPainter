@@ -54,6 +54,7 @@ SLIDERS = (('modifier', "M", (0.84, 0.95, 0.36, 1.0)),
            ('alpha', "A", (0.80, 0.83, 0.90, 1.0)),
            ('strength', "S", (0.96, 0.38, 0.47, 1.0)))
 SPACING_FLASH = (1.0, 0.4)            # the mode readout after a tap: seconds shown, then fading
+SAVE_REPORT = (3.5, 0.6)              # the Save popup (what was saved): seconds shown, then fading
 ARM_HINTS = {'EYEDROPPER_PRIMARY': "Tap canvas: pick the primary color",
              'EYEDROPPER_SECONDARY': "Tap canvas: pick the secondary color"}
 # Blend flyout columns after Favorites (titles as in the Shift+W pie).

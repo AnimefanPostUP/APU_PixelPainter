@@ -372,6 +372,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             self._draw_drag_readout()
             self._draw_arm_hint()
             self._draw_spacing_flash()
+            self._draw_save_report()
             self._draw_color_drag()
             self.help.draw()      # help mode: the hovered control's callout, on top
 

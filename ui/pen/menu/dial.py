@@ -263,6 +263,7 @@ class DialControls:
         windows.activate_on_press = True
         _add_capsule(dial, [windows, save, grid], *BOTTOM_LEFT_RING, *BOTTOM_LEFT_ARC)
         self.windows_button = windows
+        self.save_button = save          # the save report pops up beside it (Readouts)
 
         # The Windows popup ring (added last: over everything else of the dial).
         self.window_ring = dial.add(WindowRing(*WINDOW_RING, cover=WINDOW_RING_COVER, key='WINDOW_RING'))

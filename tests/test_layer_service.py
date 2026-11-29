@@ -362,6 +362,19 @@ class LayerServiceTest(unittest.TestCase):
         np.testing.assert_allclose(self.tex.view()[0, 0], self.original[0, 0], atol=1e-6)
 
 
+    def test_pack_layers_for_the_save_button(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.service.add_mask(self.tex)
+        self.assertTrue(self.service.bundle_unsaved(self.tex))
+        result = self.service.pack_layers(self.tex)
+        self.assertEqual(result, {'layers': [2, 2], 'masks': [1, 1], 'errors': []})
+        self.assertFalse(self.service.bundle_unsaved(self.tex))
+        self.service.set_edit_mask(self.tex, False)
+        self.paint(self.target_paint_image(), 0, 0, (1, 1, 1, 1))     # one layer changes again
+        self.assertTrue(self.service.bundle_unsaved(self.tex))
+        self.assertEqual(self.service.pack_layers(self.tex), {'layers': [1, 2], 'masks': [0, 1], 'errors': []})
+
     # ---- the texture backup: layer bundles -------------------------------------------
 
     def _bundle_setup(self):

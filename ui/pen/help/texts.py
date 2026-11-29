@@ -177,8 +177,10 @@ MENU = {
               "all modes.",
               "Star a mode in the list to put it on the menu."),
     'SAVE_IMAGE': ("Save Image",
-                   "Saves / packs the painted image (Settings > Pen > Save Image decides how).",
-                   "A dot shows while it has unsaved changes."),
+                   "Saves / packs the painted image (Settings > Pen > Save Image decides how) and packs "
+                   "its layers and masks; a popup lists what was saved.",
+                   "With 'Also save the project' on (Settings > Pen) the .blend is saved too.",
+                   "A dot shows while the image or one of its layers has unsaved changes."),
     'GRID': ("Pixel Grid",
              "Tap: grid on / off. Drag up / down: its opacity.",
              "The number is the opacity in percent."),
