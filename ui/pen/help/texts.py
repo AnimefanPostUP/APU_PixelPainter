@@ -76,7 +76,13 @@ WINDOWS = {
     'MOD_PAGE_STEP': ("Step", "Every stroke paints the next color along the gradient."),
     'MOD_PAGE_PALETTE': ("Palette Cycling", "Stamps take the active palette's colors."),
     'MOD_PAGE_RANDOM': ("Random", "Every stroke starts with random color / size / strength / alpha offsets."),
-    'MOD_SPACING_MODE': ("Spacing Mode", "Distance: a stamp every N pixels. Time: a stamp every N ms while held."),
+    'MOD_*_STATE': ("On / Off", "Green: the modifier is on; red: it is off."),
+    'MOD_SPACING_MODE_*': ("Spacing Mode", "Distance: a stamp every N pixels. Time: a stamp every N ms while "
+                                           "held."),
+    'MOD_DITHER_PATTERN_*': ("Dither Pattern", "Checker: every other pixel. Bayer: an ordered 4 x 4 pattern, the "
+                                               "Level sets how many pixels."),
+    'MOD_PALETTE_MODE_*': ("Palette Mode", "Along: the next color every N pixels. Stroke: one color per stroke, "
+                                           "the next each stroke. Random: a color per stamp."),
     'MOD_SPACING_VALUE': ("Spacing", "The distance (px) or interval (ms) between stamps. Not scaled by M."),
     'MOD_SPACING_CONSTANT': ("Constant", "Every pixel once per stroke, no build-up."),
     'MOD_PATTERN': ("Pattern On", "Stamps follow the pattern's curve, repeating every Length pixels."),

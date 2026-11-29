@@ -368,6 +368,43 @@ class ModifiersWindowTest(unittest.TestCase):
         self.assertFalse(self.shown('MOD_HUE'))
         self.assertGreater(self.group.find('MOD_SPACING_VALUE').rect.x0, icons[0].rect.x1)
 
+    def test_header_switch_top_right_and_line(self):
+        self.group.find('MOD_PAGE_FADE').activate()
+        self.layout()
+        switch = self.group.find('MOD_FADE')
+        line = self.group.find('MOD_FADE_STATE')
+        fade_in = self.group.find('MOD_FADE_IN')
+        self.assertAlmostEqual(switch.rect.x1, line.rect.x1, delta=1.0)     # right end of the page
+        self.assertGreater(switch.rect.cy, line.rect.cy)                     # the line under the title
+        self.assertGreater(line.rect.cy, fade_in.rect.cy)
+        self.assertEqual(switch.label(), "Off")
+        self.assertEqual(switch.tint, modifiers_win.LINE_OFF)
+        switch.activate()
+        self.assertTrue(self.a.wm['mod_fade'])
+        self.assertEqual((switch.label(), switch.tint), ("On", modifiers_win.LINE_ON))
+        self.assertFalse(self.group.find('MOD_PAGE_SIZE') is None)
+        self.group.find('MOD_PAGE_SIZE').activate()                         # no switch: only the line
+        self.layout()
+        self.assertIsNotNone(self.group.find('MOD_SIZE_STATE'))
+
+    def test_off_modifiers_are_grayed_out(self):
+        seen = []
+        inner = lambda dc, x, y, size, alpha: seen.append(alpha)
+        dc = types.SimpleNamespace(theme=kit.Theme())
+        on = [False]
+        painter = modifiers_win.with_on_dot(inner, lambda: on[0])
+        try:
+            painter(dc, 0, 0, 30, 1.0)
+        except Exception:
+            pass                                   # (the dot needs the GPU; only the icon's alpha counts)
+        on[0] = True
+        try:
+            painter(dc, 0, 0, 30, 1.0)
+        except Exception:
+            pass
+        modifiers_win.with_on_dot(inner, None)(dc, 0, 0, 30, 1.0)
+        self.assertEqual(seen, [modifiers_win.OFF_ALPHA, 1.0, 1.0])
+
     def test_tap_shows_that_modifier(self):
         self.group.find('MOD_PAGE_COLOR').activate()
         self.layout()

@@ -20,7 +20,7 @@ shaped by its distribution curve (``curve_gradient``: x = along it, y = the mix)
 
 import math
 
-from ...kit import Column, Grid, Row, Spacer, TextBlock, Widget
+from ...kit import Column, Grid, Row, Slider, Spacer, TextBlock, Widget
 from ...kit import draw
 from ...kit.theme import with_alpha
 from ...kit.widget import _resolve
@@ -129,7 +129,9 @@ GROUPS = (
 PAGES = tuple(page for _label, _tint, pages in GROUPS for page in pages)
 PAGE_IDS = tuple(p for p, _l in PAGES)
 DEFAULT_PAGE = 'SPACING'
-PAGE_WIDTH = 4 * CELL + 3 * GAP + 10.0    # the settings on the right (as wide for every page)
+PAGE_WIDTH = 236.0                        # the settings on the right (as wide for every page)
+SLIDER_H = 24.0
+BUTTON_H = 26.0
 ON_DOT = (0.45, 0.90, 0.50)               # a modifier that is on: a dot on its icon
 
 
@@ -234,14 +236,65 @@ def paint_random(dc, x, y, size, alpha):
         draw.circle(x + dx * s, y + dy * s, s * 0.14, ink, segments=10)
 
 
+OFF_ALPHA = 0.4                           # the icon of a modifier that is off: grayed out
+
+
 def with_on_dot(painter, on):
-    """``painter`` and, while ``on()``, a small green dot in its top-right corner."""
+    """``painter`` -- grayed out while ``on()`` is false -- and, while it is true, a small
+    green dot in its top-right corner (``on`` None: always on, no dot)."""
     def paint(dc, x, y, size, alpha):
-        painter(dc, x, y, size, alpha)
-        if _resolve(on, False):
+        lit = on is None or bool(_resolve(on, False))
+        painter(dc, x, y, size, alpha if lit else alpha * OFF_ALPHA)
+        if on is not None and lit:
             r = dc.theme.px(3.0)
             draw.circle(x + size * 0.36, y + size * 0.36, r, (*ON_DOT, alpha), segments=12)
     return paint
+
+
+SWITCH_W = 52.0
+LINE_ON = (0.40, 0.85, 0.45)     # under the title: the modifier is on ...
+LINE_OFF = (0.90, 0.32, 0.30)    # ... or off
+
+
+class StatusLine(Widget):
+    """A thin line under a page's title: green while the modifier is on, red while off."""
+
+    def __init__(self, on, width=None, **kwargs):
+        super().__init__(**kwargs)
+        self.on = on
+        self.width = width
+
+    def measure(self, theme):
+        return theme.px(self.width or PAGE_WIDTH), theme.px(3.0)
+
+    def draw_self(self, dc):
+        lit = self.on is None or bool(_resolve(self.on, False))
+        r = self.rect
+        draw.rounded_rect(r, r.height * 0.5, (*(LINE_ON if lit else LINE_OFF), 0.9 * dc.alpha))
+
+
+class SwitchButton(PenButton):
+    """The On / Off switch of a modifier (top right of its page): green while on, red while off."""
+
+    def __init__(self, lit, on_click, **kwargs):
+        super().__init__(lambda: "On" if lit() else "Off", layout='row', size=(SWITCH_W, 22.0), font_size=9.0,
+                         selected=lit, on_click=on_click, tint_amount=0.45, **kwargs)
+        self.lit = lit
+
+    tint = property(lambda self: LINE_ON if self.lit() else LINE_OFF, lambda self, value: None)
+
+
+def page_header(a, title, page_id, switch, on):
+    """A page's title -- with, for a modifier that switches on / off, the switch on the right
+    (the same for all of them) -- and the green / red line under it."""
+    if switch is None:
+        top = TextBlock([title], size=10.0, width=PAGE_WIDTH, color=TEXT_COLOR)
+    else:
+        lit = lambda: bool(a.wm_get(switch, False))
+        button = SwitchButton(lit, lambda: a.wm_set(switch, not lit()), key=f'MOD_{page_id}')
+        top = Row([TextBlock([title], size=10.0, width=PAGE_WIDTH - SWITCH_W - GAP, color=TEXT_COLOR), button],
+                  gap=GAP)
+    return Column([top, StatusLine(on, key=f'MOD_{page_id}_STATE')], gap=3.0)
 
 
 class GroupLabel(TextBlock):
@@ -256,8 +309,6 @@ def build_modifiers_window(bar):
     columns, by group (Stroke, Shape, Color, Random; each in its color) -- a tap shows that
     one's settings on the right."""
     a = bar.actions
-    px = lambda v: f"{int(round(v))} px"
-    percent = lambda v: f"{v * 100:.0f}%"
     wm_on = lambda name: (lambda: bool(a.wm_get(name, False)))
 
     def page():
@@ -268,163 +319,175 @@ def build_modifiers_window(bar):
         a.set_state('pen_modifiers_page', page_id)
         bar._relayout()          # the right side changes size
 
-    def targets(prefix, names, tint, enabled, default):
-        labels = {'size': "Size", 'strength': "S", 'alpha': "A", 'modifier': "M"}
-        out = []
-        for t in names:
-            button = _toggle(a, f'MOD_{prefix.upper()}_{t.upper()}', f'mod_{prefix}_{t}', paint_toggle(labels[t]),
-                             tint, default=(t == default))
-            button.enabled_binding = enabled
-            out.append(button)
-        return out
-
-    def cycle(key, name, ids, labels, default, tint, enabled=True):
-        return _button(key, lambda dc, x, y, size, alpha: paint_toggle(labels[a.wm_choice(name, ids, default)])(
-            dc, x, y, size, alpha), lambda: a.next_wm_choice(name, ids, default), tint,
-            options=lambda: (len(ids), ids.index(a.wm_choice(name, ids, default))), enabled=enabled)
-
     S, J, C, R = TINT_SPACING, TINT_JITTER, TINT_COLOR_MODS, TINT_RANDOM
     m = modifier_model
+    W = PAGE_WIDTH
+
+    # ---- the controls: full-width sliders with their whole name, text buttons ------------------
+    def slider(key, label, name, lo, hi, fmt, tint, integer=True, enabled=True, value=None, on_value=None,
+               value_range=None):
+        def set_value(v):
+            a.wm_set(name, int(round(v)) if integer else round(float(v), 3))
+        return Slider(label, value or (lambda: a.wm_get(name, lo)), on_value or set_value,
+                      value_range=value_range or (lo, hi), step=1 if integer else None, fmt=fmt,
+                      size=(W, SLIDER_H), corner=SLIDER_H * 0.5, fill_color=(*tint, 1.0), font_size=9.0,
+                      enabled=enabled, key=key)
+
+    def toggle(key, label, name, tint, width=W, default=False, enabled=True):
+        on = lambda: bool(a.wm_get(name, default))
+        return PenButton(label, layout='row', size=(width, BUTTON_H), font_size=9.0, key=key, tint=tint,
+                         selected=on, enabled=enabled, on_click=lambda: a.wm_set(name, not on()))
+
+    def action(key, label, on_click, tint, width=W, painter=None, **kwargs):
+        return PenButton(label, painter=painter, layout='row', size=(width, BUTTON_H), font_size=9.0, key=key,
+                         tint=tint, on_click=on_click, **kwargs)
+
+    def choices(key, name, items, default, tint, enabled=True):
+        """One text button per choice (the chosen one selected)."""
+        width = (W - GAP * (len(items) - 1)) / len(items)
+        return Row([PenButton(label, layout='row', size=(width, BUTTON_H), font_size=9.0, key=f'{key}_{item}',
+                              tint=tint, enabled=enabled, selected=lambda i=item: a.wm_get(name, default) == i,
+                              on_click=lambda i=item: a.wm_set(name, i))
+                    for item, label, _desc in items], gap=GAP)
+
+    def targets(prefix, names, tint, enabled, default, title="Affects"):
+        labels = {'size': "Size", 'strength': "Strength", 'alpha': "Alpha", 'modifier': "M"}
+        width = (W - GAP * (len(names) - 1)) / len(names)
+        row = Row([toggle(f'MOD_{prefix.upper()}_{t.upper()}', labels[t], f'mod_{prefix}_{t}', tint, width=width,
+                          default=(t == default), enabled=enabled) for t in names], gap=GAP)
+        return [caption(title), row]
+
+    def caption(text):
+        return TextBlock([text], size=8.5, width=W)
+
+    def curve(key, label, window, tint):
+        return action(key, label, lambda: bar.toggle_window(window), tint, painter=paint_curve,
+                      selected=lambda: a.panel_open(window))
+
+    half = (W - GAP) * 0.5
+    px = lambda v: f"{int(round(v))} px"
+    percent = lambda v: f"{v * 100:.0f}%"
+    degrees = lambda v: f"{int(round(v))}°"
 
     # ---- Stroke -----------------------------------------------------------------------------
-    def paint_mode(dc, x, y, size, alpha):
-        time_mode = a.spacing() == 'TIME'
-        captioned(paint_stopwatch if time_mode else paint_increment, "Time" if time_mode else "Distance")(
-            dc, x, y, size, alpha)
-
-    spacing_rows = [Row([
-        _button('MOD_SPACING_MODE', paint_mode, a.toggle_spacing, S,
-                options=lambda: (2, 1 if a.spacing() == 'TIME' else 0), enabled=a.spacing_uses_value),
-        Knob("Spacing", tag="Space", value=a.spacing_value, on_value=a.set_spacing_value, value_range=a.spacing_range,
-             integer=True, fmt=lambda v: a.spacing_text(v), size=CELL, tint=S, fill_color=(*S, 1.0),
-             enabled=a.spacing_uses_value, key='MOD_SPACING_VALUE'),
-        _button('MOD_SPACING_CONSTANT', captioned(paint_constant, "Const"), a.toggle_spacing_constant, S,
-                selected=a.spacing_constant, enabled=a.spacing_uses_value),
-    ], gap=GAP)]
+    spacing_mode = [('FREE', "Distance", ""), ('TIME', "Time", "")]
+    spacing_rows = [
+        Row([PenButton(label, layout='row', size=(half, BUTTON_H), font_size=9.0, key=f'MOD_SPACING_MODE_{mode}',
+                       tint=S, enabled=a.spacing_uses_value, selected=lambda md=mode: a.spacing() == md,
+                       on_click=lambda md=mode: a.spacing() != md and a.toggle_spacing())
+             for mode, label, _d in spacing_mode], gap=GAP),
+        slider('MOD_SPACING_VALUE', "Spacing", None, 1, 64, lambda v: a.spacing_text(v), S,
+               value=a.spacing_value, on_value=a.set_spacing_value, value_range=a.spacing_range,
+               enabled=a.spacing_uses_value),
+        action('MOD_SPACING_CONSTANT', "Constant (no build-up)", a.toggle_spacing_constant, S,
+               selected=a.spacing_constant, enabled=a.spacing_uses_value),
+    ]
 
     pattern_on = wm_on('mod_pattern')
     pattern_rows = [
-        Row([_toggle(a, 'MOD_PATTERN', 'mod_pattern', paint_toggle("On"), S),
-             _button('MOD_PATTERN_CURVE', captioned(paint_curve, "Curve"), lambda: bar.toggle_window('curve_pattern'),
-                     S, selected=lambda: a.panel_open('curve_pattern')),
-             _knob(a, "Pattern Length", "Length", 'mod_pattern_length', *m.PATTERN_LENGTH, px, S, enabled=pattern_on)],
-            gap=GAP),
-        Row(targets('pattern', m.PATTERN_TARGETS, S, pattern_on, 'strength'), gap=GAP),
+        curve('MOD_PATTERN_CURVE', "Edit the Pattern Curve", 'curve_pattern', S),
+        slider('MOD_PATTERN_LENGTH', "Length", 'mod_pattern_length', *m.PATTERN_LENGTH, px, S, enabled=pattern_on),
+        *targets('pattern', m.PATTERN_TARGETS, S, pattern_on, 'strength'),
     ]
 
     fade_on = wm_on('mod_fade')
     fade_rows = [
-        Row([_toggle(a, 'MOD_FADE', 'mod_fade', paint_toggle("On"), S),
-             _knob(a, "Fade In", "In", 'mod_fade_in', *m.FADE_LENGTH, px, S, enabled=fade_on),
-             _knob(a, "Fade Out After", "After", 'mod_fade_out_after', *m.FADE_LENGTH, px, S, enabled=fade_on),
-             _knob(a, "Fade Out", "Out", 'mod_fade_out', *m.FADE_LENGTH, px, S, enabled=fade_on)], gap=GAP),
-        Row(targets('fade', m.FADE_TARGETS, S, fade_on, 'strength'), gap=GAP),
+        slider('MOD_FADE_IN', "Fade in over", 'mod_fade_in', *m.FADE_LENGTH, px, S, enabled=fade_on),
+        slider('MOD_FADE_OUT_AFTER', "Fade out after", 'mod_fade_out_after', *m.FADE_LENGTH, px, S, enabled=fade_on),
+        slider('MOD_FADE_OUT', "Fade out over", 'mod_fade_out', *m.FADE_LENGTH, px, S, enabled=fade_on),
+        *targets('fade', m.FADE_TARGETS, S, fade_on, 'strength'),
     ]
 
     speed_on = wm_on('mod_speed')
     speed_rows = [
-        Row([_toggle(a, 'MOD_SPEED', 'mod_speed', paint_toggle("On"), S),
-             _knob(a, "Full Effect at (px / s)", "Fast", 'mod_speed_max', *m.SPEED_RANGE, lambda v: f"{int(v)}", S,
-                   enabled=speed_on),
-             _toggle(a, 'MOD_SPEED_INVERT', 'mod_speed_invert', paint_toggle("Invert"), S)], gap=GAP),
-        Row(targets('speed', m.SPEED_TARGETS, S, speed_on, 'size'), gap=GAP),
+        slider('MOD_SPEED_MAX', "Full effect at", 'mod_speed_max', *m.SPEED_RANGE, lambda v: f"{int(v)} px/s", S,
+               enabled=speed_on),
+        toggle('MOD_SPEED_INVERT', "Inverted (faster = more)", 'mod_speed_invert', S, enabled=speed_on),
+        *targets('speed', m.SPEED_TARGETS, S, speed_on, 'size', title="Faster strokes change"),
     ]
 
-    pressure_labels = {'size': "Size", 'strength': "S", 'alpha': "A", 'modifier': "M"}
+    pressure_labels = {'size': "Size", 'strength': "Strength", 'alpha': "Alpha", 'modifier': "M"}
+    quarter = (W - 3 * GAP) / 4.0
     pressure_rows = [
-        Row([_toggle(a, f'MOD_PRESSURE_{c.upper()}', f'pen_pressure_{c}', paint_toggle(label), S)
+        caption("The pen pressure scales"),
+        Row([toggle(f'MOD_PRESSURE_{c.upper()}', label, f'pen_pressure_{c}', S, width=quarter)
              for c, label in pressure_labels.items()], gap=GAP),
-        Row([_knob(a, "Minimum Pressure", "Min", 'pen_pressure_min', 0.0, 1.0, percent, S, integer=False,
-                   key='MOD_PRESSURE_MIN')], gap=GAP),
+        slider('MOD_PRESSURE_MIN', "Lightest touch", 'pen_pressure_min', 0.0, 1.0, percent, S, integer=False,
+               enabled=a.pressure_on),
     ]
 
     # ---- Shape ------------------------------------------------------------------------------
-    jitter_rows = [Row([
-        Knob("Jitter Radius", tag="Radius", value=a.jitter, on_value=lambda v: a.set_jitter(int(round(v))),
-             value_range=a.jitter_range, integer=True, fmt=lambda v: a.jitter_text(v), size=CELL, tint=J,
-             fill_color=(*J, 1.0), enabled=a.spacing_uses_value, key='MOD_JITTER_RADIUS'),
-        _button('MOD_JITTER_CURVE', captioned(paint_jitter, "Spread"), lambda: bar.toggle_window('curve_jitter'), J,
-                selected=lambda: a.panel_open('curve_jitter')),
-        _knob(a, "Scatter (stamps per step)", "Scatter", 'mod_scatter', 1, 8, lambda v: f"x{int(round(v))}", J,
-              enabled=lambda: (a.jitter() or 0) > 0),
-    ], gap=GAP)]
+    jitter_rows = [
+        slider('MOD_JITTER_RADIUS', "Radius", None, 0, 32, lambda v: a.jitter_text(v), J, value=a.jitter,
+               on_value=lambda v: a.set_jitter(int(round(v))), value_range=a.jitter_range,
+               enabled=a.spacing_uses_value),
+        curve('MOD_JITTER_CURVE', "Edit the Distribution", 'curve_jitter', J),
+        slider('MOD_SCATTER', "Scatter (stamps per step)", 'mod_scatter', 1, 8, lambda v: f"x {int(round(v))}", J,
+               enabled=lambda: (a.jitter() or 0) > 0),
+    ]
 
-    size_rows = [Row([_knob(a, "Size Jitter", "Size", 'mod_size_jitter', 0.0, 1.0, percent, J, integer=False)],
-                     gap=GAP)]
+    size_rows = [slider('MOD_SIZE_JITTER', "Size jitter", 'mod_size_jitter', 0.0, 1.0,
+                        lambda v: f"± {v * 100:.0f}%", J, integer=False),
+                 caption("Size is also a target of Pattern, Fade, Speed.")]
 
     dither_on = wm_on('mod_dither')
-    dither_labels = {p: label for p, label, _d in m.DITHER_PATTERNS}
     dither_rows = [
-        Row([_toggle(a, 'MOD_DITHER', 'mod_dither', paint_toggle("On"), J),
-             cycle('MOD_DITHER_PATTERN', 'mod_dither_pattern', m.DITHER_PATTERN_IDS, dither_labels, 'CHECKER', J,
-                   enabled=dither_on),
-             _knob(a, "Dither Level (Bayer)", "Level", 'mod_dither_level', 0.0, 1.0, percent, J, integer=False,
-                   enabled=lambda: dither_on() and a.wm_get('mod_dither_pattern', 'CHECKER') == 'BAYER'),
-             _toggle(a, 'MOD_DITHER_INVERT', 'mod_dither_invert', paint_toggle("Invert"), J)], gap=GAP),
+        choices('MOD_DITHER_PATTERN', 'mod_dither_pattern', m.DITHER_PATTERNS, 'CHECKER', J, enabled=dither_on),
+        slider('MOD_DITHER_LEVEL', "Level (Bayer)", 'mod_dither_level', 0.0, 1.0, percent, J, integer=False,
+               enabled=lambda: dither_on() and a.wm_get('mod_dither_pattern', 'CHECKER') == 'BAYER'),
+        toggle('MOD_DITHER_INVERT', "Inverted (the other pixels)", 'mod_dither_invert', J, enabled=dither_on),
     ]
 
     # ---- Color ------------------------------------------------------------------------------
     color_rows = [
-        Row([_knob(a, "Hue Jitter", "Hue", 'mod_hue', 0.0, m.HUE_RANGE, lambda v: f"{int(round(v))}°", C,
-                   integer=False),
-             _knob(a, "Saturation Jitter", "Sat", 'mod_saturation', 0.0, 1.0, percent, C, integer=False),
-             _knob(a, "Brightness Jitter", "Bright", 'mod_value', 0.0, 1.0, percent, C, integer=False),
-             _button('MOD_COLOR_CURVE', captioned(paint_curve, "Shifts"), lambda: bar.toggle_window('curve_color'), C,
-                     selected=lambda: a.panel_open('curve_color'))], gap=GAP),
+        slider('MOD_HUE', "Hue", 'mod_hue', 0.0, m.HUE_RANGE, lambda v: f"± {int(round(v))}°", C, integer=False),
+        slider('MOD_SATURATION', "Saturation", 'mod_saturation', 0.0, 1.0, lambda v: f"± {v * 100:.0f}%", C,
+               integer=False),
+        slider('MOD_VALUE', "Brightness", 'mod_value', 0.0, 1.0, lambda v: f"± {v * 100:.0f}%", C, integer=False),
+        curve('MOD_COLOR_CURVE', "Edit the Shift Distribution", 'curve_color', C),
     ]
 
-    gradient_button = lambda key: _button(key, captioned(paint_gradient_icon, "Gradient"),
-                                          lambda: bar.toggle_window('gradient'), TINT_GRADIENT,
-                                          selected=lambda: a.panel_open('gradient'))
-    edge_rows = [Row([_toggle(a, 'MOD_EDGE', 'mod_edge', paint_toggle("On"), C), gradient_button('MOD_EDGE_GRADIENT')],
-                     gap=GAP)]
+    def open_gradient(key):
+        return action(key, "Gradient Distribution", lambda: bar.toggle_window('gradient'), TINT_GRADIENT,
+                      painter=paint_gradient_icon, selected=lambda: a.panel_open('gradient'))
+
+    edge_rows = [open_gradient('MOD_EDGE_GRADIENT'),
+                 caption("Center: your color; edge: the other one.")]
 
     step_on = wm_on('mod_step')
 
     def paint_step_color(dc, x, y, size, alpha):
         rgb = a.step_rgb()
-        r = min(size * 0.32, dc.theme.px(10.0))
-        draw.circle(x, y + size * 0.08, r, (*rgb[:3], alpha), rim=dc.theme.edge_for(rgb, alpha), segments=20)
-        draw.text_centered("Reset", x, y - size * 0.36, dc.theme.px(7.5), with_alpha(dc.theme.text, 0.9 * alpha),
-                           dc.theme.font_id)
+        r = min(size * 0.3, dc.theme.px(7.0))
+        draw.circle(x, y, r, (*rgb[:3], alpha), rim=dc.theme.edge_for(rgb, alpha), segments=20)
 
     step_rows = [
-        Row([_toggle(a, 'MOD_STEP', 'mod_step', paint_toggle("On"), C),
-             _knob(a, "Step Size 1 / x", "1/x", 'mod_step_count', *m.STEP_COUNT, lambda v: f"1/{int(round(v))}", C,
-                   enabled=step_on),
-             _toggle(a, 'MOD_STEP_PINGPONG', 'mod_step_pingpong', paint_toggle("Ping-Pong"), C),
-             _toggle(a, 'MOD_STEP_FLIP', 'mod_step_flip', paint_toggle("Flip"), C)], gap=GAP),
-        Row([_button('MOD_STEP_RESET', paint_step_color, a.step_reset, C, enabled=step_on),
-             gradient_button('MOD_STEP_GRADIENT')], gap=GAP),
-        TextBlock(lambda: [a.step_text()], size=8.5, width=PAGE_WIDTH),
+        slider('MOD_STEP_COUNT', "Step size", 'mod_step_count', *m.STEP_COUNT, lambda v: f"1 / {int(round(v))}", C,
+               enabled=step_on),
+        Row([toggle('MOD_STEP_PINGPONG', "Ping-Pong", 'mod_step_pingpong', C, width=half, enabled=step_on),
+             toggle('MOD_STEP_FLIP', "Flip", 'mod_step_flip', C, width=half, enabled=step_on)], gap=GAP),
+        action('MOD_STEP_RESET', "Reset to the start", a.step_reset, C, painter=paint_step_color, enabled=step_on),
+        open_gradient('MOD_STEP_GRADIENT'),
+        TextBlock(lambda: [a.step_text()], size=8.5, width=W),
     ]
 
     palette_on = wm_on('mod_palette')
-    palette_labels = {p: label for p, label, _d in m.PALETTE_MODES}
-    palette_rows = [Row([
-        _toggle(a, 'MOD_PALETTE', 'mod_palette', paint_toggle("On"), C),
-        cycle('MOD_PALETTE_MODE', 'mod_palette_mode', m.PALETTE_MODE_IDS, palette_labels, 'ALONG', C,
-              enabled=palette_on),
-        _knob(a, "Palette Length (px per color)", "Length", 'mod_palette_length', *m.PALETTE_LENGTH, px, C,
-              enabled=lambda: palette_on() and a.wm_get('mod_palette_mode', 'ALONG') == 'ALONG'),
-    ], gap=GAP)]
+    palette_rows = [
+        choices('MOD_PALETTE_MODE', 'mod_palette_mode', m.PALETTE_MODES, 'ALONG', C, enabled=palette_on),
+        slider('MOD_PALETTE_LENGTH', "Per color", 'mod_palette_length', *m.PALETTE_LENGTH, px, C,
+               enabled=lambda: palette_on() and a.wm_get('mod_palette_mode', 'ALONG') == 'ALONG'),
+    ]
 
     # ---- Random (per stroke) -------------------------------------------------------------------
     random_on = wm_on('mod_random')
+    plus_minus = lambda v: f"± {v * 100:.0f}%"
     random_rows = [
-        Row([_toggle(a, 'MOD_RANDOM', 'mod_random', paint_toggle("On"), R)], gap=GAP),
-        Row([_knob(a, "Random Hue", "Hue", 'mod_random_hue', 0.0, m.HUE_RANGE, lambda v: f"{int(round(v))}°", R,
-                   integer=False, enabled=random_on),
-             _knob(a, "Random Saturation", "Sat", 'mod_random_saturation', 0.0, 1.0, percent, R, integer=False,
-                   enabled=random_on),
-             _knob(a, "Random Brightness", "Bright", 'mod_random_value', 0.0, 1.0, percent, R, integer=False,
-                   enabled=random_on)], gap=GAP),
-        Row([_knob(a, "Random Size", "Size", 'mod_random_size', 0.0, 1.0, percent, R, integer=False,
-                   enabled=random_on),
-             _knob(a, "Random Strength", "Str", 'mod_random_strength', 0.0, 1.0, percent, R, integer=False,
-                   enabled=random_on),
-             _knob(a, "Random Alpha", "Alpha", 'mod_random_alpha', 0.0, 1.0, percent, R, integer=False,
-                   enabled=random_on)], gap=GAP),
+        slider('MOD_RANDOM_HUE', "Hue", 'mod_random_hue', 0.0, m.HUE_RANGE, lambda v: f"± {int(round(v))}°", R,
+               integer=False, enabled=random_on),
+        *[slider(f'MOD_RANDOM_{c.upper()}', label, f'mod_random_{c}', 0.0, 1.0, plus_minus, R, integer=False,
+                 enabled=random_on)
+          for c, label in (('saturation', "Saturation"), ('value', "Brightness"), ('size', "Size"),
+                           ('strength', "Strength"), ('alpha', "Alpha"))],
     ]
 
     positive = lambda name: (lambda: float(a.wm_get(name, 0.0) or 0.0) > 0.0)
@@ -464,9 +527,11 @@ def build_modifiers_window(bar):
         if len(icons) % 2:
             icons.append(Spacer(CELL, CELL))     # an odd group keeps the two columns
         blocks += [GroupLabel(label, tint), Grid(icons, columns=2, gap=GAP)]
+    switches = {'PATTERN': 'mod_pattern', 'FADE': 'mod_fade', 'SPEED': 'mod_speed', 'DITHER': 'mod_dither',
+                'EDGE': 'mod_edge', 'STEP': 'mod_step', 'PALETTE': 'mod_palette', 'RANDOM': 'mod_random'}
     for page_id, _page_label in PAGES:
-        _icon, _on, title, rows, scaled = specs[page_id]
-        heading = TextBlock([title], size=10.0, width=PAGE_WIDTH, color=TEXT_COLOR)
+        _icon, on, title, rows, scaled = specs[page_id]
+        heading = page_header(a, title, page_id, switches.get(page_id), on)
         note = TextBlock(lambda p=page_id, s=scaled: note_lines(p, s), size=8.5, width=PAGE_WIDTH)
         pages.append(ShownColumn([heading, *rows, note], gap=GAP + 2.0, shown=lambda p=page_id: page() == p))
     content = Row([Column(blocks, gap=GAP), Column(pages, gap=0.0)], gap=10.0, align='top')
