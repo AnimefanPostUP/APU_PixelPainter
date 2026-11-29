@@ -145,3 +145,13 @@ def icon_check(dc, x, y, size, alpha):
     ink = _ink(dc, alpha)
     lw = max(1.5, _width(dc, size) * 1.3)
     draw.polyline([(x - s, y), (x - s * 0.3, y - s * 0.7), (x + s, y + s * 0.7)], ink, lw)
+
+
+def icon_image(dc, x, y, size, alpha):
+    """A picture: a frame with a mountain and a sun (an existing image)."""
+    s = size * 0.3
+    ink = _ink(dc, alpha)
+    lw = _width(dc, size)
+    draw.rect_outline(Rect(x - s, y - s * 0.8, x + s, y + s * 0.8), ink, lw)
+    draw.triangle((x - s * 0.8, y - s * 0.6), (x - s * 0.15, y + s * 0.3), (x + s * 0.5, y - s * 0.6), ink)
+    draw.circle(x + s * 0.45, y + s * 0.35, s * 0.18, ink, segments=12)

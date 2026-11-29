@@ -362,6 +362,44 @@ class LayerServiceTest(unittest.TestCase):
         np.testing.assert_allclose(self.tex.view()[0, 0], self.original[0, 0], atol=1e-6)
 
 
+    def test_image_choices(self):
+        self.service.enable(self.tex)
+        b = self.bpy.data.images.new("B", 4, 3)
+        a = self.bpy.data.images.new("a", 4, 3)
+        self.bpy.data.images.new("Small", 2, 3)                   # other size
+        self.bpy.data.images.new(".hidden", 4, 3)                 # starts with '.'
+        render = self.bpy.data.images.new("Render Result", 4, 3)
+        render.type = 'RENDER_RESULT'
+        small = self.bpy.data.images.get("Small")
+        names = lambda opened: [i.name for i in self.service.image_choices(self.tex, opened)]
+        self.assertEqual(names([]), ["a", "B", "Small"])          # same size first; no texture / layers / renders
+        self.assertEqual(names([self.tex, b]), ["B", "a", "Small"])   # the open one first
+        self.assertEqual(names([small, b]), ["B", "a", "Small"])  # an open other size stays after the same size
+
+    def test_add_existing_image_as_layer(self):
+        self.service.enable(self.tex)
+        stamp = self.bpy.data.images.new("Stamp", 2, 3)          # other size: scaled (nearest)
+        stamp.view()[:] = (0.0, 1.0, 0.0, 1.0)
+        stamp.view()[0, 0] = (1.0, 0.0, 0.0, 1.0)
+        self.assertEqual(self.service.image_choices(self.tex, []), [stamp])
+        self.service.add_layer_from_image(self.tex, stamp)
+        stack = self.service.peek(self.tex)
+        self.assertEqual(len(stack), 2)
+        self.assertEqual(stack.active_layer.name, "Stamp")
+        layer = self.target_paint_image()
+        self.assertIsNot(layer, stamp)
+        self.assertEqual(layer.size, self.tex.size)
+        np.testing.assert_allclose(layer.view()[0, :2], [(1, 0, 0, 1), (1, 0, 0, 1)])
+        np.testing.assert_allclose(self.tex.view()[2, 3], (0, 1, 0, 1))
+        np.testing.assert_allclose(stamp.view()[0, 1], (0, 1, 0, 1))   # the source is untouched
+        self.assertNotIn(layer, self.service.image_choices(self.tex, []))
+        self.assertIn("scaled", self.service.STATUS['text'])
+
+    def test_add_image_enables_layers(self):
+        other = self.bpy.data.images.new("Other", 4, 3)
+        self.service.add_layer_from_image(self.tex, other)
+        self.assertEqual([l.name for l in self.service.peek(self.tex).layers], ["Background", "Other"])
+
     def test_pack_layers_for_the_save_button(self):
         self.service.enable(self.tex)
         self.service.add_layer(self.tex)

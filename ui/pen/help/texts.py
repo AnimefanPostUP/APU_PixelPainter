@@ -371,7 +371,16 @@ LAYERS = {
     'LAYERS_ENABLE': ("Enable Layers",
                       "Gives the texture layers: its pixels become the Background layer, new layers "
                       "go above it.", "The texture keeps showing (and saving) the merged result."),
-    'LAYERS_ADD': ("New", "Opens a popup: a new Pixel Layer, or a Mask Layer on the active layer."),
+    'LAYERS_ADD': ("New", "Opens a popup: a new Pixel Layer, a Mask Layer on the active layer, or an "
+                          "existing image as a layer."),
+    'LAYERS_NEW_IMAGE': ("Image as Layer", "Lists the project's images: tap one to add a copy of it as a "
+                                           "new layer.", "Images of the texture's size come first, the ones open in an editor "
+                                                         "first; other sizes are scaled (nearest neighbour). "
+                                                         "Names starting with '.' are left out."),
+    'LAYERS_IMAGE_*': ("Image", "Tap to add a copy of this image as a new layer above the active one.",
+                       "The image itself stays as it is."),
+    'LAYERS_IMAGE_PREV': ("Previous Page", "The previous page of images."),
+    'LAYERS_IMAGE_NEXT': ("Next Page", "The next page of images."),
     'LAYERS_NEW_PIXEL': ("Pixel Layer", "Adds an empty layer above the active one and paints on it."),
     'LAYERS_NEW_MASK': ("Mask Layer",
                         "Adds a mask to the active layer and paints it: black hides, white shows.",

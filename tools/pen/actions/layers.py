@@ -60,6 +60,22 @@ class LayerActions:
             layers.set_status(f"Layer action failed: {exc}")
         self._layers_changed()
 
+    def layer_image_choices(self):
+        """Images that can be added as a layer (``layers.image_choices``)."""
+        try:
+            return layers.image_choices(self.layer_target())
+        except Exception:
+            return []
+
+    def layer_add_image(self, img):
+        try:
+            layers.add_layer_from_image(self.layer_target(), img)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            layers.set_status(f"Could not add the image: {exc}")
+        self._layers_changed()
+
     def layer_move(self, src, dst):
         layers.move_layer(self.layer_target(), src, dst)
         self._layers_changed()

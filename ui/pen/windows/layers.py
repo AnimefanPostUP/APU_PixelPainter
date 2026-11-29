@@ -2,8 +2,10 @@
 texture (``layers/service.py``).
 
 * Without layers: *Enable Layers* (the texture's pixels become the Background layer).
-* Top: New (a popup: *Pixel Layer* -- a new empty layer -- or *Mask Layer* -- a mask on the
-  active layer), Duplicate, Up / Down, Merge Down, Delete (asks first); the active layer's
+* Top: New (a popup: *Pixel Layer* -- a new empty layer --, *Mask Layer* -- a mask on the
+  active layer -- or *Image...* -- a project image as a new layer: a list with thumbnails,
+  ``IMAGE_ROWS`` at a time: the texture's size first, the open ones first, no hidden '.'
+  images; other sizes are scaled to the texture by nearest neighbour), Duplicate, Up / Down, Merge Down, Delete (asks first); the active layer's
   name (tap to rename), its blend mode (opens the mode popup) and opacity.
 * The list, top layer first (``MAX_ROWS`` at a time, paged): per row the eye (show / hide),
   the padlock (lock the pixels), the layer (a thumbnail, its name, mode and opacity; tap:
@@ -22,7 +24,7 @@ from ...kit import draw
 from ...kit.form import text_left
 from ...kit.theme import with_alpha
 from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, pen_fill, BUTTON_ROUND
-from ..icons.layers import (icon_check, icon_dots, icon_duplicate, icon_mask, icon_merge_down, icon_move, icon_padlock, icon_plus,
+from ..icons.layers import (icon_check, icon_dots, icon_duplicate, icon_image, icon_mask, icon_merge_down, icon_move, icon_padlock, icon_plus,
                             icon_trash, icon_visible, paint_layers)
 from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
 from ....model import blend_modes
@@ -38,6 +40,7 @@ ITEM_W = INNER - 2 * ICON_W - CHIP_W - 3 * ROW_GAP
 DRAG_THRESHOLD = 6.0          # unscaled px before a press on a row becomes a drag
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 CHECKER = ((0.32, 0.32, 0.32, 1.0), (0.22, 0.22, 0.22, 1.0))
+IMAGE_ROWS = 8                # the Image... popup's list, per page
 INTRO = ("Layers let you paint details on their own sheets above the",
          "texture. The texture always shows the merged result.")
 
@@ -66,6 +69,14 @@ class ShownColumn(_Shown, Column):
 
 
 class ShownRow(_Shown, Row):
+    pass
+
+
+class ShownFlyoutButton(_Shown, PenFlyoutButton):
+    pass
+
+
+class _ShownText(_Shown, TextBlock):
     pass
 
 
@@ -340,7 +351,7 @@ class LayersMenu:
 
         # ---- toolbar ----
         tools = Row([
-            self._opener("", 'LAYERS_ADD', lambda: self.add_flyout, icon_plus, 40.0),
+            self._add_button(),
             button("", 'LAYERS_DUPLICATE', 'DUPLICATE', icon_duplicate, width=40.0),
             button("", 'LAYERS_UP', 'UP', icon_move(1), width=40.0,
                    enabled=lambda: a.layer_active() < a.layer_count() - 1),
@@ -400,15 +411,22 @@ class LayersMenu:
         self.content = Column([off, on, Row([status, more], gap=6.0)], gap=8.0)
         self.blend_flyout = self._build_blend_flyout()
         self.add_flyout = self._build_add_flyout()
+        self.image_flyout = self._build_image_flyout()
         self.more_flyout = self._build_more_flyout()
-        self.flyouts = (self.blend_flyout, self.add_flyout, self.more_flyout)
-        for flyout in self.flyouts:
+        self.flyouts = (self.blend_flyout, self.add_flyout, self.image_flyout, self.more_flyout)
+        for flyout in self.flyouts:     # popups: hidden until their button opens them
             flyout.visible = False
+
+    def _add_button(self):
+        self.add_button = self._opener("", 'LAYERS_ADD', lambda: self.add_flyout, icon_plus, 40.0,
+                                       selected=lambda: self.bar.flyout in (self.add_flyout, self.image_flyout))
+        return self.add_button
 
     def _opener(self, label, key, flyout, painter, width, **kwargs):
         """A button opening a popup (``flyout()``) under it, on the press."""
+        kwargs.setdefault('selected', lambda: self.bar.flyout is flyout())
         opener = PenButton(label, painter=painter, layout='icon', size=(width, 26.0), key=key, options=MENU,
-                           selected=lambda: self.bar.flyout is flyout(), **kwargs)
+                           **kwargs)
         opener.on_click = lambda: self.bar.toggle_flyout(flyout(), opener)
         return opener
 
@@ -499,7 +517,80 @@ class LayersMenu:
             self._entry("Pixel Layer", 'LAYERS_NEW_PIXEL', paint_layers, lambda: a.layer_run('ADD')),
             self._entry("Mask Layer", 'LAYERS_NEW_MASK', icon_mask, lambda: a.layer_run('ADD_MASK'),
                         enabled=no_mask),
+            self._entry("Image...", 'LAYERS_NEW_IMAGE', icon_image, self.open_images),
         ])
+
+    # ---- Image...: a project image as a new layer ----------------------------------------
+
+    def open_images(self):
+        """Show the image list under the '+' (the New popup closed first)."""
+        self.a.set_state('pen_layers_image_page', 0)
+        self.bar.toggle_flyout(self.image_flyout, self.add_button)
+
+    def _image_pages(self):
+        return max(1, (len(self.a.layer_image_choices()) + IMAGE_ROWS - 1) // IMAGE_ROWS)
+
+    def _image_page(self):
+        try:
+            page = int(self.a.get_state('pen_layers_image_page') or 0)
+        except (TypeError, ValueError):
+            page = 0
+        return max(0, min(self._image_pages() - 1, page))
+
+    def turn_images(self, step):
+        self.a.set_state('pen_layers_image_page', max(0, min(self._image_pages() - 1, self._image_page() + step)))
+
+    def image_at(self, slot):
+        """The image listed in row ``slot`` of the current page, or None."""
+        images = self.a.layer_image_choices()
+        i = self._image_page() * IMAGE_ROWS + slot
+        return images[i] if 0 <= i < len(images) else None
+
+    def _size_hint(self):
+        target = self.a.layer_target()
+        if target is None:
+            return ""
+        w, h = target.size
+        return f"{w} x {h} first; other sizes are scaled (nearest)."
+
+    def choose_image(self, slot):
+        img = self.image_at(slot)
+        self.bar.close_flyout()
+        if img is not None:
+            self.a.layer_add_image(img)
+
+    def _build_image_flyout(self):
+        def entry(slot):
+            def label():
+                img = self.image_at(slot)
+                if img is None:
+                    return ""
+                w, h = img.size
+                target = self.a.layer_target()
+                scaled = target is not None and (w, h) != tuple(target.size)
+                return f"{_fit(img.name, 22)}  {w} x {h}{'  scaled' if scaled else ''}"
+
+            def thumb(dc, x, y, size, alpha):
+                draw_image(self.image_at(slot), Rect.from_center(x, y, size, size))
+
+            return ShownFlyoutButton(label, painter=thumb, layout='row', size=(230.0, 30.0), font_size=9.0,
+                                     key=f'LAYERS_IMAGE_{slot}', on_click=lambda: self.choose_image(slot),
+                                     shown=lambda: self.image_at(slot) is not None)
+
+        def arrow(key, step, painter, enabled):
+            return PenButton("", painter=painter, layout='icon', size=(40.0, 24.0), key=key,
+                             on_click=lambda: self.turn_images(step), enabled=enabled)
+
+        empty = _ShownText(["No other images in this project."], size=9.0, width=230.0,
+                           shown=lambda: not self.a.layer_image_choices())
+        pager = ShownRow([
+            arrow('LAYERS_IMAGE_PREV', -1, icon_move(1), lambda: self._image_page() > 0),
+            TextBlock(lambda: [f"{self._image_page() + 1} / {self._image_pages()}"], size=9.0, color=TEXT_COLOR),
+            arrow('LAYERS_IMAGE_NEXT', 1, icon_move(-1), lambda: self._image_page() < self._image_pages() - 1),
+        ], gap=8.0, shown=lambda: self._image_pages() > 1)
+        hint = TextBlock(lambda: [self._size_hint()], size=8.5, width=230.0)
+        rows = [entry(k) for k in range(IMAGE_ROWS)]
+        return self._popup("Add Image as Layer", [empty, *rows, pager, hint])
 
     def _build_more_flyout(self):
         """'...': Merge Visible, Flatten, Apply."""

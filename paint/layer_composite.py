@@ -95,3 +95,15 @@ def changed_box(before, after):
         return None
     cols = np.flatnonzero(changed.any(axis=0))
     return int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+
+
+def resize_nearest(rgba, width, height):
+    """``rgba`` ``(h, w, 4)`` scaled to ``(height, width, 4)`` by nearest neighbour (pixel art
+    stays crisp; texel centers map onto texel centers)."""
+    src = np.asarray(rgba, dtype=np.float32)
+    h, w = src.shape[:2]
+    if (w, h) == (width, height):
+        return src.copy()
+    ys = np.minimum(((np.arange(height) + 0.5) * h / height).astype(np.int64), h - 1)
+    xs = np.minimum(((np.arange(width) + 0.5) * w / width).astype(np.int64), w - 1)
+    return src[ys][:, xs].copy()

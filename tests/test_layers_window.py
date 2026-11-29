@@ -77,6 +77,14 @@ class FakeActions:
     def layer_rename(self, text):
         self.calls.append(('RENAME', text))
 
+    images = ()
+
+    def layer_image_choices(self):
+        return list(self.images)
+
+    def layer_add_image(self, img):
+        self.calls.append(('IMAGE', img.name))
+
 
 class FakeBar:
     def __init__(self, actions):
@@ -106,6 +114,11 @@ def build(count):
 
 
 class LayersWindowTest(unittest.TestCase):
+    def test_popups_start_hidden(self):
+        menu, _actions, _ = build(2)
+        self.assertEqual(len(menu.flyouts), 4)
+        self.assertEqual([f.visible for f in menu.flyouts], [False] * 4)
+
     def test_without_layers_shows_enable(self):
         menu, actions, (w, h) = build(0)
         self.assertGreater(w, 0.0)
@@ -199,6 +212,25 @@ class LayersWindowTest(unittest.TestCase):
         self.assertEqual(actions.calls[-1], ('ADD_MASK', None))
         actions.stack.active_layer.mask = "m"
         self.assertFalse(mask.is_enabled)                        # the layer has a mask already
+
+    def test_image_popup(self):
+        menu, actions, _ = build(1)
+        actions.images = [types.SimpleNamespace(name=f"Img {i}", size=(8, 8)) for i in range(win.IMAGE_ROWS + 2)]
+        menu.content.find('LAYERS_ADD').activate()
+        menu.add_flyout.find('LAYERS_NEW_IMAGE').activate()
+        self.assertIs(menu.bar.flyout, menu.image_flyout)
+        rows = [menu.image_flyout.find(f'LAYERS_IMAGE_{k}') for k in range(win.IMAGE_ROWS)]
+        self.assertTrue(all(r.visible for r in rows))
+        menu.image_flyout.find('LAYERS_IMAGE_NEXT').activate()
+        self.assertEqual([r.visible for r in rows[:3]], [True, True, False])
+        rows[1].activate()
+        self.assertEqual(actions.calls[-1], ('IMAGE', f"Img {win.IMAGE_ROWS + 1}"))
+        self.assertIsNone(menu.bar.flyout)
+
+    def test_image_popup_empty(self):
+        menu, actions, _ = build(1)
+        menu.open_images()
+        self.assertFalse(menu.image_flyout.find('LAYERS_IMAGE_0').visible)
 
     def test_delete_asks_first(self):
         menu, actions, _ = build(2)

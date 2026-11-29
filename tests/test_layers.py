@@ -169,6 +169,17 @@ class CompositeTest(unittest.TestCase):
         np.testing.assert_allclose(out[..., 3], 0.2, atol=1e-6)
         np.testing.assert_allclose(out[..., :3], 0.2, atol=1e-6)
 
+    def test_resize_nearest(self):
+        src = np.arange(2 * 2 * 4, dtype=np.float32).reshape(2, 2, 4)
+        up = lc.resize_nearest(src, 4, 4)
+        self.assertEqual(up.shape, (4, 4, 4))
+        np.testing.assert_array_equal(up[0, 0], src[0, 0])
+        np.testing.assert_array_equal(up[3, 3], src[1, 1])
+        np.testing.assert_array_equal(up[1, 2], src[0, 1])
+        down = lc.resize_nearest(up, 2, 2)
+        np.testing.assert_array_equal(down, src)
+        self.assertIsNot(lc.resize_nearest(src, 2, 2), src)
+
     def test_changed_box(self):
         a = np.zeros((5, 6, 4), dtype=np.float32)
         b = a.copy()

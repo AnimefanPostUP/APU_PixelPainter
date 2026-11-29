@@ -567,6 +567,76 @@ def add_layer(target, name=None):
     set_status(f"Added '{name}'")
 
 
+_IMAGE_TYPES = {'IMAGE', 'UV_TEST'}   # image files and generated images (not render results)
+
+
+def open_images():
+    """Images open right now: shown in an Image Editor of any window, or the paint canvas of
+    an object in Texture Paint mode (the texture backup's ``active_images``)."""
+    try:
+        from ..backup.service import active_images
+        return active_images()
+    except Exception:
+        return []
+
+
+def image_choices(target, opened=None):
+    """Images that can become a layer of ``target``: every image with pixels except the
+    texture itself, layer / mask images (of any texture) and hidden ones (names starting
+    with '.'). Order: the texture's size first (no scaling), other sizes after; within
+    each, images open right now (``opened``, default :func:`open_images`) first, then the
+    rest by name."""
+    size = tuple(target.size) if target is not None else None
+    out = []
+    for img in bpy.data.images:
+        try:
+            w, h = img.size
+            if (img is target or img.type not in _IMAGE_TYPES or img.get(OWNER_KEY)
+                    or img.name.startswith('.') or w <= 0 or h <= 0):
+                continue
+        except Exception:
+            continue
+        out.append(img)
+    opened = open_images() if opened is None else opened
+    first = {_key(img): i for i, img in enumerate(opened)}
+
+    def order(img):
+        rank = first.get(_key(img))
+        return (tuple(img.size) != size, rank is None, rank or 0, img.name.lower())
+    return sorted(out, key=order)
+
+
+def add_layer_from_image(target, src):
+    """A new layer (above the active one) holding a copy of ``src``'s pixels, scaled to the
+    texture's size by nearest neighbour when the sizes differ. ``src`` stays as it is."""
+    if src is None:
+        return
+    stack = load(target)
+    if stack is None:
+        enable(target)
+        stack = load(target)
+    if stack is None or not _editable(target):
+        return
+    if not stack.can_add():
+        set_status(f"At most {ls.MAX_LAYERS} layers")
+        return
+    try:
+        sw, sh = src.size
+        pixels = pixel_io.read(src).reshape(sh, sw, 4)
+    except Exception as exc:
+        set_status(f"Could not read '{src.name}': {exc}")
+        return
+    w, h = target.size
+    scaled = (sw, sh) != (w, h)
+    pixels = lc.resize_nearest(pixels, w, h)
+    with _Op():
+        name = stack.unique_name(src.name[:40])
+        img = _new_image(target, stack, _image_name(target, name), pixels=pixels)
+        stack.insert(Layer(uid=uid_of(img), name=name))
+        _commit(target, stack, "Add Image Layer")
+    set_status(f"Added '{src.name}' as a layer" + (f" (scaled from {sw} x {sh})" if scaled else ""))
+
+
 def duplicate_layer(target, index=None):
     stack = load(target)
     if stack is None or not stack.can_add():
