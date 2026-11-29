@@ -237,3 +237,21 @@ def paint_backup(dc, x, y, size, alpha):
     tip = (cx + r * math.cos(math.radians(-60.0)), cy + r * math.sin(math.radians(-60.0)))
     draw.triangle((tip[0] + s * 0.35, tip[1] + s * 0.05), (tip[0] - s * 0.25, tip[1] + s * 0.3),
                   (tip[0] - s * 0.05, tip[1] - s * 0.35), green)
+
+
+def paint_help_mark(dc, x, y, size, alpha):
+    """The pen menu's help button: a bold question mark."""
+    theme = dc.theme
+    color = with_alpha(theme.text, 0.95 * alpha)
+    s = size * 0.62
+    draw.text_centered("?", x, y, s, color, theme.font_id)
+    draw.text_centered("?", x + max(0.6, s * 0.04), y, s, color, theme.font_id)    # bold
+
+
+def paint_help(dc, x, y, size, alpha):
+    """The Help window: a question mark in a ring."""
+    theme = dc.theme
+    r = size * 0.36
+    color = with_alpha(theme.text, 0.92 * alpha)
+    draw.circle_outline(x, y, r, color, width=max(1.0, r * 0.18))
+    draw.text_centered("?", x, y, r * 1.5, color, theme.font_id)

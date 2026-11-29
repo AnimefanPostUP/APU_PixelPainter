@@ -61,7 +61,8 @@ ui/
     style.py           the shared pen look (PenButton, DangerButton, PlainGroup, ...)
     menu/              PenBar's concerns: dial, flyouts, drag_drop, window_layout, readouts
     widgets/           the dial's widgets: color, blend, falloff_field, grid_corner, window_ring
-    help/              help mode: mode (HelpMode: the '?' toggle, hovered control, callout), texts
+    help/              help mode: mode (HelpMode: hovered control, callout), window (the Help window's
+                       options), texts
     windows/           frame (Window: move / lock / resize / extra corner button), parts, mask, view, settings,
                        palettes, extras, brushes, curve (the curve windows), dialog (ConfirmDialog),
                        shapes (window backgrounds)
@@ -415,9 +416,16 @@ confirms; ESC/RMB cancel; actions run after the close animation.
 
 ## Help mode (`ui/kit/help.py`, `ui/pen/help/`)
 
-One global switch instead of a '?' per window: the *?* left of the pen menu's X (state
-`pen_help_mode`, persistent) turns it on; then the control or window under the pointer is
-explained in a callout. Controls keep working (it does not touch event handling).
+One global switch instead of a '?' per window: the round *?* in the pen menu's bottom-left
+corner (a pen-style `DialCenter`, `TINT_HELP`, on the diagonal between the Windows / Save /
+Grid capsule and the padlock: `HELP_BUTTON_*` in `metrics.py`, placed through
+`Window(extra=..., extra_anchor=PenBar._help_anchor)`) opens the **Help window** (`help` in
+`TOOL_WINDOWS`, movable / lockable / resizable, state `pen_help_panel`); while it is shown and
+its *Help mode* toggle (`pixel_painter_help_enabled`, default on) is on, the control or
+window under the pointer is explained in a callout. Controls keep working (it
+does not touch event handling). The window (`ui/pen/help/window.py`) sets the box's
+placement, size and opacity -- WindowManager properties `pixel_painter_help_placement`
+(`FIXED` / `DYNAMIC` / `CORNER`), `_help_size` (default 70 %), `_help_opacity` (settings.json).
 
 * **Kit** (`ui/kit/help.py`, generic, unit-tested): `HelpEntry` (title -- drawn bold and
   larger --, description, notes), `HelpCatalog` (texts by widget `key`: exact keys, `fnmatch`
@@ -427,8 +435,14 @@ explained in a callout. Controls keep working (it does not touch event handling)
   container, a window's background (`<NAME>_PANEL`) by the window's text. `callout_layout`
   puts the box on the side of the control's *window* nearest to the control that has room
   (inside the editor bounds, i.e. not too close to the border; other windows are ignored),
-  else the side with the most room; `Callout` draws it with a line to the control (a ring
-  segment's `middle()`, else the nearest point of its rect).
+  else the side with the most room (*Dynamic*). *Fixed*: `fixed_side` picks one side per
+  window from a reference size (`Callout.REF_HEIGHT`, so every control of the window gets the
+  same side) -- underneath, else toward the editor's middle, above, the other side --
+  and `fixed_layout` a spot that does not depend on the control (the edge facing the window
+  stays put; the box is always `Callout.WIDTH` wide). *Corner*: `corner_layout`, the editor's
+  bottom-right corner. `Callout` draws the box with a line to the control (a ring segment's
+  `middle()`, else the nearest point of its rect) routed by `leader_path`: straight and 45
+  degree parts, entering the box straight (`Callout.STUB`).
 * **Pen** (`ui/pen/help/`): `mode.HelpMode` (owned by `PenBar` as `bar.help`; `track()` from
   `PenBar.handle` keeps the pointer, `draw()` runs last in `PenBar.draw`; the window is the
   overlay root, or in the menu layer the menu / flyout / dialog holding the control);

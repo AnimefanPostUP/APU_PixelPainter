@@ -11,7 +11,7 @@ BAR_SCALE = 1.5          # everything (menu, color selector, flyouts) is this mu
 # Each element's own size (resize triangle), relative to BAR_SCALE.
 SCALE_LIMITS = {'bar': (0.2, 2.0), 'color': (0.5, 2.0), 'mask': (0.4, 2.0), 'view': (0.4, 2.0),
                 'settings': (0.4, 2.0), 'library': (0.4, 2.0), 'extras': (0.4, 2.0),
-                'brushes': (0.4, 2.0), 'backup': (0.4, 2.0)}
+                'brushes': (0.4, 2.0), 'backup': (0.4, 2.0), 'help': (0.4, 2.0)}
 # The curve windows (ui/pen/windows/curve.py): one per menu that edits a curve -- the brush's
 # custom falloff (the pen menu's Curve), the jitter distribution, the Extras window's curve.
 CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras')
@@ -27,12 +27,13 @@ LAYOUT_STATE = {
     'pen_extras_scale': 0.8, 'pen_extras_pos': None,
     'pen_brushes_scale': 0.8, 'pen_brushes_pos': None,
     'pen_backup_scale': 0.8, 'pen_backup_pos': None,
+    'pen_help_scale': 0.8, 'pen_help_pos': None,
     **{key: value for name in CURVE_WINDOWS for key, value in ((f'pen_{name}_scale', 0.8), (f'pen_{name}_pos', None))},
 }
 # Windows besides the menu and the color selector, opened from the Windows ring
 # (content: ui/pen/windows/, ui/pen/windows/settings.py, ui/pen/windows/palettes.py); shown while
 # the state 'pen_<name>_panel' is set. Movable, resizable, lockable; kept per project.
-TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'extras', 'brushes', 'backup', *CURVE_WINDOWS)
+TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'extras', 'brushes', 'backup', 'help', *CURVE_WINDOWS)
 POINTER_TYPES = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'LEFTMOUSE', 'MIDDLEMOUSE', 'RIGHTMOUSE',
                   'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'TIMER'}
 COLOR_SHAPES = (('SHEET', "Sheet"), ('SQUARE', "Square"), ('TRIANGLE', "Triangle"), ('WHEEL', "Wheel"))
@@ -202,6 +203,13 @@ WINDOW_OUTER_RING = OUTER_RING
 WINDOW_OUTER_START = 105.0
 WINDOW_OUTER_STEP = 60.0
 TINT_WINDOWS = (0.62, 0.70, 0.95)
+TINT_HELP = (0.45, 0.78, 1.00)
+# The help button ('?', opens the Help window): a round pen-style button in the free pocket of
+# the bottom-left corner, on the diagonal between the Windows / Save / Grid capsule and the
+# padlock in the square's cut corner. Unscaled px from the dial's center.
+HELP_BUTTON_RADIUS = 12.5
+HELP_BUTTON_ANGLE = 225.0
+HELP_BUTTON_DISTANCE = (BOTTOM_LEFT_RING[1] + SQUARE_HALF * math.sqrt(2.0) - CORNER_CHAMFER / math.sqrt(2.0)) * 0.5
 GRID_DRAG_PX = 120.0                 # unscaled px of vertical drag for 0 -> 100 % grid opacity
 TINT_GRID = (0.55, 0.78, 0.95)
 TINT_SAVE = (0.45, 0.80, 0.45)

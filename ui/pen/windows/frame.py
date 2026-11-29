@@ -194,18 +194,21 @@ class MovePanel(Panel):
 class Window(Widget):
     """A floating element: a movable panel with a lock (top left, or bottom left with
     ``lock_bottom``), an optional X (top right), an optional ``extra`` corner button left
-    of the X (the pen menu's help mode, a window's log) and a resize triangle (bottom
-    right, hidden while locked). ``tab`` (optional) replaces it while ``collapsed``.
+    of the X (a window's log) -- or, with ``extra_anchor(theme) -> (cx, cy)``, centered
+    on that point (the pen menu's '?') -- and a resize triangle (bottom right, hidden
+    while locked). ``tab`` (optional) replaces it while ``collapsed``.
     Placed by its top-left corner."""
 
-    def __init__(self, panel, lock, grip, *, locked, close=None, tab=None, lock_bottom=False, extra=None):
+    def __init__(self, panel, lock, grip, *, locked, close=None, tab=None, lock_bottom=False, extra=None,
+                 extra_anchor=None):
         super().__init__()
         self.lock_bottom = lock_bottom
         self.panel = self.add(panel)
         self.tab = self.add(tab) if tab is not None else None
         self.lock = self.add(lock)
         self.close = self.add(close) if close is not None else None
-        self.extra = self.add(extra) if extra is not None else None    # left of the X
+        self.extra = self.add(extra) if extra is not None else None    # left of the X / right of the lock
+        self.extra_anchor = extra_anchor
         self.grip = self.add(grip)      # last: picked before the panel under it
         self.locked = locked
         self.collapsed = False
@@ -255,12 +258,12 @@ class Window(Widget):
         lw, lh = self.lock.measure(theme)
         ly = r.y0 + inset if self.lock_bottom else r.y1 - inset - lh
         self.lock.arrange(Rect.from_size(r.x0 + inset, ly, lw, lh), theme)
+        self._place_anchored(theme)
         right = r.x1 - inset
-        for corner in (self.close, self.extra):
-            if corner is not None:
-                cw, ch = corner.measure(theme)
-                corner.arrange(Rect.from_size(right - cw, r.y1 - inset - ch, cw, ch), theme)
-                right -= cw + inset * 1.5
+        for corner in self._right_corners():
+            cw, ch = corner.measure(theme)
+            corner.arrange(Rect.from_size(right - cw, r.y1 - inset - ch, cw, ch), theme)
+            right -= cw + inset * 1.5
         g = self.grip_size
         self.grip.corner = self.panel.corner_px(theme)
         self.grip.arrange(Rect.from_size(r.x1 - g, r.y0, g, g), theme)
@@ -272,15 +275,28 @@ class Window(Widget):
         inset = theme.px(CORNER_INSET)
         lw, lh = self.lock.measure(theme)
         self.lock.arrange(Rect.from_size(plate.x0 + inset * 1.5, plate.cy - lh * 0.5, lw, lh), theme)
+        self._place_anchored(theme)
         g = min(self.grip_size, plate.height)
         self.grip.corner = getattr(self.panel.content, 'plate_round_px', 0.0)
         self.grip.arrange(Rect.from_size(plate.x1 - g, plate.y0, g, g), theme)
         right = plate.x1 - g - inset
-        for corner in (self.close, self.extra):
-            if corner is not None:
-                cw, ch = corner.measure(theme)
-                corner.arrange(Rect.from_size(right - cw, plate.cy - ch * 0.5, cw, ch), theme)
-                right -= cw + inset * 1.5
+        for corner in self._right_corners():
+            cw, ch = corner.measure(theme)
+            corner.arrange(Rect.from_size(right - cw, plate.cy - ch * 0.5, cw, ch), theme)
+            right -= cw + inset * 1.5
+
+    def _place_anchored(self, theme):
+        """The extra button centered on ``extra_anchor(theme)`` (after the panel is placed)."""
+        if self.extra is None or self.extra_anchor is None:
+            return
+        cx, cy = self.extra_anchor(theme)
+        ew, eh = self.extra.measure(theme)
+        self.extra.arrange(Rect.from_center(cx, cy, ew, eh), theme)
+
+    def _right_corners(self):
+        """The corner buttons in the top-right corner, right to left: X, then the extra one."""
+        extra = None if self.extra_anchor is not None else self.extra
+        return [c for c in (self.close, extra) if c is not None]
 
 
 class MenuLayer(Widget):

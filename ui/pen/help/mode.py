@@ -1,6 +1,11 @@
-"""Help mode of the pen UI: while it is on (the pen menu's '?', state ``pen_help_mode``),
-the control or window under the pointer is explained in a callout beside its window
-(``kit.help.Callout``), with a line to the control.
+"""Help mode of the pen UI: while the Help window is open (the pen menu's '?', bottom left;
+state ``pen_help_panel``) and its *Help mode* toggle is on, the control or window under
+the pointer is explained in a box
+(``kit.help.Callout``) with a line to the control (straight and 45 degree parts). Where
+the box goes, its size and opacity are the Help window's options (``window.py``):
+*Fixed* -- one spot per window, underneath it or another side with room, the same for all
+of its controls; *Dynamic* -- beside the window, level with the control; *Corner* -- the
+editor's bottom-right corner.
 
 Self-contained: :class:`HelpMode` only needs the :class:`~..bar.PenBar` to read the
 pointer (:meth:`track`, from ``PenBar.handle``), the windows (``PenBar._stack``), the
@@ -16,7 +21,7 @@ from ..metrics import BAR_SCALE, POINTER_TYPES
 from ..windows.frame import MenuLayer
 from .texts import build_catalog
 
-STATE_KEY = 'pen_help_mode'
+WINDOW = 'help'      # the Help window (TOOL_WINDOWS): help mode is on while it is shown
 FADE = 0.12          # seconds: a new callout fades in
 
 
@@ -50,12 +55,23 @@ class HelpMode:
     # ---- state -------------------------------------------------------------------------
 
     def enabled(self):
-        return bool(self.bar._get(STATE_KEY, False))
+        """Help mode is on: the Help window is shown (open, the pen menu not collapsed) and
+        its *Help mode* toggle (``pixel_painter_help_enabled``) is on."""
+        entry = getattr(self.bar, 'tool_windows', {}).get(WINDOW)
+        return entry is not None and bool(entry[0].visible) and bool(self._option('help_enabled', True))
 
     def toggle(self):
-        self.bar.actions.set_state(STATE_KEY, not self.enabled())
+        """Open / close the Help window (the pen menu's '?')."""
+        self.bar.toggle_window(WINDOW)
         self._owner = None
         anim.request_frame()
+
+    def _option(self, name, default):
+        try:
+            value = self.bar.actions.wm_get(name, default)
+        except Exception:
+            return default
+        return default if value is None else value
 
     def track(self, event):
         """Remember the pointer (every event ``PenBar.handle`` sees); redraw when the
@@ -94,7 +110,10 @@ class HelpMode:
 
     def _theme(self):
         base = self.bar._args[-1] if self.bar._args else None
-        return None if base is None else base.scaled(base.scale * BAR_SCALE)
+        if base is None:
+            return None
+        size = max(0.3, float(self._option('help_size', 0.7)))
+        return base.scaled(base.scale * BAR_SCALE * size)
 
     def draw(self):
         found = self.target()
@@ -112,4 +131,6 @@ class HelpMode:
         if alpha < 1.0:
             anim.request_frame()
         callout = Callout(theme, lambda text, size: draw.text_size(text, size, theme.font_id)[0])
-        callout.draw(entry, owner, frame, self.bar.bounds, alpha=alpha)
+        callout.draw(entry, owner, frame, self.bar.bounds, alpha=alpha,
+                     placement=self._option('help_placement', 'FIXED'),
+                     opacity=float(self._option('help_opacity', 0.95)))

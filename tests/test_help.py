@@ -113,6 +113,53 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(help_kit.leader_line('RIGHT', box, (50.0, 500.0), 5.0), (100.0, 155.0))
         self.assertEqual(help_kit.leader_line('BOTTOM', box, (150.0, 300.0), 5.0), (150.0, 160.0))
 
+    def test_fixed_prefers_underneath_then_toward_the_middle(self):
+        size = (150.0, 80.0)
+        mid = Rect.from_size(400.0, 300.0, 200.0, 200.0)
+        self.assertEqual(help_kit.fixed_side(mid, self.BOUNDS, size, 20.0, 500.0), 'BOTTOM')
+        low_left = Rect.from_size(20.0, 20.0, 200.0, 200.0)     # no room underneath
+        self.assertEqual(help_kit.fixed_side(low_left, self.BOUNDS, size, 20.0, 500.0), 'RIGHT')
+        low_right = Rect.from_size(780.0, 20.0, 200.0, 200.0)
+        self.assertEqual(help_kit.fixed_side(low_right, self.BOUNDS, size, 20.0, 500.0), 'LEFT')
+        wide_low = Rect.from_size(10.0, 20.0, 980.0, 200.0)      # only above
+        self.assertEqual(help_kit.fixed_side(wide_low, self.BOUNDS, size, 20.0, 500.0), 'TOP')
+
+    def test_fixed_box_keeps_its_spot(self):
+        frame = Rect.from_size(400.0, 300.0, 200.0, 200.0)
+        short = help_kit.fixed_layout('BOTTOM', frame, self.BOUNDS, (150.0, 60.0), 20.0)
+        tall = help_kit.fixed_layout('BOTTOM', frame, self.BOUNDS, (150.0, 120.0), 20.0)
+        self.assertAlmostEqual(short.y1, 280.0)          # top edge under the window, for any text
+        self.assertAlmostEqual(tall.y1, 280.0)
+        self.assertAlmostEqual(short.cx, frame.cx)
+        beside = help_kit.fixed_layout('RIGHT', frame, self.BOUNDS, (150.0, 60.0), 20.0)
+        self.assertAlmostEqual(beside.y1, frame.y1)      # tops level
+
+    def test_corner(self):
+        box = help_kit.corner_layout(self.BOUNDS, (150.0, 80.0))
+        self.assertEqual((box.x1, box.y0), (1000.0, 0.0))
+        self.assertEqual(help_kit.facing_side(box, (100.0, 50.0)), 'RIGHT')
+        self.assertEqual(help_kit.facing_side(box, (900.0, 700.0)), 'BOTTOM')
+
+    def _check_path(self, path, side):
+        for (x0, y0), (x1, y1) in zip(path, path[1:]):
+            dx, dy = abs(x1 - x0), abs(y1 - y0)
+            self.assertTrue(dx < 1e-6 or dy < 1e-6 or abs(dx - dy) < 1e-6, (path, dx, dy))
+        (x0, y0), (x1, y1) = path[-2], path[-1]
+        if side in ('RIGHT', 'LEFT'):
+            self.assertAlmostEqual(y0, y1)               # enters the box straight
+        else:
+            self.assertAlmostEqual(x0, x1)
+
+    def test_leader_path_uses_45_degree_bends(self):
+        cases = [((0.0, 0.0), (100.0, 30.0), 'RIGHT'), ((0.0, 0.0), (100.0, 300.0), 'RIGHT'),
+                 ((500.0, 0.0), (100.0, -40.0), 'LEFT'), ((0.0, 500.0), (60.0, 100.0), 'BOTTOM'),
+                 ((0.0, 0.0), (300.0, 100.0), 'TOP'), ((0.0, 0.0), (100.0, 0.0), 'RIGHT')]
+        for start, end, side in cases:
+            path = help_kit.leader_path(start, end, side, 14.0)
+            self.assertEqual(path[0], start)
+            self.assertEqual(path[-1], end)
+            self._check_path(path, side)
+
     def test_wrap_text(self):
         measure = len
         self.assertEqual(help_kit.wrap_text("aa bb cc dd", 5, measure), ["aa bb", "cc dd"])

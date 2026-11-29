@@ -22,7 +22,7 @@ WINDOWS = {
                   "Everything for painting with a pen in one dial: size in the middle, tools, "
                   "sliders, colors, falloff and the windows around it.",
                   "Drag the empty background to move the menu; the triangle bottom right resizes it.",
-                  "Turn help mode off with the ? in the top-right corner."),
+                  "End help mode with the ? next to the padlock, or close the Help window."),
     'COLOR_PANEL': ("Color Selector",
                     "Picks the color the pen paints (the primary, or the secondary while the RMB "
                     "lock is on).",
@@ -48,6 +48,9 @@ WINDOWS = {
     'BRUSHES_PANEL': ("Special Brushes",
                       "Brushes with their own behavior: Particles, Rust, Noise Blur, Pull and Repair.",
                       "Size, strength, alpha, M and the falloff stay on the pen menu, per brush."),
+    'HELP_PANEL': ("Help",
+                   "Help mode is on while this window is open: point at anything to see what it does.",
+                   "Placement, size and opacity of the help box are set here."),
     'BACKUP_PANEL': ("Backup",
                      "A helper program keeps the unsaved textures in memory and writes them to disk "
                      "when Blender closes or crashes.",
@@ -76,9 +79,21 @@ FRAME = {
     '*_CLOSE': ("Close", "Closes the window. Open it again from the Windows ring."),
     'HIDE': ("Collapse", "Folds the pen menu into a small Pen tab; tap the tab to bring it back."),
     'PEN_TAB': ("Pen", "Opens the pen menu again."),
-    'HELP_MODE': ("Help Mode",
-                  "On: whatever is under the pointer is explained here.",
+    'HELP_MODE': ("Help",
+                  "Opens / closes the Help window. While it is open and its Help mode toggle is on, "
+                  "whatever is under the pointer is explained in a box like this one.",
                   "Everything keeps working meanwhile, so you can try a control while reading."),
+    'HELP_HINT': ("Help", "Point at any control or window; close this window or switch Help mode off to end it."),
+    'SET_HELP_ENABLED': ("Help Mode",
+                         "Switches the explanations on / off; the window can stay open meanwhile."),
+    'SET_HELP_PLACEMENT_FIXED': ("Fixed",
+                                 "The box stays in one spot per window: underneath it, or another side "
+                                 "with room -- the same side for all of that window's controls."),
+    'SET_HELP_PLACEMENT_DYNAMIC': ("Dynamic",
+                                   "The box goes beside the window, level with the control under the pointer."),
+    'SET_HELP_PLACEMENT_CORNER': ("Corner", "The box is always in the editor's bottom-right corner."),
+    'SET_HELP_SIZE': ("Size", "How large the help box's text is."),
+    'SET_HELP_OPACITY': ("Opacity", "How opaque the help box's background is (lower: see the canvas through it)."),
     'EXTRAS_LOG': ("Log", "Shows / hides the status line under the circle: the result of the last run."),
     'BRUSHES_LOG': ("Log", "Shows / hides the status line under the circle: a hint for the shown brush."),
     'EXTRAS_STATUS': ("Status", "The result of the last Filling run, or what to do next."),

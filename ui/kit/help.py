@@ -12,9 +12,12 @@ text and lays out / draws the callout.
   ``Widget.help`` (a :class:`HelpEntry`, a tuple, another key, or a callable returning
   one). :meth:`HelpCatalog.lookup` walks up the parents: a widget without a text of its
   own is explained by its container (a window's background explains the window).
-* :func:`callout_layout` (pure) -- where the box goes: on the side of the frame
-  nearest to the widget that has room for it (not too close to the region's border;
-  other windows are ignored), else on the side with the most room.
+* Placement (pure): :func:`callout_layout` (*dynamic*: on the side of the frame nearest
+  to the widget that has room for it -- not too close to the region's border; other
+  windows are ignored -- else on the side with the most room), :func:`fixed_side` /
+  :func:`fixed_layout` (*fixed*: one spot per frame, underneath it or another side with
+  room, the same for all of its widgets), :func:`corner_layout` (the region's bottom-right
+  corner). :func:`leader_path`: the line to the widget in straight and 45 degree parts.
 * :func:`wrap_text` (pure) and :class:`Callout` -- the box's text layout and drawing:
   the title bold and slightly larger, the description, the notes muted underneath.
 """
@@ -167,6 +170,86 @@ def callout_layout(target, frame, bounds, size, gap):
     return side, Rect.from_size(x0, y0, w, h)
 
 
+def fixed_side(frame, bounds, size, gap, region_cx):
+    """The side of ``frame`` a :func:`fixed_layout` box goes on: underneath when ``size``
+    (a reference size, the same for every control of the window, so they all share one
+    side) has room there, else the side toward the region's middle (``region_cx``), above,
+    the other side; nothing with room: the side with the most room."""
+    w, h = size
+    room = _room(frame, bounds, gap)
+    need = {'RIGHT': w, 'LEFT': w, 'TOP': h, 'BOTTOM': h}
+    inward, outward = ('RIGHT', 'LEFT') if frame.cx < region_cx else ('LEFT', 'RIGHT')
+    order = ('BOTTOM', inward, 'TOP', outward)
+    return next((s for s in order if room[s] >= need[s]), max(order, key=lambda s: room[s] - need[s]))
+
+
+def fixed_layout(side, frame, bounds, size, gap):
+    """The box of ``size`` on ``side`` of ``frame``, at a spot that does not depend on the
+    control: centered under / above the frame (its top edge under it, its bottom edge
+    above it: a taller text grows away from the window), or beside it with the tops level."""
+    w, h = size
+    if side == 'BOTTOM':
+        x0, y0 = frame.cx - w * 0.5, frame.y0 - gap - h
+    elif side == 'TOP':
+        x0, y0 = frame.cx - w * 0.5, frame.y1 + gap
+    elif side == 'RIGHT':
+        x0, y0 = frame.x1 + gap, frame.y1 - h
+    else:
+        x0, y0 = frame.x0 - gap - w, frame.y1 - h
+    x0, y0 = clamp_box(x0, y0, w, h, bounds)
+    return Rect.from_size(x0, y0, w, h)
+
+
+def corner_layout(bounds, size):
+    """The box of ``size`` in the bottom-right corner of ``bounds``."""
+    w, h = size
+    x0, y0 = clamp_box(bounds[2] - w, bounds[1], w, h, bounds)
+    return Rect.from_size(x0, y0, w, h)
+
+
+def facing_side(box, point):
+    """Where ``box`` is seen from ``point`` (the :func:`callout_layout` side naming:
+    'RIGHT' = the box is right of it); on a diagonal, the axis with the larger gap."""
+    px, py = point
+    dx = box.x0 - px if px < box.x0 else (px - box.x1 if px > box.x1 else 0.0)
+    dy = py - box.y1 if py > box.y1 else (box.y0 - py if py < box.y0 else 0.0)
+    if dx <= 0.0 and dy <= 0.0:
+        return 'RIGHT'
+    if dx >= dy:
+        return 'RIGHT' if px < box.x0 else 'LEFT'
+    return 'BOTTOM' if py > box.y1 else 'TOP'
+
+
+def leader_path(start, end, side, stub):
+    """The line from ``start`` (on the control) to ``end`` (on the box's edge ``side``,
+    :func:`leader_line`) as a polyline of straight and 45 degree parts: it enters the box
+    straight (perpendicular to its edge, at least ``stub`` long where there is room); the
+    turn toward the control is a 45 degree diagonal, with a straight run before it when
+    the control is farther across than along."""
+    horizontal = side in ('RIGHT', 'LEFT')
+
+    def to_uv(p):
+        return (p[0], p[1]) if horizontal else (p[1], p[0])
+
+    def from_uv(u, v):
+        return (u, v) if horizontal else (v, u)
+    su, sv = to_uv(start)
+    eu, ev = to_uv(end)
+    du, dv = eu - su, ev - sv
+    sign_u = 1.0 if du >= 0.0 else -1.0
+    sign_v = 1.0 if dv >= 0.0 else -1.0
+    adu, adv = abs(du), abs(dv)
+    if adv < 1e-6 or adu < 1e-6:
+        return [start, end]
+    straight = min(stub, adu * 0.5)          # the run straight into the box
+    if adv <= adu - straight:
+        # Diagonal first, then straight into the box.
+        return [start, from_uv(su + sign_u * adv, ev), end]
+    # Across first, then the diagonal, then the straight run into the box.
+    diagonal = adu - straight
+    return [start, from_uv(su, ev - sign_v * diagonal), from_uv(eu - sign_u * straight, ev), end]
+
+
 def leader_line(side, box, target_point, inset):
     """End of the line on ``box``: on the edge facing the target (``side`` from
     :func:`callout_layout`), level with ``target_point`` where the edge allows (``inset``:
@@ -232,6 +315,8 @@ class Callout:
     ROUND = 7.0
     GAP = 26.0               # between the window and the box (the line runs across)
     DOT = 3.0                # the dot on the widget
+    STUB = 14.0              # the line's straight run into the box
+    REF_HEIGHT = 150.0       # FIXED placement: the box height the side is chosen for
 
     def __init__(self, theme, text_width):
         self.theme = theme
@@ -263,32 +348,60 @@ class Callout:
         px = self.theme.px
         return px(size) if style == 'gap' else px(size) * self.LINE_GAP
 
-    def measure(self, rows):
+    def measure(self, rows, fixed_width=False):
+        """Screen ``(w, h)`` of the box; ``fixed_width``: always the full text width (a box
+        that stays in place does not change its width with the text)."""
         px = self.theme.px
         pad = px(self.PAD)
-        widest = max((self.text_width(t, px(s)) * (1.03 if st == 'title' else 1.0)
-                      for t, s, st in rows if st != 'gap'), default=0.0)
+        if fixed_width:
+            widest = px(self.WIDTH)
+        else:
+            widest = max((self.text_width(t, px(s)) * (1.03 if st == 'title' else 1.0)
+                          for t, s, st in rows if st != 'gap'), default=0.0)
         height = sum(self.row_height(s, st) for _t, s, st in rows)
         return widest + pad * 2.0, height + pad * 2.0
 
-    def draw(self, entry, widget, frame, bounds, alpha=1.0, tint=None):
-        """Draw the callout for ``widget`` (inside ``frame``). Returns the box."""
+    def reference_size(self):
+        """The size :func:`fixed_side` decides with: the full width, ``REF_HEIGHT`` high."""
+        px = self.theme.px
+        return px(self.WIDTH) + px(self.PAD) * 2.0, px(self.REF_HEIGHT)
+
+    def place(self, size, widget, frame, bounds, placement='DYNAMIC'):
+        """``(side, box)``: where the box goes -- ``placement`` 'DYNAMIC' (beside the frame,
+        facing the control: :func:`callout_layout`), 'FIXED' (one spot per frame:
+        :func:`fixed_side` / :func:`fixed_layout`) or 'CORNER' (the bottom-right corner of
+        ``bounds``; ``side``: where the box is seen from the control)."""
+        gap = self.theme.px(self.GAP)
+        if placement == 'CORNER':
+            box = corner_layout(bounds, size)
+            return facing_side(box, (widget.rect.cx, widget.rect.cy)), box
+        if placement == 'FIXED':
+            side = fixed_side(frame, bounds, self.reference_size(), gap, (bounds[0] + bounds[2]) * 0.5)
+            return side, fixed_layout(side, frame, bounds, size, gap)
+        return callout_layout(widget.rect, frame, bounds, size, gap)
+
+    def draw(self, entry, widget, frame, bounds, alpha=1.0, tint=None, placement='DYNAMIC', opacity=0.96):
+        """Draw the callout for ``widget`` (inside ``frame``), placed by ``placement`` (see
+        :meth:`place`); ``opacity``: the box background's. Returns the box."""
         from . import draw
         from .form import text_left
         theme = self.theme
         px = theme.px
         rows = self.layout_text(entry)
-        size = self.measure(rows)
-        side, box = callout_layout(widget.rect, frame, bounds, size, px(self.GAP))
+        size = self.measure(rows, fixed_width=placement != 'DYNAMIC')
+        side, box = self.place(size, widget, frame, bounds, placement)
         start = target_point(widget, (box.cx, box.cy))
+        if placement == 'CORNER':
+            side = facing_side(box, start)
         end = leader_line(side, box, start, px(self.ROUND) + px(2.0))
+        path = leader_path(start, end, side, px(self.STUB))
         accent = tint or theme.accent
         line_color = with_alpha(accent, 0.9 * alpha)
-        draw.polyline([start, end], with_alpha((0.0, 0.0, 0.0, 1.0), 0.35 * alpha), px(3.5))
-        draw.polyline([start, end], line_color, px(1.5))
+        draw.polyline(path, with_alpha((0.0, 0.0, 0.0, 1.0), 0.35 * alpha), px(3.5))
+        draw.polyline(path, line_color, px(1.5))
         draw.circle(start[0], start[1], px(self.DOT) + px(1.5), with_alpha((0.0, 0.0, 0.0, 1.0), 0.45 * alpha))
         draw.circle(start[0], start[1], px(self.DOT), line_color)
-        fill = with_alpha(theme.surface_dark, max(0.0, min(1.0, 0.96 * alpha)))
+        fill = with_alpha(theme.surface_dark, max(0.0, min(1.0, opacity * alpha)))
         draw.rounded_rect(box, px(self.ROUND), fill)
         draw.rounded_rect_outline(box, px(self.ROUND), with_alpha(accent, 0.8 * alpha), width=px(1.2))
         draw.circle(end[0], end[1], px(2.0), line_color)

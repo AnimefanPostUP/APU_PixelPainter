@@ -107,7 +107,8 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_brushes_log':     False,  # the Special window's status line (its log button)
         'brushes_last':        None,   # the special brush the Brushes window shows (last selected)
         'brushes_return':      None,   # the main tool to go back to when the special brush is tapped again
-        'pen_help_mode':     False,  # help mode (the pen menu's '?'): the hovered control is explained
+        'pen_help_panel':    False,  # the Help window (the pen menu's '?'): while open, the hovered control is explained
+        'pen_help_locked':   False,
         'pen_palette_view':  False,  # the palette band shows the project's palettes (else the active one's colors)
         'pen_backup_panel':    False,  # the Backup window (texture backup, backup/) is shown
         'pen_backup_locked':   False,
@@ -127,7 +128,7 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_bar_collapsed', 'pen_color_panel',
                         *LAYOUT_STATE, 'pen_bar_locked', 'pen_color_locked', 'pen_palette_view',
                         'pen_mask_panel', 'pen_mask_locked', 'pen_view_panel', 'pen_view_locked',
-                        'pen_view_autofit', 'pen_view_compact', 'pen_help_mode',
+                        'pen_view_autofit', 'pen_view_compact', 'pen_help_panel', 'pen_help_locked',
                         'pen_settings_panel', 'pen_settings_locked', 'pen_library_panel', 'pen_library_locked',
                         'pen_extras_panel', 'pen_extras_locked', 'pen_extras_log',
                         'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log', 'brushes_last',
@@ -144,7 +145,7 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                    'pen_library_panel', 'pen_library_locked',
                    'pen_extras_panel', 'pen_extras_locked', 'pen_extras_log',
                    'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log',
-                   'pen_backup_panel', 'pen_backup_locked',
+                   'pen_backup_panel', 'pen_backup_locked', 'pen_help_panel', 'pen_help_locked',
                    *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')))
 
     def __init__(self, registry):

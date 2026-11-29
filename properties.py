@@ -319,6 +319,22 @@ def _static_properties():
             name="Pen Bar Side", description="Bottom corner of the editor the pen bar sits in",
             items=[('LEFT', "Left", "Left edge of the editor"), ('RIGHT', "Right", "Right edge of the editor")],
             default='LEFT', update=_persist),
+        # ---- help mode (the pen menu's Help window, ui/pen/help/) ----
+        'help_enabled': bpy.props.BoolProperty(
+            name="Help Mode", description="While the Help window is open, explain the control or window "
+                                          "under the pointer", default=True, update=_persist),
+        'help_placement': bpy.props.EnumProperty(
+            name="Help Placement", description="Where the help box shows",
+            items=[('FIXED', "Fixed", "One fixed spot per window: underneath it, or another side with room "
+                                      "(the same side for all of its controls)"),
+                   ('DYNAMIC', "Dynamic", "Beside the window, level with the control under the pointer"),
+                   ('CORNER', "Corner", "Always in the editor's bottom-right corner")],
+            default='FIXED', update=_persist),
+        'help_size': bpy.props.FloatProperty(
+            name="Help Size", description="Size of the help box's text", min=0.5, max=2.0, default=0.7,
+            update=_persist),
+        'help_opacity': _factor(
+            "Help Opacity", 0.95, description="Opacity of the help box's background", update=_persist),
         'pen_color_preview': bpy.props.BoolProperty(
             name="Color Pad Preview",
             description="Pen bar color pad only previews: the brush keeps its color until the "
@@ -670,6 +686,10 @@ def reset_tool_settings(wm):
     wm.pixel_painter_view3d_mode = 'UV'
     wm.pixel_painter_grid_opacity = 0.0
     wm.pixel_painter_grid_show = True
+    wm.pixel_painter_help_placement = 'FIXED'
+    wm.pixel_painter_help_enabled = True
+    wm.pixel_painter_help_size = 0.7
+    wm.pixel_painter_help_opacity = 0.95
     for channel in ('size', 'strength', 'alpha', 'modifier'):
         setattr(wm, f'pixel_painter_pen_pressure_{channel}', False)
     wm.pixel_painter_pen_pressure_min = 0.0

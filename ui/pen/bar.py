@@ -117,9 +117,11 @@ everything here works with press, drag and release only.
   closes the flyout. Columns Common / Contrast / Math / HSL/HSV; a star right of
   each mode marks / unmarks it as a favorite (gold while it is one; the flyout
   stays open).
-* **Help mode** (``ui/pen/help/``): the *?* left of the menu's X switches it on; then
-  the control or window under the pointer is explained in a callout beside its window
-  (a line to the control; title, description, notes). Controls keep working meanwhile.
+* **Help mode** (``ui/pen/help/``): the round *?* in the menu's bottom-left corner (between
+  the Windows / Save / Grid capsule and the padlock) opens the Help window; while it is open
+  and its *Help mode* toggle is on, the control or window under the pointer is explained in
+  a box (a line to the control; title, description, notes). The window sets the box's
+  placement (Fixed / Dynamic / Corner), size and opacity. Controls keep working.
   The Filling / Special windows' status line is behind their own log button instead.
 * **Look**: the windows and flyouts share the pen style (``ui/pen/style.py``):
   neutral grays, one accent color, rounded shapes, titles on plates.
@@ -130,12 +132,15 @@ layers). :class:`tools.pen.tool.PenBarTool` forwards events and provides the
 """
 
 
+import math
+
 from ..kit import ColorSelector, Column, Overlay, RoundButton, Spacer
 from ..kit import draw
 from ..kit.events import PRESS, RUNNING
 from .widgets.color import BubbleDrag
 from .icons.menu import paint_color_wheel, paint_gear
-from .metrics import SHAPE_PAD, TOOL_WINDOWS, POINTER_TYPES
+from .metrics import (HELP_BUTTON_ANGLE, HELP_BUTTON_DISTANCE, HELP_BUTTON_RADIUS, SHAPE_PAD, TINT_HELP, TOOL_WINDOWS,
+                      POINTER_TYPES)
 from .windows.frame import CornerButton, MenuLayer
 from .menu.dial import DialControls
 from .menu.flyouts import Flyouts
@@ -145,17 +150,18 @@ from .windows.dialog import ConfirmDialog
 from .windows.extras import build_extras_window
 from .windows.brushes import build_brushes_window
 from .windows.backup import BackupMenu
-from .icons.windows import paint_backup
+from .icons.windows import paint_backup, paint_help, paint_help_mark
 from .windows.mask import build_mask_window
 from .icons.palettes import paint_library
 from .windows.palettes import PaletteLibrary
 from .windows.settings import SettingsMenu
 from .windows.shapes import dial_star
-from .windows.parts import body_shapes, build_body_window, window_shapes
+from .windows.parts import DialCenter, body_shapes, build_body_window, window_shapes
 from .windows.view import build_view_window
 from .windows.curve import CurvePresetManager, CurveWindow, pen_curve_targets
 from .menu.readouts import Readouts
 from .help.mode import HelpMode
+from .help.window import build_help_content
 
 
 def _is_inside(widget, ancestor):
@@ -204,8 +210,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.menu = self._window('bar', self._build_dial(),
                                  CornerButton('CLOSE', key='HIDE', on_click=lambda: self.set_collapsed(True)),
                                  tab=tab, lock_bottom=True,   # top left: the tertiary bubble
-                                 extra=CornerButton('HELP', key='HELP_MODE', selected=self.help.enabled,
-                                                    on_click=self.help.toggle),
+                                 extra=self._build_help_button(), extra_anchor=self._help_anchor,
                                  shape=lambda panel, theme: [dial_star(panel.content, theme.px(SHAPE_PAD))])
         popups = [window.popup for window in self.curve_windows.values()]
         self.root = MenuLayer(self.menu, [self.blend_flyout, self.shape_flyout, *popups,
@@ -242,6 +247,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             'brushes': (build_brushes_window, window_shapes, True),
             'backup': (lambda bar: build_body_window("Backup", self.backup_menu.content, paint_backup),
                        body_shapes, False),
+            'help': (lambda bar: build_body_window("Help", build_help_content(bar), paint_help), body_shapes, False),
             **{name: (lambda bar, w=window: w.content, body_shapes, False)
                for name, window in self.curve_windows.items()},
         }
@@ -259,6 +265,19 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             self.tool_windows[name] = (window, Overlay(window, modal=False, animate=False))
         self.windows = {'bar': (self.menu, self.overlay), 'color': (self.color_window, self.color_overlay),
                         **self.tool_windows}
+
+    def _build_help_button(self):
+        """The '?' (opens / closes the Help window): a round pen-style button like the menu's
+        toggles, bright while help mode is on (window open and its toggle on)."""
+        return DialCenter(painter=paint_help_mark, tint=TINT_HELP, radius=HELP_BUTTON_RADIUS, key='HELP_MODE',
+                          selected=self.help.enabled, on_click=self.help.toggle)
+
+    def _help_anchor(self, theme):
+        """Center of the '?': on the dial's bottom-left diagonal (``HELP_BUTTON_*``)."""
+        r = self.menu.panel.content.rect
+        a = math.radians(HELP_BUTTON_ANGLE)
+        d = theme.px(HELP_BUTTON_DISTANCE)
+        return r.cx + math.cos(a) * d, r.cy + math.sin(a) * d
 
     # ---- state -----------------------------------------------------------------------
 
