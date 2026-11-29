@@ -309,6 +309,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.end_drag()
         self.confirm_dialog.close()
         self.close_flyout()
+        self.layers_menu.end_blend_preview()
         for _window, overlay in self.windows.values():
             overlay.hot = None
             overlay.pressed = None
@@ -316,6 +317,14 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
 
     def handle(self, event):
         """Forward a :class:`~.kit.UIEvent` (region coords); True when an element used it."""
+        used = self._handle(event)
+        try:   # the blend popup's hover preview follows the pointer
+            self.layers_menu.sync_blend_preview(self.overlay.hot if self.flyout is not None else None)
+        except Exception as exc:
+            print(f"Pixel Painter: blend preview failed: {exc}")
+        return used
+
+    def _handle(self, event):
         self.help.track(event)
         stack = [ov for ov in self._stack() if ov.root.visible]
         for overlay in stack:

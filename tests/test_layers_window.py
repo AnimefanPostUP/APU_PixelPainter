@@ -77,6 +77,10 @@ class FakeActions:
     def set_layer_blend(self, blend):
         self.calls.append(('BLEND', blend))
 
+    def preview_layer_blend(self, blend, index):
+        self.calls.append(('PREVIEW', blend, index))
+        self.stack.layers[index].blend = blend
+
     def layer_rename(self, text):
         self.calls.append(('RENAME', text))
 
@@ -192,6 +196,23 @@ class LayersWindowTest(unittest.TestCase):
         self.assertAlmostEqual(actions.calls[-2][1], 0.5, places=2)
         self.assertEqual(actions.calls[-1], ('OPACITY_END',))          # one undo step, on release
         self.assertEqual(sum(c == ('OPACITY_END',) for c in actions.calls), 1)
+
+    def test_blend_hover_previews_and_restores(self):
+        menu, actions, _ = build(2)
+        active = actions.stack.active
+        menu.content.find('LAYERS_BLEND').activate()
+        mul = menu.blend_flyout.find('LAYERS_BLEND_MUL')
+        menu.sync_blend_preview(mul)
+        self.assertEqual(actions.calls[-1], ('PREVIEW', 'MUL', active))
+        self.assertFalse(mul.is_selected)                 # the layer's own mode stays marked
+        menu.sync_blend_preview(None)                     # pointer left the entries
+        self.assertEqual(actions.calls[-1], ('PREVIEW', 'MIX', active))
+        menu.sync_blend_preview(mul)
+        mul.activate()                                    # chosen: own mode back, then one real change
+        self.assertEqual(actions.calls[-2:], [('PREVIEW', 'MIX', active), ('BLEND', 'MUL')])
+        n = len(actions.calls)
+        menu.sync_blend_preview(None)                     # popup closed: nothing left to restore
+        self.assertEqual(len(actions.calls), n)
 
     def test_blend_popup_and_confirmations(self):
         menu, actions, _ = build(2)

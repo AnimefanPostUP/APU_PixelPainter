@@ -106,6 +106,14 @@ class LayerActions:
             layers.set_property(target, stack.active, 'blend', blend, "Layer Blend Mode")
         self._layers_changed()
 
+    def preview_layer_blend(self, blend, index):
+        """Show layer ``index`` merged with ``blend`` (hover preview, no undo step)."""
+        try:
+            layers.preview_property(self.layer_target(), index, 'blend', blend)
+        except Exception as exc:
+            layers.set_status(f"Blend preview failed: {exc}")
+        self._c().redraw()
+
     def layer_rename(self, text):
         target, stack = self.layer_target(), self.layer_stack()
         if stack is not None:

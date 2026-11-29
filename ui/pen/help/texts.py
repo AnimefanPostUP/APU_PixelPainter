@@ -396,7 +396,9 @@ LAYERS = {
     'LAYERS_DELETE': ("Delete Layer", "Deletes the active layer (asks first; undoable)."),
     'LAYERS_NAME': ("Layer Name", "Tap to rename the active layer."),
     'LAYERS_BLEND': ("Layer Mode", "How the active layer mixes with the layers below it. Tap for the list."),
-    'LAYERS_BLEND_*': ("Layer Mode", "Tap to use this blend mode for the active layer."),
+    'LAYERS_BLEND_*': ("Layer Mode", "Tap to use this blend mode for the active layer.",
+                       "Hovering a mode previews it on the texture; moving away puts the layer's "
+                       "own mode back."),
     'LAYERS_OPACITY': ("Layer Opacity", "How strongly the active layer shows."),
     'LAYERS_PAGE_UP': ("Scroll Up", "Shows the layers further up."),
     'LAYERS_PAGE_DOWN': ("Scroll Down", "Shows the layers further down."),

@@ -41,6 +41,8 @@ DRAG_THRESHOLD = 6.0          # unscaled px before a press on a row becomes a dr
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 CHECKER = ((0.32, 0.32, 0.32, 1.0), (0.22, 0.22, 0.22, 1.0))
 IMAGE_ROWS = 8                # the Image... popup's list, per page
+BLEND_KEY = "LAYERS_BLEND_"   # + a blend mode id: the blend popup's entries
+
 INTRO = ("Layers let you paint details on their own sheets above the",
          "texture. The texture always shows the merged result.")
 
@@ -332,6 +334,7 @@ class LayersMenu:
         self.bar = bar
         self.a = a = bar.actions
         self.drag = None     # (layer index, gap) while a row is dragged
+        self._blend_preview = None   # (layer index, its own blend) while an entry is hovered
         has = lambda: a.layer_stack() is not None
         active = lambda: a.layer(a.layer_active())
         has_mask = lambda: getattr(active(), 'has_mask', False)
@@ -615,17 +618,46 @@ class LayersMenu:
 
     # ---- the blend mode popup --------------------------------------------------------
 
+    def sync_blend_preview(self, hot):
+        """Hover preview: while an entry of the open blend popup is under the pointer, the
+        active layer is merged with that mode; otherwise its own mode is back."""
+        key = getattr(hot, 'key', None) or ''
+        if not (self.bar.flyout is self.blend_flyout and key.startswith(BLEND_KEY)):
+            self.end_blend_preview()
+            return
+        blend = key[len(BLEND_KEY):]
+        if self._blend_preview is None:
+            index = self.a.layer_active()
+            layer = self.a.layer(index)
+            if layer is None:
+                return
+            self._blend_preview = (index, layer.blend)
+        self.a.preview_layer_blend(blend, self._blend_preview[0])
+
+    def end_blend_preview(self):
+        """Put the previewed layer's own blend mode back (no undo step)."""
+        preview, self._blend_preview = self._blend_preview, None
+        if preview is not None:
+            index, blend = preview
+            self.a.preview_layer_blend(blend, index)
+
     def _build_blend_flyout(self):
         a, bar = self.a, self.bar
 
         def choose(blend_id):
+            self.end_blend_preview()      # the undo step goes from the real blend mode
             a.set_layer_blend(blend_id)
             bar.close_flyout()
 
+        def current():
+            if self._blend_preview is not None:
+                return self._blend_preview[1]
+            return getattr(a.layer(a.layer_active()), 'blend', None)
+
         def entry(blend_id):
-            return PenFlyoutButton(blend_modes.label(blend_id), key=f"LAYERS_BLEND_{blend_id}",
+            return PenFlyoutButton(blend_modes.label(blend_id), key=BLEND_KEY + blend_id,
                                    size=BLEND_ENTRY_SIZE,
-                                   selected=lambda b=blend_id: getattr(a.layer(a.layer_active()), 'blend', None) == b,
+                                   selected=lambda b=blend_id: current() == b,
                                    on_click=lambda b=blend_id: choose(b))
 
         columns = []

@@ -929,6 +929,21 @@ def set_property(target, index, name, value, message=None, later=False, push=Tru
             _later['message'] = message     # recorded by flush_pending_undo
 
 
+def preview_property(target, index, name, value):
+    """Set a layer property and re-merge with no undo step at all (a hover preview: the
+    caller sets the original value back the same way when the preview ends)."""
+    stack = load(target)
+    if stack is None or not 0 <= index < len(stack):
+        return
+    layer = stack.layers[index]
+    if getattr(layer, name) == value:
+        return
+    setattr(layer, name, value)
+    with _Op():
+        _store(target, stack)
+        remerge(target)
+
+
 def toggle_property(target, index, name):
     stack = peek(target)
     if stack is not None and 0 <= index < len(stack):
