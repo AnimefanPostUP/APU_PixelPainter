@@ -11,7 +11,7 @@ Layout of the cache folder::
     helper.log            the helper's log (overwritten on each start)
 
 Every file carries its own metadata -- the backup format (``format``), the texture's
-name and uid (``image_uid``), its layer bundle (``bundle_uid``, ``role``, ``uid``,
+name and uid (``image_uid``), its layer bundle (``bundle_uid``, ``role``, ``uid``, ``frame``,
 ``layer``; the composite also the layer ``stack`` JSON), size, color space -- and the
 save it belongs to (``save``: id, time, reason, .blend). So a save folder describes
 itself: when ``index.json`` is missing or unreadable it is rebuilt from the files

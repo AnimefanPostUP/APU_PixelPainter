@@ -47,10 +47,60 @@ class LayerActions:
         return stack.layers[index]
 
     def layer_image(self, index, mask=False):
+        """The layer's image (an animated layer: the frame shown) or its mask."""
         layer = self.layer(index)
         if layer is None:
             return None
-        return layers.find_image(layer.mask if mask else layer.uid)
+        return layers.find_image(layer.mask if mask else self.layer_stack().shown_uid(layer))
+
+    # ---- animated layers / the Animation window --------------------------------------------
+
+    def anim_info(self):
+        """``(frame shown, frame count, fps)`` of the shown texture's animation, or None."""
+        try:
+            return layers.frame_info(self.layer_target())
+        except Exception:
+            return None
+
+    def anim_set_frame(self, frame):
+        try:
+            layers.set_frame(self.layer_target(), int(round(frame)), store=not self.anim_playing())
+        except Exception as exc:
+            layers.set_error(f"Frame change failed: {exc}")
+        self._c().redraw()
+
+    def anim_step(self, step):
+        info = self.anim_info()
+        if info is not None:
+            self.anim_set_frame(info[0] + step)
+
+    def anim_playing(self):
+        try:
+            from ....layers import animation
+            return animation.playing(self.layer_target())
+        except Exception:
+            return False
+
+    def anim_toggle_play(self):
+        from ....layers import animation
+        target = self.layer_target()
+        if not animation.toggle(target) and not animation.playing(target) and self.anim_info() is None:
+            layers.set_warning("No animated layer: Layers > a layer's '...' > 2x2 / 3x3 / 4x4 ...")
+        self._c().redraw()
+
+    def anim_set_fps(self, fps):
+        try:
+            layers.set_fps(self.layer_target(), fps)
+        except Exception:
+            pass
+        self._c().redraw()
+
+    def anim_tiles(self):
+        """N of the stack's longest N x N animation (0 without one): the frame grid's columns."""
+        stack = self.layer_stack()
+        if stack is None:
+            return 0
+        return max((layer.tiles for layer in stack.layers if layer.animated), default=0)
 
     def layer_show_image_enabled(self):
         """The setting *Show Layer Image* (``pixel_painter_layers_show_image``)."""

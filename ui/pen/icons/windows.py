@@ -273,3 +273,14 @@ def paint_log(dc, x, y, size, alpha):
     width = max(1.0, size * 0.07)
     for dy, length in ((arm * 0.7, 1.0), (0.0, 1.0), (-arm * 0.7, 0.55)):
         draw.polyline([(x - arm, y + dy), (x - arm + 2.0 * arm * length, y + dy)], color, width)
+
+
+def paint_tool_settings(dc, x, y, size, alpha):
+    """The Tool Settings window: three slider tracks with their knobs at different spots."""
+    s = min(size * 0.26, dc.theme.px(9.0))
+    ink = with_alpha(dc.theme.text, 0.92 * alpha)
+    width = max(1.0, s * 0.22)
+    for i, at in enumerate((0.35, -0.45, 0.1)):
+        cy = y + (1 - i) * s * 0.8
+        draw.polyline([(x - s, cy), (x + s, cy)], ink, width)
+        draw.circle(x + at * s, cy, s * 0.24, ink, segments=12)

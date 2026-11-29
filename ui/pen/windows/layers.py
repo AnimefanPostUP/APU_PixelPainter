@@ -6,10 +6,16 @@ texture (``layers/service.py``).
   active layer -- or *Image...* -- a project image as a new layer: a list with thumbnails,
   ``IMAGE_ROWS`` at a time: the texture's size first, the open ones first, no hidden '.'
   images; other sizes are scaled to the texture by nearest neighbour), Duplicate, Up / Down, Merge Down, Delete (asks first); the active layer's
-  name (tap to rename), its blend mode (opens the mode popup) and opacity.
-* The list, top layer first (``MAX_ROWS`` at a time; the mouse wheel over it or the scrollbar
-  on its right -- drag the thumb, or tap the track -- scroll it): per row the eye (show / hide),
-  the padlock (lock the pixels), the layer (a thumbnail, its name, mode and opacity; tap:
+  name (tap to rename) with its *...* (a popup: Still / 2x2 / 3x3 / 4x4 / 5x5 / 6x6 / 8x8 --
+  an N x N tiled animation, one image per frame; fewer frames ask first --, Copy Frame as
+  Layer, Export -- an animated layer: its sprite sheet --, the Animation window), its blend
+  mode (opens the mode popup) and opacity. Duplicate on an animated layer (dots) asks
+  first: the whole animation, or only the frame shown.
+* The list, top layer first (``MAX_ROWS`` at a time at first -- the bar on the window's
+  bottom edge shows more / fewer rows; the mouse wheel over the layers' group or the
+  scrollbar on its right -- drag the thumb, or tap the track -- scroll it): per row the eye
+  (show / hide), the padlock (lock the pixels) -- press one and drag up / down across the
+  others to set them all the same way --, the layer (a thumbnail, its name, mode and opacity; tap:
   paint on it, drag up / down: change the order -- a line shows where it lands; with the
   setting *Show Layer Image* on, a tap on its picture also shows the layer's own image in
   the Image Editor, tapped again the texture) and its
@@ -25,7 +31,7 @@ texture (``layers/service.py``).
 
 import math
 
-from ...kit import MENU, Column, Label, Rect, Row, Slider, TextBlock, TextField, Widget
+from ...kit import MENU, Column, Grid, Label, Rect, Row, Slider, TextBlock, TextField, Widget
 from ...kit import draw
 from ...kit.events import PRESS
 from ...kit.form import text_left
@@ -34,23 +40,29 @@ from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGro
 from ..icons.layers import (icon_check, icon_dots, icon_duplicate, icon_image, icon_mask, icon_merge_down, icon_move, icon_padlock, icon_plus,
                             icon_trash, icon_visible, paint_layers)
 from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
+from ..icons.animation import icon_sheet, paint_animation
 from ....model import blend_modes
+from ....model.layer_stack import TILE_CHOICES
 
 PAGE_WIDTH = 284.0
 INNER = PAGE_WIDTH - 20.0     # a group's content width
 ROW_H = 32.0
 ROW_GAP = 3.0
-MAX_ROWS = 8
+MAX_ROWS = 8                  # rows shown at first (the window's bottom bar changes it)
+MIN_ROWS = 3
+ROWS_LIMIT = 24               # rows built: the most the bottom bar can show
 ICON_W = 24.0                 # eye / padlock
 CHIP_W = 30.0                 # the mask chip
-SCROLL_W = 10.0               # the scrollbar right of the rows
+SCROLL_W = 16.0               # the scrollbar right of the rows (wide enough to grab with a pen)
 ITEM_W = INNER - 2 * ICON_W - CHIP_W - SCROLL_W - 4 * ROW_GAP
-MIN_THUMB = 18.0              # unscaled px: the scrollbar thumb is never shorter
+MIN_THUMB = 28.0              # unscaled px: the scrollbar thumb is never shorter
 DRAG_THRESHOLD = 6.0          # unscaled px before a press on a row becomes a drag
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 CHECKER = ((0.32, 0.32, 0.32, 1.0), (0.22, 0.22, 0.22, 1.0))
 IMAGE_ROWS = 8                # the Image... popup's list, per page
 BLEND_KEY = "LAYERS_BLEND_"   # + a blend mode id: the blend popup's entries
+LAYER_MORE_W = 30.0           # the active layer's '...' (beside its name)
+TILE_W = 40.0                 # the layer popup's 2x2 / 3x3 ... buttons
 
 INTRO = ("Layers let you paint details on their own sheets above the",
          "texture. The texture always shows the merged result.")
@@ -231,6 +243,8 @@ class LayerItem(Widget):
         text_left(_fit(layer.name, 22), x, r.cy + size * 0.55, size, with_alpha(theme.text, 0.95 * alpha * faded),
                   theme.font_id)
         info = f"{blend_modes.label(layer.blend)}  {_percent(layer.opacity)}"
+        if layer.animated:
+            info += f"  {layer.anim_label()} anim"
         if layer.locked:
             info += "  locked"
         small = theme.px(8.0)
@@ -283,17 +297,42 @@ class MaskChip(PenButton):
                               with_alpha(theme.accent, dc.alpha), width=theme.px(2.0))
 
 
+SWEEP_FIELDS = {'VISIBLE': 'visible', 'LOCK': 'locked'}   # a row toggle's action -> the layer's field
+
+
+class SweepToggle(PenButton):
+    """A row's eye / padlock: a press toggles it; dragging up / down from there sets every
+    toggle of that column the pointer passes over to the same state (show / hide, lock /
+    unlock several layers in one stroke)."""
+
+    draggable = True
+
+    def __init__(self, menu, slot, action, painter, **kwargs):
+        super().__init__("", painter=painter, layout='icon', size=(ICON_W, ROW_H), **kwargs)
+        self.menu = menu
+        self.slot = slot
+        self.action = action
+        self.on_click = lambda: menu.a.layer_run(action, menu.slot_layer(slot))   # keyboard / confirm keys
+
+    def drag_begin(self, x, y):
+        self.menu.sweep_begin(self.action, self.slot)
+
+    def drag_update(self, x, y):
+        self.menu.sweep_over(y)
+
+    def drag_end(self, x, y, cancelled=False):
+        self.menu.sweep = None
+
+
 class LayerRow(ShownRow):
     def __init__(self, menu, slot):
         a = menu.a
         index = lambda: menu.slot_layer(slot)
         layer = lambda: a.layer(index())
-        eye = PenButton("", painter=icon_visible(lambda: getattr(layer(), 'visible', True)), layout='icon',
-                        size=(ICON_W, ROW_H), key=f'LAYERS_VISIBLE_{slot}',
-                        on_click=lambda: a.layer_run('VISIBLE', index()))
-        lock = PenButton("", painter=icon_padlock(lambda: getattr(layer(), 'locked', False)), layout='icon',
-                         size=(ICON_W, ROW_H), key=f'LAYERS_LOCK_{slot}',
-                         on_click=lambda: a.layer_run('LOCK', index()))
+        eye = SweepToggle(menu, slot, 'VISIBLE', icon_visible(lambda: getattr(layer(), 'visible', True)),
+                          key=f'LAYERS_VISIBLE_{slot}')
+        lock = SweepToggle(menu, slot, 'LOCK', icon_padlock(lambda: getattr(layer(), 'locked', False)),
+                           key=f'LAYERS_LOCK_{slot}')
         item = LayerItem(menu, slot, key=f'LAYERS_ROW_{slot}')
         chip = MaskChip(menu, slot, key=f'LAYERS_MASK_{slot}')
         super().__init__([eye, lock, item, chip], gap=ROW_GAP, shown=lambda: index() is not None)
@@ -349,7 +388,7 @@ class LayerList(Column):
 
 
 class LayerScrollBar(Widget):
-    """Right of the rows while there are more layers than ``MAX_ROWS``: the thumb shows
+    """Right of the rows while there are more layers than rows shown: the thumb shows
     which part of the list is visible. Drag the thumb, or tap / drag on the track."""
 
     interactive = True
@@ -364,7 +403,7 @@ class LayerScrollBar(Widget):
         return self.menu._max_offset() > 0
 
     def measure(self, theme):
-        n = min(self.menu.a.layer_count(), MAX_ROWS)
+        n = min(self.menu.a.layer_count(), self.menu.rows_shown())
         h = n * theme.px(ROW_H) + max(0, n - 1) * theme.px(ROW_GAP)
         return theme.px(SCROLL_W), max(h, 0.0)
 
@@ -372,7 +411,7 @@ class LayerScrollBar(Widget):
         """``(top, height)`` of the thumb in screen px."""
         r = self.rect
         count = max(1, self.menu.a.layer_count())
-        h = max(theme.px(MIN_THUMB), r.height * min(1.0, MAX_ROWS / count))
+        h = max(theme.px(MIN_THUMB), r.height * min(1.0, self.menu.rows_shown() / count))
         h = min(h, r.height)
         span = max(1, self.menu._max_offset())
         return r.y1 - (r.height - h) * self.menu._offset() / span, h
@@ -408,13 +447,20 @@ class LayerScrollBar(Widget):
         half = r.width * 0.5
         draw.rounded_rect(r, half, with_alpha(theme.surface_pressed, 0.6 * dc.alpha))
         top, h = self.thumb(theme)
-        thumb = Rect(r.x0 + theme.px(1.5), top - h, r.x1 - theme.px(1.5), top)
+        thumb = Rect(r.x0 + theme.px(2.0), top - h, r.x1 - theme.px(2.0), top)
+        grip = theme.px(4.0)   # three grip lines across the thumb
+        lines = with_alpha(theme.surface_dark, 0.8 * dc.alpha)
         color = theme.accent if (self._grab is not None or self.hover_t > 0.01) else theme.text_muted
         draw.rounded_rect(thumb, thumb.width * 0.5, with_alpha(color, 0.85 * dc.alpha))
+        if thumb.height > grip * 3.5:
+            for k in (-1, 0, 1):
+                y = thumb.cy + k * grip
+                draw.rect(Rect(thumb.x0 + thumb.width * 0.25, y - 0.5, thumb.x1 - thumb.width * 0.25, y + 0.5), lines)
 
 
 class LayerScrollArea(Row):
-    """The rows and the scrollbar; the mouse wheel over them scrolls the list."""
+    """The rows and the scrollbar; the mouse wheel over the layers' group (toolbar,
+    active layer, rows) scrolls the list."""
 
     def __init__(self, menu, children, **kwargs):
         super().__init__(children, **kwargs)
@@ -422,7 +468,7 @@ class LayerScrollArea(Row):
 
     def on_key(self, event, ui):
         if event.type in {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'} and event.value == PRESS \
-                and self.visible and self.rect.contains(event.x, event.y):
+                and self.visible and self.menu.wheel_area().contains(event.x, event.y):
             self.menu.scroll(-1 if event.type == 'WHEELUPMOUSE' else 1)
             return True
         return super().on_key(event, ui)
@@ -441,6 +487,8 @@ class LayersMenu:
         self.a = a = bar.actions
         self.drag = None     # (layer index, gap) while a row is dragged
         self._blend_preview = None   # (layer index, its own blend) while an entry is hovered
+        self._length_start = MAX_ROWS
+        self.sweep = None    # ('VISIBLE' / 'LOCK', the value set, {layer indices}) while an eye / padlock is dragged across
         has = lambda: a.layer_stack() is not None
         active = lambda: a.layer(a.layer_active())
         has_mask = lambda: getattr(active(), 'has_mask', False)
@@ -461,7 +509,7 @@ class LayersMenu:
         # ---- toolbar ----
         tools = Row([
             self._add_button(),
-            button("", 'LAYERS_DUPLICATE', 'DUPLICATE', icon_duplicate, width=40.0),
+            self._duplicate_button(),
             button("", 'LAYERS_UP', 'UP', icon_move(1), width=40.0,
                    enabled=lambda: a.layer_active() < a.layer_count() - 1),
             button("", 'LAYERS_DOWN', 'DOWN', icon_move(-1), width=40.0, enabled=lambda: a.layer_active() > 0),
@@ -472,8 +520,13 @@ class LayersMenu:
         ], gap=4.0)
 
         # ---- the active layer ----
-        self.name_field = TextField(lambda: getattr(active(), 'name', ""), a.layer_rename, size=(INNER, 22.0),
-                                    font_size=9.5, max_length=40, key='LAYERS_NAME')
+        self.name_field = TextField(lambda: getattr(active(), 'name', ""), a.layer_rename,
+                                    size=(INNER - LAYER_MORE_W - 4.0, 22.0), font_size=9.5, max_length=40,
+                                    key='LAYERS_NAME')
+        layer_more = PenButton("", painter=icon_dots, layout='icon', size=(LAYER_MORE_W, 22.0),
+                               key='LAYERS_LAYER_MORE', options=MENU,
+                               selected=lambda: bar.flyout is self.layer_flyout)
+        layer_more.on_click = lambda: bar.toggle_flyout(self.layer_flyout, layer_more)
         blend = PenButton(lambda: blend_modes.label(getattr(active(), 'blend', 'MIX')), layout='row',
                           size=(100.0, 24.0), font_size=9.0, key='LAYERS_BLEND', options=MENU,
                           selected=lambda: bar.flyout is self.blend_flyout)
@@ -482,15 +535,16 @@ class LayersMenu:
                          value_range=(0.0, 1.0), fmt=_percent, size=(INNER - 106.0, 24.0), corner=12.0, radial=False,
                          on_end=a.end_layer_opacity,
                          key='LAYERS_OPACITY')
-        props = Column([self.name_field, Row([blend, opacity], gap=6.0)], gap=5.0)
+        props = Column([Row([self.name_field, layer_more], gap=4.0), Row([blend, opacity], gap=6.0)], gap=5.0)
 
         # ---- the list ----
-        self.rows = [LayerRow(self, k) for k in range(MAX_ROWS)]
+        self.rows = [LayerRow(self, k) for k in range(ROWS_LIMIT)]
         self.list = LayerList(self, self.rows)
         self.scrollbar = LayerScrollBar(self, key='LAYERS_SCROLL')
         scroll = LayerScrollArea(self, [self.list, self.scrollbar], gap=ROW_GAP, align='top')
-        stack_group = PlainGroup(lambda: f"Layers of {_fit(a.layer_texture_name(), 26)}"
-                                         + (f"  ({self._page_text()})" if a.layer_count() > MAX_ROWS else ""),
+        self.stack_group = stack_group = PlainGroup(
+                                 lambda: f"Layers of {_fit(a.layer_texture_name(), 26)}"
+                                         + (f"  ({self._page_text()})" if a.layer_count() > self.rows_shown() else ""),
                                  Column([tools, props, scroll], gap=6.0), painter=paint_layers,
                                  width=PAGE_WIDTH)
 
@@ -517,7 +571,10 @@ class LayersMenu:
         self.add_flyout = self._build_add_flyout()
         self.image_flyout = self._build_image_flyout()
         self.more_flyout = self._build_more_flyout()
-        self.flyouts = (self.blend_flyout, self.add_flyout, self.image_flyout, self.more_flyout)
+        self.layer_flyout = self._build_layer_flyout()
+        self.duplicate_flyout = self._build_duplicate_flyout()
+        self.flyouts = (self.blend_flyout, self.add_flyout, self.image_flyout, self.more_flyout,
+                        self.layer_flyout, self.duplicate_flyout)
         for flyout in self.flyouts:     # popups: hidden until their button opens them
             flyout.visible = False
 
@@ -544,7 +601,38 @@ class LayersMenu:
         return max(0, min(self._max_offset(), value))
 
     def _max_offset(self):
-        return max(0, self.a.layer_count() - MAX_ROWS)
+        return max(0, self.a.layer_count() - self.rows_shown())
+
+    def rows_shown(self):
+        """How many rows the list shows at most (the window's bottom bar sets it)."""
+        try:
+            value = int(self.a.get_state('pen_layers_rows') or MAX_ROWS)
+        except (TypeError, ValueError):
+            value = MAX_ROWS
+        return max(MIN_ROWS, min(ROWS_LIMIT, value))
+
+    def wheel_area(self):
+        """Where the mouse wheel scrolls the list: the layers' group."""
+        return self.stack_group.rect
+
+    # ---- the window's bottom bar: more / fewer rows (``WindowLayout._window(length=)``) ----
+
+    def length_enabled(self):
+        """Only while there are more layers than the fewest rows (else nothing changes)."""
+        return self.a.layer_stack() is not None and self.a.layer_count() > MIN_ROWS
+
+    def length_begin(self):
+        self._length_start = min(self.rows_shown(), max(MIN_ROWS, self.a.layer_count()))
+
+    def length_drag(self, dy, theme):
+        step = max(1.0, theme.px(ROW_H + ROW_GAP))
+        rows = self._length_start + int(round(-dy / step))
+        rows = max(MIN_ROWS, min(ROWS_LIMIT, max(MIN_ROWS, self.a.layer_count()), rows))
+        self.a.set_state('pen_layers_rows', rows)
+
+    def length_end(self, cancelled):
+        if cancelled:
+            self.a.set_state('pen_layers_rows', self._length_start)
 
     def scroll(self, step):
         self.scroll_to(self._offset() + step)
@@ -555,13 +643,45 @@ class LayersMenu:
     def _page_text(self):
         n = self.a.layer_count()
         top = n - self._offset()
-        return f"{max(1, top - MAX_ROWS + 1)}-{top} of {n}"
+        return f"{max(1, top - self.rows_shown() + 1)}-{top} of {n}"
 
     def slot_layer(self, slot):
         """Index of the layer shown in row ``slot`` (0 = the top row), or None."""
         n = self.a.layer_count()
         index = n - 1 - (self._offset() + slot)
-        return index if 0 <= index < n and slot < MAX_ROWS else None
+        return index if 0 <= index < n and slot < self.rows_shown() else None
+
+    # ---- eye / padlock sweeps -----------------------------------------------------------
+
+    def _toggle_value(self, action, index):
+        return bool(getattr(self.a.layer(index), SWEEP_FIELDS[action], False))
+
+    def sweep_begin(self, action, slot):
+        """Press on a row's eye / padlock: toggle it; the new state is what a drag sets."""
+        index = self.slot_layer(slot)
+        if index is None or self.a.layer(index) is None:
+            self.sweep = None
+            return
+        target = not self._toggle_value(action, index)
+        self.a.layer_run(action, index)
+        self.sweep = (action, target, {index})
+
+    def sweep_over(self, y):
+        """The pointer at screen ``y`` while sweeping: the row there gets the sweep's state."""
+        if self.sweep is None:
+            return
+        action, target, done = self.sweep
+        half = self.bar.overlay.theme.px(ROW_GAP) * 0.5 + 0.5
+        for row in self.rows:
+            if not row.visible or not (row.rect.y0 - half <= y <= row.rect.y1 + half):
+                continue
+            index = self.slot_layer(row.slot)
+            if index is None or index in done:
+                return
+            done.add(index)
+            if self._toggle_value(action, index) != target:
+                self.a.layer_run(action, index)
+            return
 
     # ---- drag & drop -----------------------------------------------------------------
 
@@ -607,6 +727,8 @@ class LayersMenu:
         lines = ["Merge every layer into one?"]
         if hidden:
             lines.append(f"{hidden} hidden layer(s) will be dropped.")
+        if self.a.layer_stack() is not None and self.a.layer_stack().animated():
+            lines.append("Animated layers keep only the frame shown.")
         self.bar.confirm(lines, lambda: self.a.layer_run('FLATTEN'), "Flatten")
 
     def apply(self):
@@ -619,7 +741,7 @@ class LayersMenu:
         def run():
             self.bar.close_flyout()
             action()
-        return PenFlyoutButton(label, painter=painter, layout='row', size=(150.0, 30.0), font_size=9.5, key=key,
+        return PenFlyoutButton(label, painter=painter, layout='row', size=(176.0, 30.0), font_size=9.5, key=key,
                                on_click=run, **kwargs)
 
     def _popup(self, title, entries):
@@ -719,6 +841,99 @@ class LayersMenu:
             self._entry("Apply Layers", 'LAYERS_APPLY', icon_check, self.apply),
             self._entry("Show Layer Image", 'LAYERS_SHOW_IMAGE', icon_image, self.a.toggle_layer_show_image,
                         selected=self.a.layer_show_image_enabled),
+        ])
+
+    # ---- the active layer's '...': animation, copy frame, export ------------------------
+
+    def _active_layer(self):
+        return self.a.layer(self.a.layer_active())
+
+    def _animated(self):
+        return bool(getattr(self._active_layer(), 'animated', False))
+
+    def _tiles(self):
+        layer = self._active_layer()
+        return layer.tiles if layer is not None and layer.animated else 0
+
+    def set_tiles(self, tiles):
+        """Animate the active layer N x N (0: still); fewer frames than now asks first."""
+        self.bar.close_flyout()
+        layer = self._active_layer()
+        if layer is None or tiles == self._tiles():
+            return
+        action = f'ANIM_{tiles}' if tiles else 'ANIM_STILL'
+        now, after = layer.frame_count, (tiles * tiles if tiles else 1)
+        if after < now:
+            lines = ([f"Make '{_fit(layer.name, 22)}' a still layer?", "Only the frame shown now stays."]
+                     if not tiles else [f"Animate '{_fit(layer.name, 22)}' {tiles} x {tiles}?",
+                                        f"Frames {after + 1}-{now} are dropped."])
+            self.bar.confirm(lines + ["Undo brings them back."], lambda: self.a.layer_run(action),
+                             "Still" if not tiles else "Animate")
+            return
+        self.a.layer_run(action)
+
+    def _build_layer_flyout(self):
+        """The active layer's '...': still / N x N animation, copy the frame shown as a layer,
+        export (an animated layer: its sprite sheet), the Animation window."""
+        tiles = [PenFlyoutButton("Still", size=(TILE_W, 26.0), font_size=9.0, key='LAYERS_ANIM_STILL',
+                                 selected=lambda: self._tiles() == 0, on_click=lambda: self.set_tiles(0))]
+        tiles += [PenFlyoutButton(f"{n}x{n}", size=(TILE_W, 26.0), font_size=9.0, key=f'LAYERS_ANIM_{n}',
+                                  selected=lambda n=n: self._tiles() == n, on_click=lambda n=n: self.set_tiles(n))
+                  for n in TILE_CHOICES]
+        grid = Grid(tiles, columns=4, gap=4.0)
+        animated = self._animated
+
+        def export_label():
+            return "Export Sprite Sheet" if animated() else "Export as Image"
+
+        def open_animation():
+            self.bar.close_flyout()
+            self.bar.open_window('animation')
+
+        entries = [
+            Label("Animation (N x N tiles)", size=9.0),
+            grid,
+            self._entry("Copy Frame as Layer", 'LAYERS_COPY_FRAME', paint_layers,
+                        lambda: self.a.layer_run('COPY_FRAME'), enabled=animated),
+            self._entry(export_label, 'LAYERS_EXPORT', icon_sheet(lambda: self._tiles() or 2),
+                        lambda: self.a.layer_run('EXPORT')),
+            self._entry("Animation Window", 'LAYERS_OPEN_ANIMATION', paint_animation, open_animation),
+        ]
+        return self._popup("Layer", entries)
+
+    # ---- Duplicate: an animated layer asks what to copy ------------------------------------
+
+    def _duplicate_button(self):
+        button = PenButton("", painter=icon_duplicate, layout='icon', size=(40.0, 26.0), key='LAYERS_DUPLICATE',
+                           options=lambda: MENU if self._animated() else None,
+                           selected=lambda: self.bar.flyout is self.duplicate_flyout)
+
+        def click():
+            if self._animated():
+                self.bar.toggle_flyout(self.duplicate_flyout, button)
+            else:
+                self.a.layer_run('DUPLICATE')
+        button.on_click = click
+        self.duplicate_button = button
+        return button
+
+    def _build_duplicate_flyout(self):
+        def frames():
+            layer = self._active_layer()
+            return getattr(layer, 'frame_count', 1)
+
+        def frame_no():
+            info = self.a.anim_info() if hasattr(self.a, 'anim_info') else None
+            layer = self._active_layer()
+            if info is None or layer is None:
+                return 1
+            return info[0] % max(1, layer.frame_count) + 1
+
+        return self._popup("Duplicate", [
+            self._entry(lambda: f"The Animation ({frames()} frames)", 'LAYERS_DUPLICATE_ANIMATION', paint_animation,
+                        lambda: self.a.layer_run('DUPLICATE')),
+            self._entry(lambda: f"Only Frame {frame_no()} (still)", 'LAYERS_DUPLICATE_FRAME', icon_duplicate,
+                        lambda: self.a.layer_run('DUPLICATE_FRAME')),
         ])
 
     # ---- the blend mode popup --------------------------------------------------------

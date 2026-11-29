@@ -44,6 +44,13 @@ def _not_the_texture(self, img):
     return img != self.id_data
 
 
+class PixelPainterFrameRef(PropertyGroup):
+    """One frame of an animated layer (frames 1 .. N x N - 1; frame 0 is the layer's image)"""
+    uid: StringProperty(name="Frame ID", description="Identifies the frame's image")
+    image: PointerProperty(type=bpy.types.Image, name="Image", poll=_not_the_texture,
+                           description="The image holding this frame's pixels (same size as the texture)")
+
+
 class PixelPainterLayerRef(PropertyGroup):
     """One layer of a texture: its image, mask and how it is merged"""
     uid: StringProperty(
@@ -66,6 +73,9 @@ class PixelPainterLayerRef(PropertyGroup):
         description="The layer's mask (white shows, black hides; same size as the texture)")
     mask_enabled: BoolProperty(name="Use Mask", description="Apply the layer's mask", default=True,
                                update=_edited)
+    tiles: IntProperty(name="Animation Tiles", default=0, min=0, max=8, options={'HIDDEN'},
+                       description="N of an N x N tiled animation (0: a still layer)")
+    frames: CollectionProperty(type=PixelPainterFrameRef, name="Frames")
 
 
 class PixelPainterLayerStack(PropertyGroup):
@@ -77,10 +87,14 @@ class PixelPainterLayerStack(PropertyGroup):
     edit_mask: BoolProperty(name="Edit Mask", description="Paint the active layer's mask", default=False,
                             update=_edited)
     revision: IntProperty(name="Revision", default=0, options={'HIDDEN'})
+    frame: IntProperty(name="Frame", default=0, min=0, options={'HIDDEN'},
+                       description="The animation frame shown (animated layers)")
+    fps: IntProperty(name="FPS", default=8, min=1, max=60, options={'HIDDEN'},
+                     description="Playback speed of the animated layers")
     layers: CollectionProperty(type=PixelPainterLayerRef, name="Layers")
 
 
-classes = (PixelPainterLayerRef, PixelPainterLayerStack)
+classes = (PixelPainterFrameRef, PixelPainterLayerRef, PixelPainterLayerStack)
 
 
 def register():

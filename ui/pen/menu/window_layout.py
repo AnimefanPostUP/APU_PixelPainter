@@ -3,15 +3,19 @@ resizing, clamping to the editor, laying everything out.
 """
 
 
-from ...kit.geometry import clamp_box
+from ...kit.geometry import Rect, clamp_box
 from ..metrics import BAR_SCALE, COLOR_WIDTH, EDGE_GAP, FLYOUT_GAP, WINDOW_MARGIN, HANDLE_SIZE, PANEL_PADDING, clamp_scale
-from ..windows.frame import CornerButton, MovePanel, ResizeHandle, Window
+from ..windows.frame import CornerButton, LengthHandle, MovePanel, ResizeHandle, Window
 
 
 class WindowLayout:
     """Part of :class:`.bar.PenBar` (a mixin: uses its state)."""
 
-    def _window(self, name, content, close, tab=None, lock_bottom=False, extra=None, shape=None, extra_anchor=None):
+    def _window(self, name, content, close, tab=None, lock_bottom=False, extra=None, shape=None, extra_anchor=None,
+                length=None):
+        """``length`` (optional): an object with ``length_begin()``, ``length_drag(dy, theme)``,
+        ``length_end(cancelled)`` and ``length_enabled()`` -- the window gets a bar on its
+        bottom edge that lengthens / shortens it (``LengthHandle``)."""
         locked = lambda: self._locked(name)
         panel = MovePanel(content, padding=PANEL_PADDING, key=f"{name.upper()}_PANEL", locked=locked,
                            on_move_begin=lambda: self._begin_move(name), on_move=self._move_to,
@@ -20,8 +24,20 @@ class WindowLayout:
                              on_click=lambda: self._toggle_lock(name))
         grip = ResizeHandle(lambda: self._begin_resize(name), self._resize_to, self._end_resize,
                              key=f"{name.upper()}_RESIZE")
+        handle = None
+        if length is not None:
+            def drag(dy):
+                length.length_drag(dy, self.windows[name][1].theme)
+                self._relayout()
+
+            def end(cancelled):
+                length.length_end(cancelled)
+                self._relayout()
+
+            handle = LengthHandle(length.length_begin, drag, end, shown=length.length_enabled,
+                                  key=f"{name.upper()}_LENGTH")
         return Window(panel, lock, grip, locked=locked, close=close, tab=tab, lock_bottom=lock_bottom, extra=extra,
-                      extra_anchor=extra_anchor)
+                      extra_anchor=extra_anchor, length=handle)
 
     def _locked(self, name):
         return bool(self._get(f'pen_{name}_locked', False))
@@ -171,6 +187,9 @@ class WindowLayout:
         self.bounds = (inset_left + margin, margin, region_width - inset_right - margin, region_height - margin)
         self._sync_visibility()
         self.root.region = (region_width, region_height)
+        clip = Rect(0.0, 0.0, float(region_width), float(region_height))   # nothing outside is drawn
+        for _window, overlay in self.windows.values():
+            overlay.clip = clip
 
         menu_theme = self._theme('bar')
         self.overlay.theme = menu_theme

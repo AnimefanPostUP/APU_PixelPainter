@@ -174,6 +174,32 @@ def _draw_references(box, target, group):
     sub.label(text=f"Layer ID: {ref.uid or '-'}" + (f"   Mask ID: {ref.mask_uid}" if ref.mask_uid else ""))
 
 
+def _draw_animation(box, stack, layer, op):
+    """The active layer's animation: still / N x N, the frame shown (previous / next), and the
+    frame image's ID (frames carry the same IDs as layer images)."""
+    col = box.column(align=True)
+    row = col.row(align=True)
+    row.label(text=f"Animation: {layer.anim_label()} ({layer.frame_count} frames)" if layer.animated
+              else "Animation: still layer", icon='RENDER_ANIMATION')
+    row = col.row(align=True)
+    row.operator(op, text="Still", depress=not layer.animated).action = 'ANIM_STILL'
+    for n in layers.ls.TILE_CHOICES:
+        row.operator(op, text=f"{n}x{n}", depress=layer.animated and layer.tiles == n).action = f'ANIM_{n}'
+    if not stack.animated():
+        return
+    row = col.row(align=True)
+    row.operator(op, text="", icon='FRAME_PREV').action = 'PREV_FRAME'
+    row.label(text=f"Frame {stack.shown_frame() + 1} / {stack.frame_count()}")
+    row.operator(op, text="", icon='FRAME_NEXT').action = 'NEXT_FRAME'
+    if layer.animated:
+        row = col.row(align=True)
+        row.operator(op, text="Copy Frame as Layer").action = 'COPY_FRAME'
+        row.operator(op, text="Export Sheet").action = 'EXPORT'
+        sub = col.column(align=True)
+        sub.enabled = False
+        sub.label(text=f"Frame ID: {stack.shown_uid(layer)}")
+
+
 def draw_layers_section(context, layout):
     """The N-panel's Layers block: the shown texture's stack (top layer first)."""
     target = shown_target(context)
@@ -232,6 +258,7 @@ def draw_layers_section(context, layout):
         row.operator(op, text="", icon='ARROW_LEFTRIGHT').action = 'INVERT_MASK'
         row.operator(op, text="", icon='CHECKMARK').action = 'APPLY_MASK'
         row.operator(op, text="", icon='X').action = 'DELETE_MASK'
+    _draw_animation(box, stack, layer, op)
     box.prop(context.window_manager, "pixel_painter_layers_show_image")
     box.operator(op, text="Refresh / Repair IDs", icon='FILE_REFRESH').action = 'REFRESH'
     if layers.STATUS['text']:

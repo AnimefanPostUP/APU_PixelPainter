@@ -180,7 +180,10 @@ class Readouts:
                 draw.ring_segment_outline(inner, outer, theme.accent_light, width=theme.px(2.5))
             else:
                 draw.rect_outline(target.rect, theme.accent_light, width=theme.px(2.5))
-        if payload[0] == 'palette':
+        if payload[0] == 'tool':
+            from ..widgets.tool_slots import draw_item_drag
+            cx, cy, r = draw_item_drag(self, payload, x, y, theme)
+        elif payload[0] == 'palette':
             w, h = theme.px(96.0), theme.px(18.0)
             box = Rect.from_center(x, y + h * 1.6, w, h)
             draw_palette_cells(box, payload[1], 1.0, theme)

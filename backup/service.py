@@ -66,6 +66,9 @@ PIXEL_TYPES = {'IMAGE', 'UV_TEST'}   # image files and generated images (not ren
 STAMP_KEY = "pixel_painter_history"   # core.history.STAMP_KEY (no import: history imports bpy handlers)
 
 
+STAT_TTL = 0.5        # seconds: how long the cache files' times are trusted without looking again
+MISSING = 'missing'   # the index's "time" while it does not exist
+
 def cache_root():
     """The cache folder (created on demand)."""
     base = None
@@ -360,8 +363,9 @@ class BackupService:
         self.pruned = False
         self.prune_at = None      # monotonic time of a pending prune (config_changed)
         self._root = None
-        self._saves = (None, [])  # (index mtime, saves)
+        self._saves = (None, [])  # (index mtime, saves); None: read again
         self._notice = (None, [])  # ((index mtime, seen mtime), unseen crash saves)
+        self._saves_at = self._notice_at = 0.0   # monotonic time of the last look at the files
 
     # ---- cache ---------------------------------------------------------------------
 
@@ -374,16 +378,27 @@ class BackupService:
         return store_mod.Store(self.root())
 
     def saves(self):
-        """The saves in the cache, newest first (re-read when index.json changed)."""
+        """The saves in the cache, newest first (re-read when index.json changed). The
+        file's time is looked at once per ``STAT_TTL`` at most: the Backup window asks for
+        the saves many times per frame."""
+        now = time.monotonic()
+        if self._saves[0] is not None and now - self._saves_at < STAT_TTL:
+            return self._saves[1]
+        self._saves_at = now
         store = self.store()
         mtime = store.index_mtime()
-        if mtime != self._saves[0]:
-            self._saves = (mtime, store.saves())
+        key = MISSING if mtime is None else mtime
+        if key != self._saves[0]:
+            self._saves = (key, store.saves())
         return self._saves[1]
 
     def crash_notice(self):
         """The crash saves the user has not seen yet (newest first): the pen menu shows
         its '!' while there are any. Re-checked when index.json / seen.json change."""
+        now = time.monotonic()
+        if self._notice[0] is not None and now - self._notice_at < STAT_TTL:
+            return self._notice[1]       # asked every frame (the pen menu's '?' / '!')
+        self._notice_at = now
         store = self.store()
         key = (store.index_mtime(), store.seen_mtime())
         if key != self._notice[0]:

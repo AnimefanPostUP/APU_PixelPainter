@@ -26,8 +26,10 @@ class ExtrasActions:
         ctx.redraw()
 
     def toggle_extras_mode(self, mode):
-        """Arm ``mode`` (tapping the armed one disarms it); the Special window shows it."""
-        self._c().state['special_shown'] = mode
+        """Arm ``mode`` (tapping the armed one disarms it); the Tool Settings window shows it."""
+        state = self._c().state
+        state['special_shown'] = mode          # the Tool Settings window shows it ...
+        state['special_shown_at'] = self.active_tool()   # ... while this tool stays selected
         self._arm_extras(None if self.extras_mode() == mode else mode)
 
     def extras_tool(self):

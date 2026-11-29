@@ -157,6 +157,9 @@ from .menu.drag_drop import ColorDragDrop
 from .menu.window_layout import WindowLayout
 from .windows.dialog import ConfirmDialog
 from .windows.brushes import build_brushes_window
+from .windows.tool_settings import build_tool_settings_window
+from .windows.animation import build_animation_window
+from .icons.windows import paint_tool_settings
 from .windows.backup import BackupMenu
 from .windows.layers import LayersMenu
 from .windows.custom_brushes import BrushEditMenu, BrushLibraryMenu
@@ -266,6 +269,8 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             'library': (lambda bar: build_body_window("Palettes", self.library_menu.content, paint_library),
                         body_shapes, False),
             'brushes': (build_brushes_window, body_shapes, True),
+            'toolsettings': (build_tool_settings_window, body_shapes, False),
+            'animation': (build_animation_window, body_shapes, False),
             'backup': (lambda bar: build_body_window("Backup", self.backup_menu.content, paint_backup),
                        body_shapes, False),
             'layers': (lambda bar: build_body_window("Layers", self.layers_menu.content, paint_layers),
@@ -279,6 +284,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             **{name: (lambda bar, w=window: w.content, body_shapes, False)
                for name, window in self.curve_windows.items()},
         }
+        lengths = {'layers': self.layers_menu}    # windows with a bar on the bottom edge (lengthen)
         self.tool_windows = {}
         for name in TOOL_WINDOWS:
             build, shape, has_log = builders[name]
@@ -290,7 +296,8 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
                 log_button = CornerButton('LOG', key=f'{name.upper()}_LOG',
                                           selected=lambda n=name: self.log_shown(n),
                                           on_click=lambda n=name: self.toggle_log(n))
-            window = self._window(name, build(self), close, extra=log_button, shape=shape)
+            window = self._window(name, build(self), close, extra=log_button, shape=shape,
+                                  length=lengths.get(name))
             window.visible = False
             self.tool_windows[name] = (window, Overlay(window, modal=False, animate=False))
         self.windows = {'bar': (self.menu, self.overlay), 'color': (self.color_window, self.color_overlay),

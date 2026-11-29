@@ -20,6 +20,8 @@ sys.modules.setdefault('bpy', types.ModuleType('bpy'))  # the package __init__ i
 win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.brushes')
 knob = importlib.import_module(f'{_PACKAGE}.ui.pen.widgets.knob')
 mask_win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.mask')
+settings_win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.tool_settings')
+parts = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.parts')
 kit = importlib.import_module(f'{_PACKAGE}.ui.kit')
 brush_actions = importlib.import_module(f'{_PACKAGE}.tools.pen.actions.brushes')
 
@@ -75,6 +77,7 @@ class FakeActions(brush_actions.BrushesActions):
 
     def toggle_extras_mode(self, mode):
         self.ctx.state['special_shown'] = mode
+        self.ctx.state['special_shown_at'] = self.tool
         self.ctx.state['extras_mode'] = None if self.extras_mode() == mode else mode
 
     def extras_source(self):
@@ -88,6 +91,15 @@ class FakeActions(brush_actions.BrushesActions):
 
     def extras_status(self):
         return ""
+
+    def repair_mode(self):
+        return self.wm_get('repair_mode', 'AUTO')
+
+    def repair_has_source(self):
+        return False
+
+    def toggle_repair_mode(self):
+        pass
 
 
 class FakeBar:
@@ -113,10 +125,6 @@ class SpecialWindowTest(unittest.TestCase):
         self.group.arrange(kit.Rect.from_size(0.0, 0.0, w, h), self.theme)
         return w, h
 
-    def shown_settings(self):
-        grid = next(w for w in self.group.walk() if isinstance(w, win.ColumnGrid))
-        return grid, [c for c in grid.children if c.visible]
-
     def test_tools_on_two_lines(self):
         self.layout()
         top = [self.group.find(f'BRUSHES_{t}') for t in brush_actions.SPECIAL_TOOLS]
@@ -128,26 +136,38 @@ class SpecialWindowTest(unittest.TestCase):
         for b in top + bottom:
             self.assertAlmostEqual(b.rect.width, b.rect.height)          # square
 
-    def test_expand_extends_to_the_right(self):
-        w0, _h = self.layout()
-        grid, _items = self.shown_settings()
-        self.assertFalse(grid.visible)
-        self.group.find('BRUSHES_EXPAND').activate()
-        w1, _h = self.layout()
-        self.assertTrue(grid.visible)
-        self.assertGreater(w1, w0)
-        expand = self.group.find('BRUSHES_EXPAND')
-        self.assertGreater(grid.rect.x0, expand.rect.x1)
-        self.group.find('BRUSHES_EXPAND').activate()
+    def test_settings_button_opens_the_window(self):
+        opened = []
+        self.bar.toggle_window = opened.append
         self.layout()
-        self.assertFalse(grid.visible)
+        button = self.group.find('BRUSHES_SETTINGS')
+        self.assertGreater(button.rect.x0, self.group.find('BRUSHES_REPAIR').rect.x1)
+        button.activate()
+        self.assertEqual(opened, ['toolsettings'])
 
-    def test_settings_two_high_shared_first(self):
-        self.a.set_state('pen_brushes_expanded', True)
-        self.group.find('EXTRAS_EDGES').activate()
-        self.assertEqual(self.a.special_window_tool(), 'EDGES')
+
+class ToolSettingsWindowTest(unittest.TestCase):
+    def setUp(self):
+        self.bar = FakeBar()
+        self.a = self.bar.actions
+        self.special = win.build_brushes_window(self.bar)
+        self.group = settings_win.build_tool_settings_window(self.bar)
+        self.theme = kit.Theme()
+
+    def layout(self):
+        w, h = self.group.measure(self.theme)
+        self.group.arrange(kit.Rect.from_size(0.0, 0.0, w, h), self.theme)
+        return w, h
+
+    def shown_settings(self):
         self.layout()
-        _grid, items = self.shown_settings()
+        grid = next(w for w in self.group.walk() if isinstance(w, parts.ColumnGrid))
+        return [c for c in grid.children if c.visible]
+
+    def test_two_high_shared_first(self):
+        self.special.find('EXTRAS_EDGES').activate()
+        self.assertEqual(self.a.settings_tool(), 'EDGES')
+        items = self.shown_settings()
         keys = [c.key for c in items]
         self.assertEqual(keys[:4], ['EXTRAS_SOURCE', 'EXTRAS_ALL', 'EXTRAS_EDGE_FADE', 'EXTRAS_EDGE_CURVE_OPEN'])
         self.assertEqual(len({round(c.rect.cy) for c in items}), 2)      # two rows
@@ -155,23 +175,33 @@ class SpecialWindowTest(unittest.TestCase):
         self.assertGreater(items[0].rect.cy, items[1].rect.cy)
         # The Sharp Angle (shared by the Filling tools) comes before the tool's own options.
         self.a.wm_set('extras_source', 'SHARP')
-        keys = [c.key for c in self.shown_settings()[1]]
-        self.assertEqual(keys[4], 'EXTRAS_SHARP_ANGLE')
+        self.assertEqual([c.key for c in self.shown_settings()][4], 'EXTRAS_SHARP_ANGLE')
+        self.assertFalse(self.group.find('TOOLSETTINGS_EMPTY').visible)
 
     def test_brush_settings_are_knobs(self):
-        self.a.set_state('pen_brushes_expanded', True)
-        self.group.find('BRUSHES_PARTICLES').activate()
+        self.special.find('BRUSHES_PARTICLES').activate()
         self.assertEqual(self.a.active_tool(), 'PARTICLES')
-        _grid, items = self.shown_settings()
+        items = self.shown_settings()
         self.assertEqual(len(items), 4)
         self.assertTrue(all(isinstance(c, knob.Knob) for c in items))
 
-    def test_selected_brush_wins_unless_filling_armed(self):
-        self.group.find('EXTRAS_FILL').activate()
+    def test_tool_without_settings(self):
+        self.assertEqual(self.a.settings_tool(), 'SQUARE')
+        self.assertEqual(self.shown_settings(), [])
+        self.assertTrue(self.group.find('TOOLSETTINGS_EMPTY').visible)
+
+    def test_follows_the_selected_tool(self):
+        self.special.find('EXTRAS_FILL').activate()
+        self.assertEqual(self.a.settings_tool(), 'FILL')
         self.a.select_tool('RUST')                  # e.g. from the pie
-        self.assertEqual(self.a.special_window_tool(), 'FILL')
-        self.group.find('EXTRAS_FILL').activate()   # disarmed
-        self.assertEqual(self.a.special_window_tool(), 'RUST')
+        self.assertEqual(self.a.settings_tool(), 'RUST')
+        self.special.find('EXTRAS_AO').activate()
+        self.assertEqual(self.a.settings_tool(), 'AO')
+        self.a.select_tool('SQUARE')
+        self.special.find('BRUSHES_PULL').activate()
+        self.assertEqual(self.a.settings_tool(), 'PULL')
+        self.special.find('BRUSHES_PULL').activate()   # tapped again: back to Square
+        self.assertEqual(self.a.settings_tool(), 'SQUARE')
 
 
 class MaskActions:
@@ -212,8 +242,8 @@ class MaskWindowTest(unittest.TestCase):
 
     def test_two_lines_in_order(self):
         self.layout()
-        top = [self.group.find(f'MASKWIN_{k}') for k in ('MASK', 'SHOW', 'OPACITY')]
-        bottom = [self.group.find(f'MASKWIN_{k}') for k in ('CLEAR', 'GROW', 'INVERT', 'EDIT')]
+        top = [self.group.find(f'MASKWIN_{k}') for k in ('MASK', 'SHOW', 'OPACITY', 'EDIT')]
+        bottom = [self.group.find(f'MASKWIN_{k}') for k in ('CLEAR', 'GROW', 'INVERT')]
         for line in (top, bottom):
             self.assertEqual(len({round(w.rect.cy) for w in line}), 1)
             xs = [w.rect.cx for w in line]
@@ -223,16 +253,22 @@ class MaskWindowTest(unittest.TestCase):
         self.assertIsInstance(top[2], knob.Knob)
         self.assertIsInstance(bottom[1], knob.Knob)
 
-    def test_source_column_only_while_editing(self):
+    def test_source_under_edit_while_editing(self):
         w0, _h = self.layout()
+        source = self.group.find('MASKWIN_SOURCE')
+        self.assertFalse(source.visible)
         self.a.picking = True
         w1, _h = self.layout()
-        self.assertGreater(w1, w0)
-        source = self.group.find('MASKWIN_SOURCE')
-        self.assertGreater(source.rect.x0, self.group.find('MASKWIN_EDIT').rect.x1)
-        self.assertFalse(self.group.find('MASKWIN_SHARP_ANGLE').visible)
+        self.assertEqual(w1, w0)                  # its cell was kept free
+        edit = self.group.find('MASKWIN_EDIT')
+        self.assertAlmostEqual(source.rect.cx, edit.rect.cx)
+        self.assertLess(source.rect.cy, edit.rect.cy)
         self.a.wm_set('mask_source', 'SHARP')
-        self.assertTrue(self.group.find('MASKWIN_SHARP_ANGLE').visible)
+        w2, _h = self.layout()
+        self.assertGreater(w2, w1)
+        angle = self.group.find('MASKWIN_SHARP_ANGLE')
+        self.assertAlmostEqual(angle.rect.cy, source.rect.cy)
+        self.assertGreater(angle.rect.x0, source.rect.x1)
 
     def test_opacity_knee(self):
         opacity = self.group.find('MASKWIN_OPACITY')

@@ -170,6 +170,8 @@ def restore_bundle(store, save, row, as_copy, history, pixel_io):
             _replace(img, arr, history, pixel_io)
         else:
             suffix = ".mask" if entry.get('role') == bundle_mod.ROLE_MASK else ""
+            if entry.get('role') == bundle_mod.ROLE_FRAME:
+                suffix = f".f{entry.get('frame', '')}"
             img = _new_image(f"{composite.name}.{entry.get('layer', 'Layer')}{suffix}", entry, arr,
                              history, pixel_io)
         layers.adopt(img, uid, stack_uid)

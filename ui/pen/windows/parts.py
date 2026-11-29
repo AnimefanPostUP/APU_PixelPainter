@@ -276,6 +276,23 @@ class ShownDial(_Shown, Dial):
     pass
 
 
+class Slot(Widget):
+    """A fixed ``size`` (unscaled px) cell around ``child``: the cell keeps its place in a
+    row / grid while the child hides itself."""
+
+    def __init__(self, child, size, **kwargs):
+        super().__init__(**kwargs)
+        self.child = self.add(child)
+        self.size = size
+
+    def measure(self, theme):
+        return theme.px(self.size), theme.px(self.size)
+
+    def arrange(self, rect, theme):
+        self.rect = rect
+        self.child.arrange(rect, theme)
+
+
 class ColumnGrid(Widget):
     """``rows`` high, filled column by column (top to bottom, then the next column to the
     right) with the visible children, each in a uniform ``cell`` (unscaled px). Empty

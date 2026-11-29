@@ -45,8 +45,24 @@ WINDOWS = {
                       "Top line: brushes with their own behavior -- Particles, Rust, Noise Blur, Pull, Repair. "
                       "Bottom line: the Filling tools, acting on a whole UV island or mesh part at once -- "
                       "Fill, Edges, Ambient Occlusion.",
-                      "The arrow on the right shows / hides the settings of the tool last tapped.",
+                      "The button on the right opens the Tool Settings window.",
                       "Size, strength, alpha, M and the falloff stay on the pen menu, per tool."),
+    'ANIMATION_PANEL': ("Animation",
+                        "Plays the animated layers of the shown texture and sets the frame shown -- painting goes "
+                        "to that frame.",
+                        "Make a layer animated in the Layers window: its '...' > 2x2 / 3x3 / 4x4 ..."),
+    'ANIM_PREV': ("Previous Frame", "Shows the frame before (from the first: the last)."),
+    'ANIM_NEXT': ("Next Frame", "Shows the next frame (after the last: the first)."),
+    'ANIM_PLAY': ("Play / Pause", "Plays the animation in a loop; tap again to stop on the frame shown."),
+    'ANIM_FRAME': ("Frame", "The frame shown (and painted). Tap the ring to jump, drag for fine steps."),
+    'ANIM_FPS': ("Speed", "Frames per second while playing (stored with the texture)."),
+    'ANIM_FRAMES': ("Frames", "Every frame, laid out like the N x N sheet: tap one to show it, drag across to scrub."),
+    'TOOLSETTINGS_PANEL': ("Tool Settings",
+                           "The options of the selected tool -- or of the Filling tool tapped last in the "
+                           "Special window -- shared ones first.",
+                           "Knobs: tap the ring to set a value, drag for fine control (farther out = finer)."),
+    'TOOLSETTINGS_EMPTY': ("Tool Settings", "This tool has no options here yet: its size, strength and "
+                                            "falloff are on the pen menu."),
     'HELP_PANEL': ("Help",
                    "Its Help mode toggle switches the explanations on / off -- they stay on when you "
                    "close the window: point at anything to see what it does.",
@@ -66,7 +82,8 @@ WINDOWS = {
     'LAYERS_PANEL': ("Layers",
                      "Paint on layers above the texture, to work without destroying what is below "
                      "or to keep details apart. The texture always shows the merged result.",
-                     "Each layer has its blend mode, opacity, lock and an optional mask.",
+                     "Each layer has its blend mode, opacity, lock and an optional mask -- and can be an "
+                     "N x N tiled animation (its '...'): play it in the Animation window.",
                      "Apply keeps the merged texture and removes the layers."),
     'LOG_PANEL': ("Log",
                   "The messages of the window whose log button opened it (the Layers window: "
@@ -99,6 +116,9 @@ FRAME = {
                  "Drag to make the window larger or smaller.",
                  "ESC / right click while dragging: back to the size before."),
     '*_CLOSE': ("Close", "Closes the window. Open it again from the Windows ring."),
+    '*_LENGTH': ("Length",
+                 "Drag down to make the window longer (more rows), up to make it shorter.",
+                 "ESC / right click while dragging: back to the length before."),
     'HIDE': ("Collapse", "Folds the pen menu into a small Pen tab; tap the tab to bring it back."),
     'PEN_TAB': ("Pen", "Opens the pen menu again."),
     'HELP_MODE': ("Help",
@@ -139,6 +159,10 @@ FRAME = {
 # ---- the pen menu ------------------------------------------------------------------------
 
 MENU = {
+    'TOOL_SLOT_EMPTY': ("Empty Tool Slot",
+                        "Drag a tool here: from another slot, the Special window or the Brushes window."),
+    'TOOL_SLOT_CUSTOM': ("Custom Brush", "A custom brush: tap to paint with it.",
+                         "Drag it onto another slot to swap them, off the menu to empty the slot."),
     'KNOB_size': ("Size",
                   "The brush size. Press and drag up / down; the change is relative to where you "
                   "pressed.",
@@ -212,7 +236,7 @@ MENU = {
              "Tap: grid on / off. Drag up / down: its opacity.",
              "The number is the opacity in percent."),
     'WINDOWS': ("Windows",
-                "Opens the Windows ring: Settings, Mask, View, Color, Palettes, Special, "
+                "Opens the Windows ring: Settings, Mask, View, Color, Palettes, Special, Tool Settings, Animation, "
                 "Backup and Layers.",
                 "Keep the pen down, slide onto an entry and lift -- or lift and tap one."),
     'WINDOW_RING': ("Windows Ring", "Tap a window to open / close it; tap outside to close the ring."),
@@ -221,6 +245,8 @@ MENU = {
     'RING_VIEW': ("View", "Opens the View window: turn the 3D view with taps."),
     'RING_COLOR': ("Color", "Shows / hides the color selector."),
     'RING_PALETTES': ("Palettes", "Opens the palette library."),
+    'RING_ANIMATION': ("Animation", "Opens the Animation window: play the animated layers, choose the frame."),
+    'RING_TOOLSETTINGS': ("Tool Settings", "Opens the Tool Settings window: the options of the selected tool."),
     'RING_BRUSHES': ("Special", "Opens the Special window: the special brushes (Particles, Rust, Noise Blur, "
                                 "Pull, Repair) and the Filling tools (Fill, Edges, AO on whole islands / parts)."),
     'RING_BACKUP': ("Backup", "Opens the texture backup window."),
@@ -331,9 +357,9 @@ FILLING = {
 # ---- Special brushes ---------------------------------------------------------------------
 
 SPECIAL = {
-    'BRUSHES_EXPAND': ("Settings",
-                       "Shows / hides the settings section on the right: the options of the tool last "
-                       "tapped, shared ones first. Knobs: tap the ring to set a value, drag for fine control."),
+    'BRUSHES_SETTINGS': ("Tool Settings",
+                         "Opens / closes the Tool Settings window: the options of the selected tool, or of "
+                         "the Filling tool tapped last."),
     'BRUSHES_RUST_SCALE': ("Scale", "Size of the rust patches."),
     'BRUSHES_RUST_COVERAGE': ("Coverage", "How much of the area rusts: low = scattered patches."),
     'BRUSHES_PARTICLE_COUNT': ("Count", "Bodies thrown per stamp."),
@@ -417,7 +443,27 @@ LAYERS = {
                         "Adds a mask to the active layer and paints it: black hides, white shows.",
                         "Grayed out while the layer already has one."),
     'LAYERS_MORE': ("More", "Opens a popup: Merge Visible, Flatten and Apply Layers."),
-    'LAYERS_DUPLICATE': ("Duplicate", "Copies the active layer (with its mask) above it."),
+    'LAYERS_DUPLICATE': ("Duplicate", "Copies the active layer (with its mask) above it.",
+                         "An animated layer asks first (the dots): the whole animation, or only the frame shown."),
+    'LAYERS_DUPLICATE_ANIMATION': ("Duplicate the Animation", "A copy of the animated layer with all its frames."),
+    'LAYERS_DUPLICATE_FRAME': ("Duplicate the Frame", "Only the frame shown now, as a new still layer above."),
+    'LAYERS_LAYER_MORE': ("Layer Options",
+                          "The active layer: make it an N x N tiled animation (2x2, 3x3, 4x4 ...) or still again, "
+                          "copy the frame shown as a layer, export it as an image (an animated layer: its sprite "
+                          "sheet), open the Animation window."),
+    'LAYERS_ANIM_STILL': ("Still", "A still layer (no animation). An animated layer keeps only the frame shown "
+                                   "(asks first; undo brings the frames back)."),
+    'LAYERS_ANIM_*': ("Animated Layer",
+                      "Makes the layer an N x N tiled animation: N x N frames, each an image of the texture's "
+                      "size. New frames start as copies of the last one; fewer frames ask first.",
+                      "Play it and choose the frame in the Animation window; painting goes to the frame shown."),
+    'LAYERS_COPY_FRAME': ("Copy Frame as Layer", "The frame of the animated layer shown now becomes a new still "
+                                                 "layer above it."),
+    'LAYERS_EXPORT': ("Export", "A new image of the layer -- of an animated layer its sprite sheet: the frames as "
+                                "N x N tiles, left to right, top to bottom.",
+                      "It is not a layer: save it with Image > Save As."),
+    'LAYERS_OPEN_ANIMATION': ("Animation Window", "Opens the Animation window: play the animated layers, choose "
+                                                  "the frame shown."),
     'LAYERS_UP': ("Move Up", "Moves the active layer one step up."),
     'LAYERS_DOWN': ("Move Down", "Moves the active layer one step down."),
     'LAYERS_MERGE_DOWN': ("Merge Down",
@@ -430,10 +476,13 @@ LAYERS = {
                        "own mode back."),
     'LAYERS_OPACITY': ("Layer Opacity", "How strongly the active layer shows."),
     'LAYERS_SCROLL': ("Scroll", "Drag the thumb (or tap the track) to scroll the layer list.",
-                      "The mouse wheel over the list scrolls it too."),
+                      "The mouse wheel over the layers' group scrolls it too; the bar on the window's "
+                      "bottom edge shows more / fewer rows."),
     'LAYERS_VISIBLE_*': ("Show / Hide", "Shows or hides the layer in the texture.",
-                         "Hidden layers cannot be painted."),
-    'LAYERS_LOCK_*': ("Lock", "Locks the layer's pixels: nothing paints on it."),
+                         "Hidden layers cannot be painted.",
+                         "Press and drag up / down across other eyes: they all show / hide alike."),
+    'LAYERS_LOCK_*': ("Lock", "Locks the layer's pixels: nothing paints on it.",
+                      "Press and drag up / down across other padlocks: they all lock / unlock alike."),
     'LAYERS_ROW_*': ("Layer", "Tap to paint on this layer.",
                      "Drag it up or down to change the order: a line shows where it lands."),
     'LAYERS_MASK_*': ("Layer Mask",
@@ -577,8 +626,10 @@ def build_catalog(actions):
     def tool_key(key):
         """``TOOL_<id>`` (menu), ``BRUSHES_<id>`` (Special), ``SET_TOOL_<id>`` /
         ``SET_FALLOFF_TOOL_<id>`` (Settings)."""
-        for prefix, note in (('TOOL_', "Tap to paint with it."),
-                             ('BRUSHES_', "Tap to use it; tap again: back to the tool before."),
+        for prefix, note in (('TOOL_', "Tap to paint with it. Drag it onto another slot to swap them, "
+                                       "off the menu to empty its slot."),
+                             ('BRUSHES_', "Tap to use it; tap again: back to the tool before. "
+                                          "Drag it into a tool slot of the pen menu to keep it there."),
                              ('SET_TOOL_', "Tap to select it."),
                              ('SET_FALLOFF_TOOL_', "Tap to select it; its falloff choices are on the right.")):
             if key.startswith(prefix):

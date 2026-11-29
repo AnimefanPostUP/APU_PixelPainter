@@ -37,6 +37,7 @@ from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
 from ..style import PenButton, PenFlyoutButton, PenPanel, PlainGroup
 from .layers import ShownFlyoutButton, ShownRow, _Shown
 from .settings import _Pages
+from ..widgets.tool_slots import DragButton
 
 PAGE_WIDTH = 300.0
 INNER = PAGE_WIDTH - 20.0
@@ -60,6 +61,10 @@ ICON_KINDS = (('tool', "Tool"), ('pixels', "Pixels"), ('blender', "Blender"))
 def _fit(text, chars):
     text = str(text)
     return text if len(text) <= chars else text[:chars - 1] + "…"
+
+
+class _ShownDragButton(_Shown, DragButton):
+    pass
 
 
 class _ShownButton(_Shown, PenButton):
@@ -238,9 +243,10 @@ class BrushLibraryMenu:
         kwargs = dict(painter=paint_brush(self.bar, brush_id), layout='column', size=TILE, font_size=7.5,
                       key=key, selected=lambda: brush_id() is not None and a.cb_current_id() == brush_id(),
                       on_click=lambda: a.cb_activate(brush_id()) if brush_id() is not None else None)
+        kwargs.update(bar=self.bar, item=brush_id)       # also dragged into the pen menu's tool slots
         if shown is None:
-            return PenButton(label, **kwargs)
-        return _ShownButton(label, shown=shown, **kwargs)
+            return DragButton(label, **kwargs)
+        return _ShownDragButton(label, shown=shown, **kwargs)
 
     # ---- paging ----
 

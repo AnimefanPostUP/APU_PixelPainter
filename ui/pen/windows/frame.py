@@ -154,6 +154,54 @@ class ResizeHandle(Widget):
         draw._fill([(r.x0, r.y0)] + arc + [(r.x1, r.y1)], fill)
 
 
+class LengthHandle(Widget):
+    """A short bar on an element's bottom edge: press and drag up / down to make the
+    window shorter / longer (its content decides in steps, e.g. list rows).
+
+    ``on_drag(dy)`` gets the pointer's vertical offset from the press point (screen px,
+    up = positive); ``shown()`` hides it (e.g. nothing to lengthen)."""
+
+    interactive = True
+    draggable = True
+    WIDTH = 44.0     # unscaled px
+    HEIGHT = 9.0
+
+    def __init__(self, on_drag_begin, on_drag, on_drag_end, shown=None, **kwargs):
+        super().__init__(**kwargs)
+        self.on_drag_begin = on_drag_begin
+        self.on_drag = on_drag
+        self.on_drag_end = on_drag_end
+        self.shown = shown
+        self.drag_origin = None
+
+    def measure(self, theme):
+        return theme.px(self.WIDTH), theme.px(self.HEIGHT)
+
+    def contains(self, x, y):   # a little taller than drawn (pens)
+        r = self.rect
+        pad = r.height * 0.6
+        return r.x0 - pad <= x <= r.x1 + pad and r.y0 - pad <= y <= r.y1 + pad
+
+    def drag_begin(self, x, y):
+        self.drag_origin = (x, y)
+        self.on_drag_begin()
+
+    def drag_update(self, x, y):
+        if self.drag_origin is not None:
+            self.on_drag(y - self.drag_origin[1])
+
+    def drag_end(self, x, y, cancelled=False):
+        self.drag_origin = None
+        self.on_drag_end(cancelled)
+
+    def draw_self(self, dc):
+        theme = dc.theme
+        r = self.rect
+        active = self.drag_origin is not None or self.hover_t > 0.5
+        bar = Rect.from_center(r.cx, r.cy, r.width, r.height * 0.45)
+        draw.rounded_rect(bar, bar.height * 0.5, with_alpha(theme.accent if active else theme.border, dc.alpha))
+
+
 class MovePanel(Panel):
     """Panel whose empty background moves its element when dragged (unless ``locked``).
 
@@ -217,11 +265,12 @@ class Window(Widget):
     ``lock_bottom``), an optional X (top right), an optional ``extra`` corner button left
     of the X (a window's log) -- or, with ``extra_anchor(theme) -> (cx, cy)``, centered
     on that point (the pen menu's '?') -- and a resize triangle (bottom right, hidden
-    while locked). ``tab`` (optional) replaces it while ``collapsed``.
+    while locked). ``tab`` (optional) replaces it while ``collapsed``. ``length`` (optional,
+    a :class:`LengthHandle`): a bar on the bottom edge that lengthens the window.
     Placed by its top-left corner."""
 
     def __init__(self, panel, lock, grip, *, locked, close=None, tab=None, lock_bottom=False, extra=None,
-                 extra_anchor=None):
+                 extra_anchor=None, length=None):
         super().__init__()
         self.lock_bottom = lock_bottom
         self.panel = self.add(panel)
@@ -230,6 +279,7 @@ class Window(Widget):
         self.close = self.add(close) if close is not None else None
         self.extra = self.add(extra) if extra is not None else None    # left of the X / right of the lock
         self.extra_anchor = extra_anchor
+        self.length = self.add(length) if length is not None else None   # bottom edge: lengthen / shorten
         self.grip = self.add(grip)      # last: picked before the panel under it
         self.locked = locked
         self.collapsed = False
@@ -268,6 +318,12 @@ class Window(Widget):
             if corner is not None:
                 corner.visible = expanded
         self.grip.visible = expanded and not _resolve(self.locked, False)
+        if self.length is not None:
+            self.length.visible = self.grip.visible and bool(_resolve(self.length.shown, True))
+            if self.length.visible:
+                lw, lh = self.length.measure(theme)
+                r = self.panel.rect
+                self.length.arrange(Rect.from_center(r.cx, r.y0 + lh * 0.5 + theme.px(1.0), lw, lh), theme)
         if not expanded:
             return
         plate = getattr(self.panel.content, 'plate', None)

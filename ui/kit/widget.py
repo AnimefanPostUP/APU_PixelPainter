@@ -61,6 +61,10 @@ def draw_dots(dc, flags, x, y, dx, dy, alpha):
                                 segments=12)
 
 
+def _intersection(a, b):
+    return Rect(max(a.x0, b.x0), max(a.y0, b.y0), min(a.x1, b.x1), min(a.y1, b.y1))
+
+
 def _resolve(value, default=None):
     """Bindings may be plain values or zero-arg callables evaluated lazily."""
     if callable(value):
@@ -76,12 +80,12 @@ class DrawContext:
 
     __slots__ = (
         'theme', 'origin', 'opened', 'closing', 'alpha', 'chosen',
-        'pointer', 'pointer_widget', 'hot', 'pressed', 'now', 'dt',
+        'pointer', 'pointer_widget', 'hot', 'pressed', 'now', 'dt', 'clip',
     )
 
     def __init__(self, theme, origin=(0.0, 0.0), opened=1.0, closing=0.0, alpha=1.0,
                  chosen=None, pointer=(0.0, 0.0), pointer_widget=None, hot=None,
-                 pressed=None, now=0.0, dt=0.0):
+                 pressed=None, now=0.0, dt=0.0, clip=None):
         self.theme = theme
         self.origin = origin
         self.opened = opened      # eased 0..1 open animation
@@ -94,6 +98,13 @@ class DrawContext:
         self.pressed = pressed
         self.now = now
         self.dt = dt
+        self.clip = clip          # screen Rect: widgets wholly outside it are not drawn (None: all)
+
+    def culls(self, rect):
+        """``rect`` lies wholly outside the clip rect (nothing of it would be seen)."""
+        clip = self.clip
+        return (clip is not None and rect is not None
+                and (rect.x1 < clip.x0 or rect.x0 > clip.x1 or rect.y1 < clip.y0 or rect.y0 > clip.y1))
 
     @property
     def is_closing(self):
@@ -248,15 +259,28 @@ class Widget:
         if self.hover_t != target:
             anim.request_frame()
 
+    clips_children = False   # containers: children are drawn only inside this widget's rect (scroll areas)
+
     def draw(self, dc):
         if not self.visible:
             return
+        if not self.children and dc.culls(self.rect):
+            return              # a leaf wholly outside the visible box: skip it (long lists)
         self.update(dc)
         self.draw_self(dc)
         if self.options is not None:
             flags = option_dots(self.options)
             if flags:
                 self.draw_options(dc, flags)
+        if self.clips_children:
+            saved = dc.clip
+            dc.clip = self.rect if saved is None else _intersection(saved, self.rect)
+            try:
+                for child in self.children:
+                    child.draw(dc)
+            finally:
+                dc.clip = saved
+            return
         for child in self.children:
             child.draw(dc)
 

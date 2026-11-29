@@ -55,7 +55,8 @@ from bpy.app.handlers import persistent
 
 from ..model import layer_stack as ls
 from ..model import message_log
-from ..model.layer_stack import OWNER_KEY, STACK_KEY, UID_KEY, Layer, LayerStack
+from ..model.layer_stack import (ANIM_KEY, FRAME_KEY, FRAME_OF_KEY, OWNER_KEY, STACK_KEY, UID_KEY, Layer,
+                                 LayerStack)
 from ..paint import layer_composite as lc
 from ..utils import pixel_io
 from . import storage
@@ -169,6 +170,7 @@ def set_image_uid(img, uid):
 
 _peek = {}         # composite key -> (storage signature, stack)
 _selection = {}    # stack uid -> (active layer uid, edit mask): session state, survives undo
+_frames = {}       # stack uid -> the animation frame shown (session state: playback changes it)
 
 
 def _raw(img):
@@ -177,6 +179,9 @@ def _raw(img):
 
 
 def _apply_selection(stack):
+    frame = _frames.get(stack.uid)
+    if frame is not None:
+        stack.frame = frame % stack.frame_count()
     sel = _selection.get(stack.uid)
     if sel is None:
         return stack
@@ -250,7 +255,7 @@ def layer_of(img):
     stack = peek(target)
     uid = uid_of(img)
     for i, layer in enumerate(stack.layers):
-        if uid == layer.uid:
+        if layer.frame_index_of(uid) is not None:     # the layer's image or one of its frames
             return target, stack, i, False
         if uid == layer.mask:
             return target, stack, i, True
@@ -264,7 +269,7 @@ def paint_target(img):
     if stack is None:
         return img
     layer = stack.active_layer
-    uid = layer.mask if stack.editing_mask() else layer.uid
+    uid = layer.mask if stack.editing_mask() else stack.shown_uid(layer)   # animated: its frame
     return find_image(uid) or img
 
 
@@ -335,7 +340,7 @@ def _parts(stack, cache, box=None):
     for layer in stack.layers:
         if not layer.visible or layer.opacity <= 0.0:
             continue
-        px = cache.pixels.get(layer.uid)
+        px = cache.pixels.get(stack.shown_uid(layer))
         if px is None:
             continue
         mask = cache.masks.get(layer.mask) if (layer.mask and layer.mask_enabled) else None
@@ -361,7 +366,7 @@ def _cache_for(target, stack):
     cache = _Cache(key, size)
     w, h = size
     for layer in stack.layers:
-        for uid in (layer.uid, layer.mask):
+        for uid in (*layer.frame_uids(), layer.mask):   # every frame: a frame switch only re-merges
             if not uid:
                 continue
             img = find_image(uid)
@@ -372,7 +377,7 @@ def _cache_for(target, stack):
                 except Exception:
                     px = None
             if px is None:
-                needed = layer.visible and (uid == layer.uid or layer.mask_enabled)
+                needed = layer.visible and (uid != layer.mask or layer.mask_enabled)
                 if needed and layer.name not in cache.missing:
                     cache.missing.append(layer.name)
                     cache.unsaved = cache.unsaved or uid in _suspect
@@ -585,6 +590,11 @@ def _write_history(img, arr, message):
 
 def _image_name(target, layer_name, mask=False):
     return f"{target.name}.{layer_name}{'.mask' if mask else ''}"
+
+
+def _frame_name(target, layer_name, frame):
+    """Frame 0 is the layer's own image (its usual name); frame k: ``.f<k>``."""
+    return _image_name(target, layer_name) + (f".f{frame}" if frame else "")
 
 
 def _new_image(target, stack, name, pixels=None, fill=(0.0, 0.0, 0.0, 0.0)):
@@ -915,31 +925,6 @@ def add_layer_from_image(target, src):
     set_status(f"Added '{src.name}' as a layer" + (f" (scaled from {sw} x {sh})" if scaled else ""))
 
 
-def duplicate_layer(target, index=None):
-    stack = load(target)
-    if stack is None or not stack.can_add():
-        return
-    index = stack.active if index is None else index
-    src = stack.layers[index]
-    src_img = find_image(src.uid)
-    if src_img is None:
-        set_error("The layer's image is missing")
-        return
-    with _Op():
-        name = stack.unique_name(f"{src.name} copy")
-        img = _new_image(target, stack, _image_name(target, name), pixels=pixel_io.read(src_img))
-        layer = Layer(uid=uid_of(img), name=name, opacity=src.opacity, blend=src.blend,
-                      visible=src.visible, mask_enabled=src.mask_enabled)
-        mask_img = find_image(src.mask) if src.mask else None
-        if mask_img is not None:
-            m = _new_image(target, stack, _image_name(target, name, True), pixels=pixel_io.read(mask_img),
-                           fill=(1.0, 1.0, 1.0, 1.0))
-            layer.mask = uid_of(m)
-        stack.insert(layer, index + 1)
-        _commit(target, stack, "Duplicate Layer")
-    set_status(f"Duplicated '{src.name}'")
-
-
 def delete_layer(target, index=None):
     stack = load(target)
     if stack is None:
@@ -952,7 +937,7 @@ def delete_layer(target, index=None):
         layer = stack.remove(index)
         if layer is None:
             return
-        for uid in (layer.uid, layer.mask):
+        for uid in (*layer.frame_uids(), layer.mask):
             if uid:
                 _orphan(uid)
         _commit(target, stack, "Delete Layer")
@@ -1030,15 +1015,23 @@ def rename_layer(target, index, name):
     if name == layer.name:
         return
     layer.name = stack.unique_name(name)
-    for uid, mask in ((layer.uid, False), (layer.mask, True)):
-        img = find_image(uid) if uid else None
-        if img is not None:
+    _name_images(target, layer)
+    _commit(target, stack, "Rename Layer")
+
+
+def _name_images(target, layer):
+    """The layer's images (its frames, its mask) named after it."""
+    names = [(uid, _frame_name(target, layer.name, k)) for k, uid in enumerate(layer.frame_uids())]
+    if layer.mask:
+        names.append((layer.mask, _image_name(target, layer.name, True)))
+    for uid, name in names:
+        img = find_image(uid)
+        if img is not None and img.name != name:
             try:
-                img.name = _image_name(target, layer.name, mask)
+                img.name = name
                 _index[uid] = img.name
             except Exception:
                 pass
-    _commit(target, stack, "Rename Layer")
 
 
 # ---- masks ----------------------------------------------------------------------------
@@ -1119,10 +1112,13 @@ def apply_mask(target, index=None):
         return
     w, h = target.size
     with _Op():
-        px = pixel_io.read(img).reshape(h, w, 4)
-        if layer.mask_enabled:
-            px = lc.bake_layer(px, 1.0, lc.mask_values(pixel_io.read(mask_img).reshape(h, w, 4)))
-        _write_history(img, px, "Apply Layer Mask")
+        if layer.mask_enabled:      # into every frame of an animated layer
+            mask = lc.mask_values(pixel_io.read(mask_img).reshape(h, w, 4))
+            for uid in layer.frame_uids():
+                frame_img = find_image(uid)
+                if frame_img is not None:
+                    px = pixel_io.read(frame_img).reshape(h, w, 4)
+                    _write_history(frame_img, lc.bake_layer(px, 1.0, mask), "Apply Layer Mask")
         _orphan(layer.mask)
         layer.mask = ""
         stack.edit_mask = False
@@ -1131,9 +1127,10 @@ def apply_mask(target, index=None):
 
 # ---- merging --------------------------------------------------------------------------
 
-def _layer_pixels(layer, w, h, baked=True):
-    """``(h, w, 4)`` of a layer, its opacity and (enabled) mask applied when ``baked``."""
-    img = find_image(layer.uid)
+def _layer_pixels(layer, w, h, baked=True, uid=None):
+    """``(h, w, 4)`` of a layer (``uid``: one of its frames), its opacity and (enabled) mask
+    applied when ``baked``."""
+    img = find_image(uid or layer.uid)
     if img is None:
         return None
     px = pixel_io.read(img).reshape(h, w, 4)
@@ -1149,7 +1146,7 @@ def _layer_pixels(layer, w, h, baked=True):
 
 def _drop(stack, index):
     layer = stack.layers.pop(index)
-    for uid in (layer.uid, layer.mask):
+    for uid in (*layer.frame_uids(), layer.mask):
         if uid:
             _orphan(uid)
     return layer
@@ -1167,6 +1164,10 @@ def merge_down(target, index=None):
         set_warning("Nothing below to merge into")
         return
     upper, lower = stack.layers[index], stack.layers[lower_index]
+    if upper.animated or lower.animated:
+        set_warning("Animated layers are not merged down (it would lose frames): copy the frame as a "
+                    "layer, or make the layer still first")
+        return
     if lower.locked:
         set_warning(f"Layer '{lower.name}' is locked")
         return
@@ -1224,6 +1225,9 @@ def merge_visible(target, discard_hidden=False):
         if keep.mask:
             _orphan(keep.mask)
         keep.mask, keep.opacity, keep.blend = "", 1.0, 'MIX'
+        for uid in keep.frames:           # the merged frame is all that is left of an animation
+            _orphan(uid)
+        keep.frames, keep.tiles = [], 0
         for i in reversed(range(len(stack.layers))):
             layer = stack.layers[i]
             if layer is keep:
@@ -1256,6 +1260,230 @@ def apply_layers(target):
         invalidate()
         _push_now("Apply Layers")
     set_status("Layers applied: the texture holds the merged result")
+
+
+# ---------------------------------------------------------------------------
+# Animated layers (N x N tiled animations: one image per frame)
+# ---------------------------------------------------------------------------
+
+def _mark_frames(layer):
+    """Every frame image of ``layer`` carries what it is (``ANIM_KEY`` "4x4", its index,
+    the layer's uid) -- like the uid, on the image itself; a still layer's image none."""
+    _mark_frames_with(layer, find_image)
+
+
+def _mark_frames_with(layer, resolve):
+    for k, uid in enumerate(layer.frame_uids()):
+        img = resolve(uid)
+        if img is None or is_protected(img):
+            continue
+        try:
+            if layer.animated:
+                label = layer.anim_label()
+                if img.get(ANIM_KEY) != label:
+                    img[ANIM_KEY] = label
+                if img.get(FRAME_KEY) != k:
+                    img[FRAME_KEY] = k
+                if img.get(FRAME_OF_KEY) != layer.uid:
+                    img[FRAME_OF_KEY] = layer.uid
+            else:
+                for key in (ANIM_KEY, FRAME_KEY, FRAME_OF_KEY):
+                    if key in img:
+                        del img[key]
+        except Exception:
+            pass
+
+
+def set_animation(target, index, tiles):
+    """Make layer ``index`` an N x N tiled animation (``tiles`` N; frames added are copies
+    of its last frame, frames past the new count are dropped -- kept for undo), or a still
+    layer again (``tiles`` < 2: the frame shown now stays)."""
+    stack = load(target)
+    if stack is None or not 0 <= index < len(stack):
+        return
+    layer = stack.layers[index]
+    if layer.locked:
+        set_warning(f"Layer '{layer.name}' is locked")
+        return
+    tiles = int(tiles) if int(tiles) >= 2 else 0
+    if tiles == (layer.tiles if layer.animated else 0):
+        return
+    w, h = target.size
+    with _Op():
+        uids = layer.frame_uids()
+        if tiles == 0:
+            shown = stack.shown_uid(layer)
+            base, frame_img = find_image(layer.uid), find_image(shown)
+            if shown != layer.uid and base is not None and frame_img is not None:
+                _write_history(base, pixel_io.read(frame_img), "Make Layer Still")
+            for uid in layer.frames:
+                _orphan(uid)
+            layer.frames, layer.tiles = [], 0
+            message = f"'{layer.name}' is a still layer again"
+        else:
+            count = ls.tile_count(tiles)
+            if count > len(uids):
+                src = find_image(uids[-1])
+                pixels = pixel_io.read(src) if src is not None and tuple(src.size) == (w, h) else None
+                for k in range(len(uids), count):
+                    img = _new_image(target, stack, _frame_name(target, layer.name, k), pixels=pixels)
+                    uids.append(uid_of(img))
+            else:
+                for uid in uids[count:]:
+                    _orphan(uid)
+                uids = uids[:count]
+            layer.frames, layer.tiles = uids[1:], tiles
+            message = f"'{layer.name}' is a {tiles} x {tiles} animation ({count} frames)"
+        _mark_frames(layer)
+        stack.frame %= stack.frame_count()
+        _frames[stack.uid] = stack.frame
+        _commit(target, stack, "Animate Layer" if tiles else "Make Layer Still")
+    set_status(message)
+
+
+def frame_info(target):
+    """``(frame shown, frame count, fps)`` of ``target``'s animation, or None without one."""
+    stack = peek(target)
+    if stack is None or not stack.animated():
+        return None
+    return stack.frame, stack.frame_count(), stack.fps
+
+
+def set_frame(target, frame, store=True):
+    """Show animation frame ``frame`` (wrapped) of ``target``: every animated layer shows
+    its frame, painting goes there. ``store``: also into the file (not while playing).
+    True when the texture has an animation."""
+    stack = peek(target)
+    if stack is None or not stack.animated():
+        return False
+    frame = int(frame) % stack.frame_count()
+    _frames[stack.uid] = frame
+    stack.frame = frame
+    if store:
+        storage.set_frame(target, frame)
+    with _Op():
+        remerge(target)
+    try:
+        follow_focus(target)          # an editor showing a frame shows the new one
+    except Exception:
+        pass
+    return True
+
+
+def set_fps(target, fps):
+    stack = peek(target)
+    if stack is None:
+        return
+    fps = max(1, min(ls.MAX_FPS, int(round(fps))))
+    storage.set_frame(target, stack.frame, fps)
+    _peek.pop(_key(target), None)
+
+
+def _frame_label(stack, layer):
+    return f"frame {layer.frame_uids().index(stack.shown_uid(layer)) + 1}" if layer.animated else ""
+
+
+def copy_frame(target, index=None):
+    """The frame of an animated layer shown now as a new still layer above it."""
+    stack = load(target)
+    if stack is None or not stack.can_add():
+        set_warning("No room for another layer")
+        return
+    index = stack.active if index is None else index
+    src = stack.layers[index]
+    if not src.animated:
+        set_warning(f"'{src.name}' is not animated: use Duplicate")
+        return
+    _duplicate(target, stack, index, frames=False)
+
+
+def duplicate_layer(target, index=None, frames=True):
+    """A copy of the layer above it; of an animated layer with every frame (``frames``),
+    else only the frame shown now, as a still layer."""
+    stack = load(target)
+    if stack is None or not stack.can_add():
+        return
+    index = stack.active if index is None else index
+    _duplicate(target, stack, index, frames)
+
+
+def _duplicate(target, stack, index, frames):
+    src = stack.layers[index]
+    uids = src.frame_uids() if (frames and src.animated) else [stack.shown_uid(src)]
+    sources = [find_image(uid) for uid in uids]
+    if any(img is None for img in sources):
+        set_error("The layer's image is missing")
+        return
+    still_frame = not frames and src.animated
+    with _Op():
+        suffix = _frame_label(stack, src) if still_frame else "copy"
+        name = stack.unique_name(f"{src.name} {suffix}")
+        new_uids = []
+        for k, img in enumerate(sources):
+            copy = _new_image(target, stack, _frame_name(target, name, k), pixels=pixel_io.read(img))
+            new_uids.append(uid_of(copy))
+        layer = Layer(uid=new_uids[0], name=name, opacity=src.opacity, blend=src.blend,
+                      visible=src.visible, mask_enabled=src.mask_enabled)
+        if len(new_uids) > 1:
+            layer.frames, layer.tiles = new_uids[1:], src.tiles
+        mask_img = find_image(src.mask) if src.mask else None
+        if mask_img is not None:
+            m = _new_image(target, stack, _image_name(target, name, True), pixels=pixel_io.read(mask_img),
+                           fill=(1.0, 1.0, 1.0, 1.0))
+            layer.mask = uid_of(m)
+        stack.insert(layer, index + 1)
+        _mark_frames(layer)
+        _commit(target, stack, "Copy Frame" if still_frame else "Duplicate Layer")
+    if still_frame:
+        set_status(f"The {_frame_label(stack, src)} of '{src.name}' is the new layer '{name}'")
+    else:
+        set_status(f"Duplicated '{src.name}'" + (f" with its {len(new_uids)} frames" if len(new_uids) > 1 else ""))
+
+
+def sheet_pixels(frames, tiles, w, h):
+    """The frames (``(h, w, 4)`` each, frame 0 first) as one N x N sheet ``(N h, N w, 4)``:
+    left to right, top to bottom (rows of Blender's pixels go bottom-up)."""
+    sheet = np.zeros((tiles * h, tiles * w, 4), dtype=np.float32)
+    for k, px in enumerate(frames[:tiles * tiles]):
+        col, row = k % tiles, k // tiles
+        y0 = (tiles - 1 - row) * h
+        sheet[y0:y0 + h, col * w:(col + 1) * w] = px
+    return sheet
+
+
+def export_layer(target, index=None):
+    """A new image (not a layer) of the layer's pixels -- of an animated layer the sprite
+    sheet: its frames as N x N tiles. Save it with Image > Save As."""
+    stack = peek(target)
+    if stack is None:
+        return None
+    index = stack.active if index is None or not 0 <= index < len(stack) else index
+    layer = stack.layers[index]
+    w, h = target.size
+    frames = []
+    for uid in layer.frame_uids():
+        img = find_image(uid)
+        if img is None or tuple(img.size) != (w, h):
+            set_error(f"An image of '{layer.name}' is missing")
+            return None
+        frames.append(pixel_io.read(img).reshape(h, w, 4))
+    if layer.animated:
+        pixels, (ew, eh), what = sheet_pixels(frames, layer.tiles, w, h), (w * layer.tiles, h * layer.tiles), "sheet"
+    else:
+        pixels, (ew, eh), what = frames[0], (w, h), "export"
+    out = bpy.data.images.new(f"{target.name}.{layer.name}.{what}", ew, eh, alpha=True,
+                              float_buffer=bool(target.is_float))
+    try:
+        out.colorspace_settings.name = target.colorspace_settings.name
+    except Exception:
+        pass
+    out.pixels.foreach_set(np.ascontiguousarray(pixels, dtype=np.float32).reshape(-1))
+    out.update()
+    if layer.animated:
+        out[ANIM_KEY] = layer.anim_label()   # a sheet, not a layer: no uid / owner
+    set_status(f"Exported '{layer.name}' as the image '{out.name}' ({ew} x {eh}"
+               + (f", {layer.tiles} x {layer.tiles} frames" if layer.animated else "") + "): Image > Save As writes it")
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1519,7 +1747,7 @@ def pack_layers(target):
         return result
     pixel_io.flush()
     for layer in stack.layers:
-        for uid, kind in ((layer.uid, 'layers'), (layer.mask, 'masks')):
+        for uid, kind in [(u, 'layers') for u in layer.frame_uids()] + [(layer.mask, 'masks')]:
             img = find_image(uid) if uid else None
             if img is None:
                 continue
@@ -1577,6 +1805,11 @@ def register():
 
 def unregister():
     pixel_io.set_upload_listener(None)
+    try:
+        from . import animation
+        animation.stop()              # no timer left behind (disable / reload)
+    except Exception:
+        pass
     for attr, fn in _HANDLERS:
         handlers = getattr(bpy.app.handlers, attr)
         for h in list(handlers):
@@ -1614,6 +1847,15 @@ ACTIONS = (   # (id, label, description)
     ('REFRESH', "Refresh", "Merge the layers into the texture again"),
     ('FOCUS', "Show Layer Image",
      "Paint on this layer and show its own image in the Image Editor (again: the texture)"),
+    ('DUPLICATE_FRAME', "Duplicate Frame", "Copy the frame of the animated layer shown now as a still layer"),
+    ('COPY_FRAME', "Copy Frame as Layer", "The frame of the animated layer shown now as a new still layer"),
+    ('EXPORT', "Export Layer",
+     "A new image of the layer's pixels (an animated layer: its frames as an N x N sprite sheet)"),
+    ('ANIM_STILL', "Make Still", "The animated layer becomes a still layer (the frame shown now stays)"),
+    *((f'ANIM_{n}', f"Animate {n} x {n}", f"Make the layer a {n} x {n} tiled animation ({n * n} frames)")
+      for n in ls.TILE_CHOICES),
+    ('NEXT_FRAME', "Next Frame", "Show the next animation frame"),
+    ('PREV_FRAME', "Previous Frame", "Show the previous animation frame"),
 )
 
 
@@ -1650,6 +1892,18 @@ def _run(target, action, index=None):
         index = stack.active
     if action == 'DUPLICATE':
         duplicate_layer(target, index)
+    elif action == 'DUPLICATE_FRAME':
+        duplicate_layer(target, index, frames=False)
+    elif action == 'COPY_FRAME':
+        copy_frame(target, index)
+    elif action == 'EXPORT':
+        export_layer(target, index)
+    elif action == 'ANIM_STILL':
+        set_animation(target, index, 0)
+    elif action.startswith('ANIM_') and action[5:].isdigit():
+        set_animation(target, index, int(action[5:]))
+    elif action in ('NEXT_FRAME', 'PREV_FRAME'):
+        set_frame(target, stack.frame + (1 if action == 'NEXT_FRAME' else -1))
     elif action == 'DELETE':
         delete_layer(target, index)
     elif action in ('UP', 'DOWN'):
@@ -1740,10 +1994,16 @@ def bundle(img):
     base = {'bundle': target.name, 'bundle_uid': stack.uid}
     members = [(target, dict(base, role='composite', stack=stack.to_json()))]
     for layer in stack.layers:
-        for uid, role in ((layer.uid, 'layer'), (layer.mask, 'mask')):
+        entries = [(layer.uid, 'layer', 0)] + [(uid, 'frame', k) for k, uid in enumerate(layer.frames, 1)]
+        if layer.mask:
+            entries.append((layer.mask, 'mask', 0))
+        for uid, role, frame in entries:
             member = find_image(uid) if uid else None
             if member is not None:
-                members.append((member, dict(base, role=role, uid=uid, layer=layer.name)))
+                meta = dict(base, role=role, uid=uid, layer=layer.name)
+                if role == 'frame':
+                    meta['frame'] = frame
+                members.append((member, meta))
     return target, members
 
 
@@ -1796,8 +2056,12 @@ def install_stack(target, stack_json, stack_uid):
     if new is not None:
         new.uid = stack_uid
         storage.write(target, new, find_image)
+        for layer in new.layers:          # the restored frame images say what they are again
+            if layer.animated:
+                _mark_frames(layer)
     _peek.pop(_key(target), None)
     _selection.pop(stack_uid, None)
+    _frames.pop(stack_uid, None)
     refresh(target)
 
 
@@ -1862,18 +2126,24 @@ def repair():
             target[UID_KEY] = stack.uid
         taken[stack.uid] = target
         resolved = {}
+        frame_refs = storage.frame_images(target)
         for i, layer in enumerate(stack.layers):
             pointers = refs[i] if i < len(refs) else (None, None)
-            for is_mask in (False, True):
-                uid = layer.mask if is_mask else layer.uid
-                pointer = pointers[1 if is_mask else 0]
+            frame_pointers = frame_refs[i] if i < len(frame_refs) else []
+            # (kind, frame index, uid, pointer): the layer's image, its mask, its frames
+            members = [('layer', 0, layer.uid, pointers[0]), ('mask', 0, layer.mask, pointers[1])]
+            members += [('frame', k, uid, frame_pointers[k - 1] if k - 1 < len(frame_pointers) else None)
+                        for k, uid in enumerate(layer.frames, 1)]
+            for kind, k, uid, pointer in members:
+                is_mask = kind == 'mask'
                 if is_mask and not uid and pointer is None:
                     continue
                 img = pointer if pointer is not None else (find_image(uid) if uid else None)
                 if img is None:
                     continue                               # missing: the merge reports it
                 if img is target or _key(img) in claimed:  # shared with another layer / texture
-                    img = _copy_member(target, stack, img, layer.name, is_mask)
+                    name = f"{layer.name}.f{k}" if kind == 'frame' else layer.name
+                    img = _copy_member(target, stack, img, name, is_mask)
                     new_uid = uid_of(img)
                     copied += 1
                 elif uid and taken.get(uid, img) is img:
@@ -1892,11 +2162,15 @@ def repair():
                 if new_uid != uid:
                     if is_mask:
                         layer.mask = new_uid
+                    elif kind == 'frame':
+                        layer.frames[k - 1] = new_uid
                     else:
                         layer.uid = new_uid
                     changed = True
                 if pointer is not img:
                     changed = True
+            if layer.animated:
+                _mark_frames_with(layer, lambda u: resolved.get(u) or find_image(u))
         if changed:
             storage.write(target, stack, lambda u: resolved[u] if u in resolved else find_image(u))
     renamed = 0
@@ -1952,11 +2226,13 @@ def on_user_rename(target, ref):
     if storage.writing() or not _raw(target):
         return
     name = " ".join(str(ref.name or "").split())[:40]
-    for uid, mask in ((ref.uid, False), (ref.mask_uid, True)):
+    names = [(ref.uid, _image_name(target, name)), (ref.mask_uid, _image_name(target, name, True))]
+    names += [(f.uid, _frame_name(target, name, k)) for k, f in enumerate(getattr(ref, 'frames', ()), 1)]
+    for uid, new_name in names:
         img = find_image(uid) if uid else None
         if img is not None and name:
             try:
-                img.name = _image_name(target, name, mask)
+                img.name = new_name
                 _index[uid] = img.name
             except Exception:
                 pass
@@ -2074,7 +2350,7 @@ def focus_layer(target, index=None):
         return
     index = stack.active if index is None or not 0 <= index < len(stack) else index
     layer = stack.layers[index]
-    img = find_image(layer.uid)
+    img = find_image(stack.shown_uid(layer))
     if img is None:
         set_error(f"The image of '{layer.name}' is missing")
         return

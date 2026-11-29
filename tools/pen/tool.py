@@ -33,6 +33,7 @@ from .. import pickers
 from ...model import tertiary_color
 from .actions.backup import BackupActions
 from .actions.brushes import BrushesActions
+from .actions.tool_slots import ToolSlotActions
 from .actions.custom_brushes import CustomBrushActions
 from .actions.colors import ColorActions
 from .actions.extras import ExtrasActions
@@ -73,7 +74,7 @@ def _side_insets(area, region):
 
 class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, WindowActions, MaskActions,
                  ExtrasActions, BrushesActions, CustomBrushActions, BackupActions, LayerActions,
-                 ToolFrame):
+                 ToolSlotActions, ToolFrame):
     label = "Pen Bar"
     is_global = True
     screen_space = True
@@ -104,9 +105,11 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_brushes_panel':   False,  # the Special window (special brushes + Filling) is shown
         'pen_brushes_locked':  False,
         'pen_brushes_log':     False,  # the Special window's status line (its log button)
-        'pen_brushes_expanded': False,  # the Special window's settings section is shown
+        'pen_toolsettings_panel': False,  # the Tool Settings window is shown
+        'pen_toolsettings_locked': False,
         'brushes_last':        None,   # the special brush last selected
-        'special_shown':       None,   # the tool the Special window shows the settings of (last tapped)
+        'special_shown':       None,   # a Filling tool tapped in the Special window: Tool Settings shows it ...
+        'special_shown_at':    None,   # ... while this tool stays selected
         'brushes_return':      None,   # the main tool to go back to when the special brush is tapped again
         'pen_help_panel':    False,  # the Help window (the pen menu's '?'): while open, the hovered control is explained
         'pen_help_locked':   False,
@@ -116,6 +119,9 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_layers_panel':    False,  # the Layers window (texture layers, layers/) is shown
         'pen_layers_locked':   False,
         'pen_layers_scroll':   0,      # Layers window: rows scrolled past at the top of the list
+        'pen_layers_rows':     None,   # Layers window: rows shown at most (its bottom bar; None = 8)
+        'pen_animation_panel': False,  # the Animation window (animated layers) is shown
+        'pen_animation_locked': False,
         'pen_brushlib_panel':  False,  # the Brushes window (custom brushes, brushes/) is shown
         'pen_brushlib_locked': False,
         'pen_brushlib_page':   0,      # Brushes window: page of the custom brushes
@@ -147,9 +153,10 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_mask_panel', 'pen_mask_locked', 'pen_view_panel', 'pen_view_locked',
                         'pen_view_autofit', 'pen_view_compact', 'pen_help_panel', 'pen_help_locked',
                         'pen_settings_panel', 'pen_settings_locked', 'pen_library_panel', 'pen_library_locked',
-                        'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log', 'pen_brushes_expanded',
-                        'brushes_last', 'special_shown',
-                        'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked',
+                        'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log',
+                        'pen_toolsettings_panel', 'pen_toolsettings_locked', 'brushes_last',
+                        'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked', 'pen_layers_rows',
+                        'pen_animation_panel', 'pen_animation_locked',
                         'pen_log_panel', 'pen_log_locked', 'pen_log_channel',
                         'pen_brushlib_panel', 'pen_brushlib_locked', 'pen_brushedit_panel', 'pen_brushedit_locked',
                         'pen_brushedit_tab', 'pen_brushlib_tools_open',
@@ -163,9 +170,11 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                    'pen_view_panel', 'pen_view_locked', 'pen_view_autofit',
                    'pen_view_compact', 'pen_settings_panel', 'pen_settings_locked',
                    'pen_library_panel', 'pen_library_locked',
-                   'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log', 'pen_brushes_expanded',
+                   'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log',
+                   'pen_toolsettings_panel', 'pen_toolsettings_locked',
                    'pen_backup_panel', 'pen_backup_locked', 'pen_help_panel', 'pen_help_locked',
-                   'pen_layers_panel', 'pen_layers_locked', 'pen_log_panel', 'pen_log_locked',
+                   'pen_layers_panel', 'pen_layers_locked', 'pen_layers_rows',
+                   'pen_animation_panel', 'pen_animation_locked', 'pen_log_panel', 'pen_log_locked',
                    'pen_log_channel', 'pen_brushlib_panel', 'pen_brushlib_locked',
                    'pen_brushedit_panel', 'pen_brushedit_locked',
                    *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')))

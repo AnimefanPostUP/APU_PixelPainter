@@ -185,6 +185,7 @@ class BackupMenu:
         status = TextBlock(lambda: [_fit(a.get_state('pen_backup_status') or DEFAULT_STATUS, 58)],
                            size=9.0, width=PAGE_WIDTH)
         self._current_cache = (-1.0, ("", set(), set()))
+        self._memos = {}       # name -> (key, value): see _memo
         self.content = Column([program, show, saves, images, options, status], gap=8.0)
 
     # ---- program ---------------------------------------------------------------------
@@ -252,8 +253,30 @@ class BackupMenu:
         self._current_cache = (now, value)
         return value
 
+    def _memo(self, name, key, compute):
+        """``compute()`` once per ``key`` (the window's lines and buttons ask for the same
+        lists dozens of times per frame)."""
+        hit = self._memos.get(name)
+        if hit is not None and hit[0] == key:
+            return hit[1]
+        value = compute()
+        self._memos[name] = (key, value)
+        return value
+
+    def _view_key(self):
+        """What the shown lists depend on: the saves (re-read lists are new objects), the
+        tab, the chosen day / save and, on *Current*, the current object's textures."""
+        saves = self.a.backup_saves()
+        tab = self.tab()
+        current = id(self._current()[1]) if tab == 'CURRENT' else None
+        return (id(saves), len(saves), tab, self.a.get_state('pen_backup_day'),
+                self.a.get_state('pen_backup_save'), current)
+
     def _saves(self):
         """The saves the chosen tab shows, newest first."""
+        return self._memo('saves', self._view_key(), self._compute_saves)
+
+    def _compute_saves(self):
         saves = self.a.backup_saves()
         tab = self.tab()
         if tab == 'DAY':
@@ -268,6 +291,9 @@ class BackupMenu:
         """The rows of ``save`` the chosen tab shows (*Current*: the object's textures)."""
         if save is None:
             return []
+        return self._memo(f"rows {save.get('id')}", self._view_key(), lambda: self._compute_rows(save))
+
+    def _compute_rows(self, save):
         if self.tab() == 'CURRENT':
             _name, names, uids = self._current()
             return views.matching_rows(save, names, uids)

@@ -40,12 +40,27 @@ class _Pixels:
         self.img.is_dirty = True
 
 
+class FakeFrameRef(SimpleNamespace):
+    def __init__(self):
+        super().__init__(uid="", image=None)
+
+
+class FakeFrameRefs(list):
+    def add(self):
+        ref = FakeFrameRef()
+        self.append(ref)
+        return ref
+
+    def remove(self, index):
+        del self[index]
+
+
 class FakeRef(SimpleNamespace):
     """A layer of the property group (``layers/properties.py``)."""
 
     def __init__(self):
         super().__init__(uid="", name="", image=None, opacity=1.0, blend='MIX', visible=True, locked=False,
-                         mask_uid="", mask=None, mask_enabled=True)
+                         mask_uid="", mask=None, mask_enabled=True, tiles=0, frames=FakeFrameRefs())
 
 
 class FakeRefs(list):
@@ -62,7 +77,8 @@ class FakeStackGroup(SimpleNamespace):
     """``Image.pixel_painter_stack``."""
 
     def __init__(self):
-        super().__init__(version=0, uid="", active=0, edit_mask=False, revision=0, layers=FakeRefs())
+        super().__init__(version=0, uid="", active=0, edit_mask=False, revision=0, layers=FakeRefs(),
+                         frame=0, fps=8)
 
 
 class FakeImage(dict):
@@ -152,6 +168,10 @@ class FakeTimers:
     def is_registered(self, fn):
         return fn in self.fns
 
+    def unregister(self, fn):
+        if fn in self.fns:
+            self.fns.remove(fn)
+
     def run_all(self):
         """Run every registered timer once (re-scheduling ignored)."""
         while self.fns:
@@ -222,6 +242,7 @@ class LayerServiceTest(unittest.TestCase):
         self.service._index_count[0] = -1
         self.service._peek.clear()
         self.service._selection.clear()
+        self.service._frames.clear()
         self.service.invalidate()
         self.history.clear()
         self.pushes.clear()
@@ -1221,6 +1242,159 @@ class LayerServiceTest(unittest.TestCase):
             self.assertEqual(sent, [painted.name])
         finally:
             self.backup.active_images = old
+
+    # ---- animated layers ---------------------------------------------------------------
+
+    def _animated(self, tiles=2):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (1.0, 0.0, 0.0, 1.0))
+        self.service.set_animation(self.tex, 1, tiles)
+        return self.service.peek(self.tex).layers[1]
+
+    def test_animate_a_layer_makes_frames(self):
+        layer = self._animated(2)
+        self.assertTrue(layer.animated)
+        self.assertEqual(layer.frame_count, 4)
+        frames = [self.service.find_image(u) for u in layer.frame_uids()]
+        self.assertTrue(all(img is not None for img in frames))
+        for k, img in enumerate(frames):                   # like the uid: on the image itself
+            self.assertEqual(img[self.service.ANIM_KEY], "2x2")
+            self.assertEqual(img[self.service.FRAME_KEY], k)
+            self.assertEqual(img[self.service.FRAME_OF_KEY], layer.uid)
+            self.assertTrue(img.use_fake_user)
+            np.testing.assert_allclose(img.view()[0, 0], (1.0, 0.0, 0.0, 1.0))   # copies of the frame
+        self.assertEqual(len(self.tex.pixel_painter_stack.layers[1].frames), 3)   # real references
+        self.assertIs(self.tex.pixel_painter_stack.layers[1].frames[0].image, frames[1])
+
+    def test_frames_show_and_paint(self):
+        layer = self._animated(2)
+        self.assertTrue(self.service.set_frame(self.tex, 2))
+        painted = self.target_paint_image()
+        self.assertIs(painted, self.service.find_image(layer.frames[1]))      # frame 2: painting goes there
+        self.paint(painted, 0, 0, (0.0, 1.0, 0.0, 1.0))
+        np.testing.assert_allclose(self.tex.view()[0, 0], (0.0, 1.0, 0.0, 1.0), atol=1e-6)
+        self.service.set_frame(self.tex, 0)
+        np.testing.assert_allclose(self.tex.view()[0, 0], (1.0, 0.0, 0.0, 1.0), atol=1e-6)
+        self.assertEqual(self.service.frame_info(self.tex), (0, 4, 8))
+        self.service.set_frame(self.tex, 5)                                  # wraps around
+        self.assertEqual(self.service.frame_info(self.tex)[0], 1)
+        self.service.set_fps(self.tex, 12)
+        self.assertEqual(self.service.frame_info(self.tex)[2], 12)
+        self.assertEqual(self.tex.pixel_painter_stack.frame, 1)               # stored in the file
+
+    def test_layer_of_a_frame_image(self):
+        layer = self._animated(2)
+        frame_img = self.service.find_image(layer.frames[2])
+        target, _stack, index, is_mask = self.service.layer_of(frame_img)
+        self.assertEqual((target, index, is_mask), (self.tex, 1, False))
+        self.assertIs(self.service.composite_of(frame_img), self.tex)
+
+    def test_still_again_keeps_the_frame_shown(self):
+        layer = self._animated(2)
+        self.service.set_frame(self.tex, 3)
+        self.paint(self.target_paint_image(), 0, 0, (0.0, 0.0, 1.0, 1.0))
+        dropped = [self.service.find_image(u) for u in layer.frames]
+        self.service.set_animation(self.tex, 1, 0)
+        still = self.service.peek(self.tex).layers[1]
+        self.assertFalse(still.animated)
+        np.testing.assert_allclose(self.service.find_image(still.uid).view()[0, 0], (0.0, 0.0, 1.0, 1.0))
+        self.assertTrue(all(not img.use_fake_user for img in dropped))    # orphaned, kept for undo
+        self.assertNotIn(self.service.ANIM_KEY, self.service.find_image(still.uid))
+
+    def test_more_and_fewer_frames(self):
+        layer = self._animated(2)
+        self.service.set_animation(self.tex, 1, 3)
+        grown = self.service.peek(self.tex).layers[1]
+        self.assertEqual(grown.frame_count, 9)
+        self.assertEqual(grown.frame_uids()[:4], layer.frame_uids())          # the old frames stay
+        self.service.set_animation(self.tex, 1, 2)
+        self.assertEqual(self.service.peek(self.tex).layers[1].frame_uids(), layer.frame_uids())
+
+    def test_duplicate_animation_or_frame(self):
+        layer = self._animated(2)
+        self.service.set_frame(self.tex, 1)
+        self.paint(self.target_paint_image(), 1, 1, (0.0, 1.0, 0.0, 1.0))
+        self.service.run(self.tex, 'DUPLICATE', 1)
+        stack = self.service.peek(self.tex)
+        copy = stack.layers[2]
+        self.assertTrue(copy.animated)
+        self.assertEqual(copy.frame_count, 4)
+        self.assertTrue(set(copy.frame_uids()).isdisjoint(layer.frame_uids()))
+        self.service.run(self.tex, 'DUPLICATE_FRAME', 1)
+        frame_copy = self.service.peek(self.tex).layers[2]
+        self.assertFalse(frame_copy.animated)
+        np.testing.assert_allclose(self.service.find_image(frame_copy.uid).view()[1, 1], (0.0, 1.0, 0.0, 1.0))
+        self.service.run(self.tex, 'COPY_FRAME', 1)
+        self.assertIn("frame 2", self.service.peek(self.tex).layers[2].name)
+
+    def test_export_sprite_sheet(self):
+        layer = self._animated(2)
+        for k in range(4):
+            self.service.set_frame(self.tex, k)
+            self.paint(self.target_paint_image(), 0, 0, (k / 4.0, 0.0, 0.0, 1.0))
+        sheet = self.service.export_layer(self.tex, 1)
+        self.assertEqual(sheet.size, (8, 6))
+        self.assertEqual(sheet[self.service.ANIM_KEY], "2x2")
+        self.assertNotIn(self.service.UID_KEY, sheet)                      # a plain image, no layer
+        px = sheet.view()
+        # frame 0 top left, 1 top right, 2 bottom left, 3 bottom right (rows go bottom-up)
+        self.assertAlmostEqual(px[3, 0, 0], 0.0)
+        self.assertAlmostEqual(px[3, 4, 0], 0.25)
+        self.assertAlmostEqual(px[0, 0, 0], 0.5)
+        self.assertAlmostEqual(px[0, 4, 0], 0.75)
+
+    def test_delete_and_merges_with_animation(self):
+        layer = self._animated(2)
+        self.service.merge_down(self.tex, 1)                              # refused: would lose frames
+        self.assertEqual(len(self.service.peek(self.tex)), 2)
+        frames = [self.service.find_image(u) for u in layer.frames]
+        self.service.delete_layer(self.tex, 1)
+        self.assertTrue(all(not img.use_fake_user for img in frames))
+
+    def test_backup_bundle_has_the_frames(self):
+        layer = self._animated(2)
+        _target, members = self.service.bundle(self.tex)
+        roles = [(meta['role'], meta.get('frame')) for _img, meta in members]
+        self.assertEqual(roles.count(('frame', 1)), 1)
+        self.assertEqual(sum(1 for r, _f in roles if r == 'frame'), 3)
+        save = self._write_save()
+        restored, errors = self.restore.restore(save['id'], "Tex", as_copy=True)
+        self.assertEqual(errors, [])
+        copy_layer = self.service.peek(restored[0]).layers[1]
+        self.assertTrue(copy_layer.animated)
+        self.assertTrue(set(copy_layer.frame_uids()).isdisjoint(layer.frame_uids()))
+        for k, uid in enumerate(copy_layer.frame_uids()):
+            img = self.service.find_image(uid)
+            self.assertEqual(img[self.service.FRAME_KEY], k)
+            self.assertEqual(img[self.service.FRAME_OF_KEY], copy_layer.uid)
+
+    def test_playback_steps_the_frame(self):
+        animation = importlib.import_module(f'{_PACKAGE}.layers.animation')
+        self._animated(2)
+        self.service.set_frame(self.tex, 0)
+        timers = self.bpy.app.timers
+        self.assertTrue(animation.play(self.tex))
+        self.assertTrue(animation.playing(self.tex))
+        tick = timers.fns[-1]
+        self.assertAlmostEqual(tick(), 1.0 / 8)              # the next tick after 1 / fps
+        self.assertEqual(self.service.frame_info(self.tex)[0], 1)
+        tick()
+        self.assertEqual(self.service.frame_info(self.tex)[0], 2)
+        self.assertEqual(self.tex.pixel_painter_stack.frame, 0)   # not stored while playing ...
+        animation.stop()
+        self.assertFalse(animation.playing())
+        self.assertEqual(self.tex.pixel_painter_stack.frame, 2)   # ... but where it stopped
+        self.service.set_animation(self.tex, 1, 0)
+        animation.play(self.tex)
+        self.assertFalse(animation.playing())                # nothing animated: nothing plays
+
+    def test_repair_finds_a_lost_frame_reference(self):
+        layer = self._animated(2)
+        self.tex.pixel_painter_stack.layers[1].frames[1].image = None
+        self.service.repair()
+        self.assertIs(self.tex.pixel_painter_stack.layers[1].frames[1].image,
+                      self.service.find_image(layer.frames[1]))
 
     def test_failed_pack_is_reported(self):
         self.service.enable(self.tex)

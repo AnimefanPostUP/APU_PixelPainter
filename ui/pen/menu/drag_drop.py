@@ -1,5 +1,5 @@
-"""Drag & drop of colors and palettes between the pen menu's widgets, and the
-confirm dialog for deleting / replacing palettes.
+"""Drag & drop of colors, palettes and tools (into the tool slots) between the pen
+menu's widgets, and the confirm dialog for deleting / replacing palettes.
 """
 
 
@@ -46,6 +46,9 @@ class ColorDragDrop:
         if not self._removes(x, y, payload):
             return
         kind, value, (place, index) = payload
+        if place == 'slot':                       # a tool slot dragged off the menu: emptied
+            self.actions.set_tool_slot(index, None)
+            return
         if place == 'palette_color':
             self.actions.set_palette_slot(index, None)
         else:
@@ -54,9 +57,9 @@ class ColorDragDrop:
 
     def _removes(self, x, y, payload):
         """Released off the menu, the color selector and the windows: removes palette colors /
-        project palettes."""
+        project palettes / a tool slot's item."""
         origin = payload[2] or ('', None)
-        return origin[0] in ('palette_color', 'project') and self._pick_any(x, y) is None
+        return origin[0] in ('palette_color', 'project', 'slot') and self._pick_any(x, y) is None
 
     def _pick_any(self, x, y):
         """The top-most widget under ``(x, y)`` in any element (windows, menu, color selector)."""

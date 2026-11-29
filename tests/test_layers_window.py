@@ -63,6 +63,10 @@ class FakeActions:
     # what it calls
     def layer_run(self, action, index=None):
         self.calls.append((action, index))
+        field = {'VISIBLE': 'visible', 'LOCK': 'locked'}.get(action)
+        if field and self.stack is not None and index is not None:
+            layer = self.stack.layers[index]
+            setattr(layer, field, not getattr(layer, field))
 
     def layer_move(self, src, dst):
         self.calls.append(('MOVE', src, dst))
@@ -134,8 +138,8 @@ def build(count):
 class LayersWindowTest(unittest.TestCase):
     def test_popups_start_hidden(self):
         menu, _actions, _ = build(2)
-        self.assertEqual(len(menu.flyouts), 4)
-        self.assertEqual([f.visible for f in menu.flyouts], [False] * 4)
+        self.assertEqual(len(menu.flyouts), 6)
+        self.assertEqual([f.visible for f in menu.flyouts], [False] * 6)
 
     def test_without_layers_shows_enable(self):
         menu, actions, (w, h) = build(0)
@@ -332,3 +336,55 @@ class LayersWindowTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LayersSweepAndRowsTest(unittest.TestCase):
+    def test_drag_across_eyes_sets_them_alike(self):
+        menu, actions, _ = build(4)
+        actions.stack.layers[1].visible = False        # one already hidden
+        eye0, eye3 = menu.rows[0].children[0], menu.rows[3].children[0]
+        eye0.drag_begin(eye0.rect.cx, eye0.rect.cy)     # the top layer: hidden
+        for row in menu.rows[1:4]:
+            eye0.drag_update(eye0.rect.cx, row.rect.cy)
+        eye0.drag_update(eye0.rect.cx, menu.rows[0].rect.cy)   # back over the first: no toggle again
+        eye0.drag_end(0.0, eye3.rect.cy)
+        self.assertEqual([layer.visible for layer in actions.stack.layers], [False] * 4)
+        self.assertEqual(actions.calls.count(('VISIBLE', 1)), 0)   # was hidden already
+        self.assertIsNone(menu.sweep)
+
+    def test_tap_on_padlock_toggles_one(self):
+        menu, actions, _ = build(3)
+        lock = menu.rows[1].children[1]
+        lock.drag_begin(lock.rect.cx, lock.rect.cy)
+        lock.drag_end(lock.rect.cx, lock.rect.cy)
+        self.assertEqual([layer.locked for layer in actions.stack.layers], [False, True, False])
+
+    def test_bottom_bar_sets_the_rows(self):
+        menu, actions, (_w, h0) = build(12)
+        theme = kit.Theme()
+        self.assertEqual(menu.rows_shown(), win.MAX_ROWS)
+        self.assertTrue(menu.length_enabled())
+        step = theme.px(win.ROW_H + win.ROW_GAP)
+        menu.length_begin()
+        menu.length_drag(-3 * step, theme)              # down: longer
+        self.assertEqual(menu.rows_shown(), win.MAX_ROWS + 3)
+        menu.length_drag(-30 * step, theme)             # never past the layers
+        self.assertEqual(menu.rows_shown(), 12)
+        menu.length_end(False)
+        _w, h1 = menu.content.measure(theme)
+        self.assertGreater(h1, h0)
+        self.assertEqual(menu._max_offset(), 0)
+        self.assertEqual(sum(1 for row in menu.rows if row.visible), 12)
+        menu.length_begin()
+        menu.length_drag(30 * step, theme)              # up: shorter, down to the fewest
+        self.assertEqual(menu.rows_shown(), win.MIN_ROWS)
+        menu.length_end(True)                           # cancelled: back
+        self.assertEqual(menu.rows_shown(), 12)
+
+    def test_wheel_over_the_group(self):
+        menu, actions, _ = build(12)
+        name = menu.name_field.rect                     # above the rows, inside the group
+        event = types.SimpleNamespace(type='WHEELDOWNMOUSE', value='PRESS', x=name.cx, y=name.cy)
+        self.assertTrue(menu.content.on_key(event, None))
+        self.assertEqual(menu._offset(), 1)
+

@@ -72,6 +72,7 @@ class Overlay:
         self.hot = None              # interactive widget under the pointer
         self.pressed = None          # widget that received the current LMB press
         self.dragging = None         # draggable widget capturing the pointer
+        self.clip = None             # screen Rect (the region): widgets wholly outside are not drawn
         self.focus = None            # editing widget receiving the keyboard (TextField)
         self._press_seen = False
         self._last_frame = None
@@ -350,6 +351,7 @@ class Overlay:
             pressed=self.pressed,
             now=now,
             dt=dt,
+            clip=self.clip,
         )
 
     def draw(self, drag_layer=True):

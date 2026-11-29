@@ -61,14 +61,17 @@ ui/
     metrics.py         the dial's rings, arcs, sizes and tints
     style.py           the shared pen look (PenButton, DangerButton, PlainGroup, ...)
     menu/              PenBar's concerns: dial, flyouts, drag_drop, window_layout, readouts
-    widgets/           the dial's widgets: color, blend, falloff_field, grid_corner, window_ring;
-                       knob (the round slider of the Special window)
+    widgets/           the dial's widgets: color, blend, falloff_field, grid_corner, window_ring,
+                       tool_slots (the tool rings' slots, dragging tools in); knob (the round
+                       slider of the windows)
     help/              help mode: mode (HelpMode: hovered control, callout), window (the Help window's
                        options), texts
     windows/           frame (Window: move / lock / resize / extra corner button), parts, mask, view, settings,
-                       palettes, brushes (the Special window), curve (the curve windows), dialog (ConfirmDialog),
+                       palettes, brushes (the Special window), tool_settings (the tool's options),
+                       animation (animated layers), curve (the curve windows), dialog (ConfirmDialog),
                        shapes (window backgrounds), custom_brushes (Brushes + Brush Edit)
-    icons/             icon painters: menu, settings, palettes, windows, extras, brushes, custom_brushes
+    icons/             icon painters: menu, settings, palettes, windows, extras, brushes, custom_brushes,
+                       animation
   panels/              tool_settings (header / N-panel), settings_popup (tabbed settings popup)
   menus/               pie_menu (ToolPie / FalloffPie / FalloffPicker), native_menus (blend / mode
                        pies), selection_actions (buttons under the selection box)
@@ -83,7 +86,8 @@ native/                the C# backend (see below)
 backup/                texture backup: helper (separate process), protocol, store (stdlib only),
                        service (Blender side), restore -- see below
 layers/                texture layers: service (stacks on images, paint target, merging, handlers,
-                       ID repair), storage + properties (the Image.pixel_painter_stack group)
+                       ID repair, animated layers), storage + properties (the Image.pixel_painter_stack
+                       group), animation (playing a texture's animation: a timer)
 brushes/               custom brushes: service (active brush, live values, Save / Reset, swap of
                        shared values), storage (custom_brushes.json), icon_mode (an icon painted
                        with the real tools)
@@ -206,7 +210,7 @@ layout, hit-testing, hover/press/click, keyboard, animation, DPI scaling and dra
 
 | Module | Contents |
 |---|---|
-| `widget.py` | `Widget` base, `Row`, `Column`, `Grid`, `DrawContext` |
+| `widget.py` | `Widget` base, `Row`, `Column`, `Grid`, `DrawContext`. **Culling**: `DrawContext.clip` (a screen `Rect`; `Overlay.clip`, the pen UI sets the editor region) -- a leaf widget wholly outside it is not drawn (long lists); a container with `clips_children = True` narrows the clip to its own rect for its children (a scrolled list) |
 | `widgets.py` | `Label`, `Button`, `BubbleButton`, `RoundButton`, `DragBubble`, `ColorBubble` (old / new), `Panel` |
 | `radial.py` | `RadialMenu` (arc or explicit directions, `attach_below`, number keys) |
 | `form.py` | `Group` (titled, tinted block of controls), `Slider` (tap: value where it lands; drag: the radial slider), `IconButton` (painted icon + label), `TextBlock`, `Spacer` |
@@ -659,6 +663,25 @@ Tools that act on a whole *element* -- a UV island or a connected mesh part
   (`TINT_EXTRAS_*` in `ui/pen/metrics.py`).
 * Tests: `tests/test_extras.py` (curve, edge math, texel blending, AO placement).
 
+## Tool slots (`tools/pen/actions/tool_slots.py`, `ui/pen/widgets/tool_slots.py`)
+
+The pen menu's tool rings are slots (`ToolSlot`), each holding an *item*: a tool id, a
+custom brush id or a Filling tool (tapping it arms it), or nothing. State `pen_tool_slots`
+(in `LAYOUT_STATE`: saved per project, *Reset Pen UI* restores the main tools). Dragging
+(`ItemDrag`: payload `('tool', item, origin)`, preview `draw_item_drag`) from a slot onto
+another swaps them, off the menu empties it (`PenBar.drop` / `_removes`); the Special
+window's tools and the Brushes window's tiles (`DragButton`) drop their item into a slot
+(an item is in one slot at most). Tests: `tests/test_tool_slots.py`.
+
+## Tool Settings window (`ui/pen/windows/tool_settings.py`)
+
+The options of the tool last touched (`BrushesActions.settings_tool`: the selected tool,
+or a Filling tool tapped in the Special window while the selected tool stays the same --
+`special_shown` / `special_shown_at`), opened from the Special window's settings button and
+the Windows ring. Square buttons and `Knob`s in a `ColumnGrid` two cells high, filled
+column by column: options several tools share first. A tool without options says so; add
+a tool's options as items shown with `is_tool(<id>)`.
+
 ## Special window ("Brushes" in code: `tools/special/`, `ui/pen/windows/brushes.py`)
 
 The special brushes and the Filling tools (above), opened from the Windows ring. The brushes are ordinary
@@ -893,11 +916,40 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
   layer), actions in `tools/pen/actions/layers.py`; the operator
   `image.pixel_painter_layer` (`action`, `index`) and the N-panel block in
   `ui/operators/layers.py`. Actions by name: `layers.service.run` / `ACTIONS`.
+* **Animated layers** (`model/layer_stack.py`: `Layer.tiles` / `frames`, `LayerStack.frame` /
+  `fps`): a layer with `tiles` N is an N x N tiled animation. Every frame is an image of its
+  own at the texture's size (so painting, undo, packing and merging stay per image): frame
+  0 is the layer's image (`uid`), `frames` the uids of frames 1 .. N x N - 1, kept as real
+  ID references in the layer's `frames` collection (`PixelPainterFrameRef`). Frame images
+  carry the layer IDs plus `pixel_painter_anim` ("4x4"), `pixel_painter_frame` (index) and
+  `pixel_painter_frame_of` (the layer's uid). `LayerStack.shown_uid(layer)` -- the frame
+  shown (`frame % its frame count`) -- is what `_parts` merges, `paint_target` paints and the
+  thumbnails show; the merge cache holds every frame, so `set_frame` only re-merges. The
+  frame shown is session state (`_frames`, like `_selection`); `set_frame(store=True)` /
+  `animation.stop()` write it to the group without a new revision (`storage.set_frame`).
+  `set_animation` (`ANIM_<N>` / `ANIM_STILL`: new frames copy the last one; fewer frames /
+  still: dropped frames are orphaned, kept for undo -- still keeps the frame shown),
+  `duplicate_layer(frames=)` (`DUPLICATE` / `DUPLICATE_FRAME`), `copy_frame` (`COPY_FRAME`),
+  `export_layer` (`EXPORT`: a plain image -- an animated layer's `sheet_pixels`: frames left
+  to right, top to bottom). Merge Down refuses animated layers; Merge Visible / Flatten
+  keep the frame shown (the kept layer becomes still); Apply Mask bakes into every frame.
+  `repair` treats frames like layer / mask images (uids, owner, copies, lost references).
+  UI: the Layers window's per-layer *...* (`layer_flyout`), Duplicate's popup for animated
+  layers, the Animation window (`ui/pen/windows/animation.py`: previous / play / next, Frame
+  and FPS knobs, `FrameGrid` laid out like the sheet), the N-panel's animation rows.
+* **Layers window**: the bar on the window's bottom edge (`frame.LengthHandle`,
+  `WindowLayout._window(length=)`: `LayersMenu.length_begin / length_drag / length_end /
+  length_enabled`) sets the rows shown (`pen_layers_rows`, 3 .. `ROWS_LIMIT`); the wheel
+  scrolls over the whole layers group (`wheel_area`); an eye / padlock pressed and dragged
+  up / down sets every toggle it passes to the same state (`SweepToggle`, `sweep_begin` /
+  `sweep_over`).
 * Tests: `tests/test_layers.py` (stack, merging), `tests/test_layer_service.py` (the service
   against a fake `bpy` whose images have a fake property group: storage, migration, ID
-  repair, N-panel edits), `tests/test_layers_window.py` (the window without drawing). The
-  RNA side (update callbacks, ID references, save / reopen, undo, append twice, migration)
-  was checked in Blender 4.2 headless.
+  repair, N-panel edits, animated layers, playback), `tests/test_layers_window.py` (the
+  window without drawing: rows, sweeps, the bottom bar), `tests/test_animated_layers.py`
+  (frames in the model, bundles). The RNA side (update callbacks, ID references, save /
+  reopen, undo, append twice, migration; animated layers: frame references, save / reopen,
+  undo, the bundle) was checked in Blender 4.2 headless.
 
 ## Texture backup (`backup/`, `ui/pen/windows/backup.py`, `ui/operators/backup.py`)
 
