@@ -44,7 +44,8 @@ from .radial_slider import RadialDrag
 from .form import Group, IconButton, Slider, Spacer, TextBlock
 from .textfield import TextField
 from .ring import CornerSegment, Dial, DropSegment, RingSegment, RingSlider
-from .color_selector import ColorSelector, ColorShape
+from .color_selector import ColorSelector
+from .color_shapes import ColorShape
 from .color_pad import ColorPad, hsv_for_rgb
 from .overlay import Overlay
 from .help import Callout, HelpCatalog, HelpEntry

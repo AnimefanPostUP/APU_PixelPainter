@@ -221,7 +221,7 @@ class LayerServiceTest(unittest.TestCase):
             del sys.modules[name]
         cls.bpy, cls.pushes = _install_fake_bpy()
         cls.service = importlib.import_module(f'{_PACKAGE}.layers.service')
-        cls.pixel_io = cls.service.pixel_io
+        cls.pixel_io = importlib.import_module(f'{_PACKAGE}.utils.pixel_io')
         cls.history = importlib.import_module(f'{_PACKAGE}.core.history')
         cls.backup = importlib.import_module(f'{_PACKAGE}.backup.service')
         cls.restore = importlib.import_module(f'{_PACKAGE}.backup.restore')

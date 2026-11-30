@@ -70,6 +70,7 @@ ui/
                        mask, view, settings,
                        palettes, brushes (the Special window), tool_settings (the tool's options),
                        animation (animated layers), curve (the curve windows), dialog (ConfirmDialog),
+                       layers (the Layers window) + layer_list (its rows, scroll bar, thumbnails),
                        shapes (window backgrounds), custom_brushes (Brushes + Brush Edit)
     icons/             icon painters: menu, settings, palettes, windows, extras, brushes, custom_brushes,
                        animation, modifiers; common (ink_color, glyph_size)
@@ -87,8 +88,10 @@ utils/                 blender_utils (incl. redraw_editors, is_view3d), math_uti
 native/                the C# backend (see below)
 backup/                texture backup: helper (separate process), protocol, store (stdlib only),
                        service (Blender side), restore -- see below
-layers/                texture layers: service (stacks on images, paint target, merging, handlers,
-                       ID repair, animated layers), storage + properties (the Image.pixel_painter_stack
+layers/                texture layers: service (the entry point: actions by name, re-exports the API of
+                       core (status, uid index, stacks, merging, undo, layer images), operations,
+                       focus, frames (animated layers), repair (IDs), bundles, user_edits, handlers),
+                       storage + properties (the Image.pixel_painter_stack
                        group), animation (playing a texture's animation: a timer)
 brushes/               custom brushes: service (active brush, live values, Save / Reset, swap of
                        shared values), storage (custom_brushes.json), icon_mode (an icon painted
@@ -219,7 +222,8 @@ layout, hit-testing, hover/press/click, keyboard, animation, DPI scaling and dra
 | `radial_slider.py` | `RadialDrag` -- the 360 degree radial slider a slider opens while dragged: centered on the press point, past a dead zone the pointer's *direction* sets the value (top = min, clockwise to max; the ring keeps its size, a line runs from the center to the pointer -- farther out = finer), the top seam pins to the end it came from. Drawn by the dragged widget's `draw_drag_layer(dc)`, which `Overlay.draw` calls after the tree (`draw(drag_layer=False)` + `draw_drag_layer()` lets a host draw it above every layer, as `PenBar.draw` does) |
 | `curve.py` | `CurveEditor` (anchors of a 0..1 curve by pen: Edit -- drag dots, drag a new one out of the tray's dot well, drop one on the tray's trash; Draw -- `stroke_to_curve` fits a freehand stroke) |
 | `ring.py` | `Dial` (center widget + rings of pie segments; each `add_arc` is a category with its own `tint`, separated by `group_gap` and a divider line; `gap` between segments; `add_corner` fills the enclosing square's corners with `CornerSegment`s), `RingSegment` (icon / label / painter), `RingSlider` (radial slider: press / drag sets the value from the distance to the center) |
-| `color_selector.py` | `ColorSelector` — pen-friendly color selector, every part swiped like a touchpad (pure Python layout / input). Layouts are `ColorShape` variants: `SheetShape`, `SquareShape`, `TriangleShape`, `WheelShape`; model HSV / HSL; optional RGB / HSV / HSL channel sliders underneath |
+| `color_selector.py` | `ColorSelector` — pen-friendly color selector, every part swiped like a touchpad (pure Python layout / input); model HSV / HSL; optional RGB / HSV / HSL channel sliders underneath |
+| `color_shapes.py` | the selector's layouts, `ColorShape` variants: `SheetShape`, `SquareShape`, `TriangleShape`, `WheelShape` (layout, drawing, swipe -> color) |
 | `color_models.py` | HSV / HSL / RGB conversions that keep hue / saturation through grey, black and white |
 | `color_pad.py` | `ColorPad` (the selector with the Sheet layout), `hsv_for_rgb` |
 | `overlay.py` | `Overlay` — interaction controller (pure Python, unit-tested) |
