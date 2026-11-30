@@ -10,7 +10,6 @@ import bpy
 from .model import blend_modes
 from .model import falloff
 from .model import jitter as jitter_model
-from .model import modifiers as modifier_model
 from .model import spacing as spacing_model
 from .tools.catalog import TOOLS
 from .tools.registry import SETTING_CHANNELS
@@ -163,13 +162,9 @@ def _jitter_property(name):
 
 
 def _modifier_properties():
-    """The gradient's distribution curve (shared). The stroke modifiers themselves are per tool:
-    ``<TOOL>_modifiers`` (:func:`_tool_properties`; values: ``model/modifiers.DEFAULTS``)."""
-    return {'gradient_curve': bpy.props.StringProperty(
-        name="Gradient Distribution",
-        description="The mix from the primary (0) to the secondary color (1): Step along the gradient, Edge Color "
-                    "from a stamp's center to its edge (\"x,y;x,y\")",
-        default=modifier_model.DEFAULT_GRADIENT_TEXT, update=_persist)}
+    """The stroke modifiers are per tool: ``<TOOL>_modifiers`` (:func:`_tool_properties`; values:
+    ``model/modifiers.DEFAULTS``) -- nothing shared here any more."""
+    return {}
 
 
 def _spacing_value_properties(prefix, name):
@@ -708,7 +703,6 @@ def reset_tool_settings(wm):
     wm.pixel_painter_spacing_per_tool = True
     wm.pixel_painter_jitter = 0
     wm.pixel_painter_jitter_curve = jitter_model.DEFAULT_TEXT
-    wm.pixel_painter_gradient_curve = modifier_model.DEFAULT_GRADIENT_TEXT
     for tool in TOOLS:                       # every tool's modifiers back to the defaults
         try:
             setattr(wm, f'pixel_painter_{tool.tool_id}_modifiers', "")

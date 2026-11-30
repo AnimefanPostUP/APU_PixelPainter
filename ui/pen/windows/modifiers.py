@@ -1,5 +1,5 @@
-"""The Modifiers window and the Gradient window (``model/modifiers.py``), opened from the
-buttons above the pen menu's top-right corner (for now).
+"""The Modifiers window (``model/modifiers.py``), opened from the round button right outside the
+pen menu's palette band.
 
 **Modifiers** -- what changes from stamp to stamp, shared by every brush and scaled by the
 active tool's Modifier value M (the amount; the general spacing is not scaled). On the
@@ -15,8 +15,7 @@ right (state ``pen_modifiers_page``):
 * *Bi-Color*: on / off, the length, Once / Repeat / Ping-Pong; the colors come from the
   gradient (the Gradient window).
 
-**Gradient** -- Bi-Color's gradient from the primary to the secondary color as a bar,
-shaped by its distribution curve (``curve_gradient``: x = along it, y = the mix).
+Edge Color's gradient is edited in the Gradient window (``ui/pen/windows/gradient.py``).
 """
 
 import math
@@ -32,15 +31,15 @@ from ..style import PenButton
 from ..widgets.knob import Knob
 from ..widgets.segmented import Segmented
 from .curve import paint_curve_preview
-from ..widgets.spacing import paint_constant, paint_increment, paint_jitter, paint_stopwatch
-from .parts import TITLE_INDENT, WindowGroup, _Shown
+from .gradient import TINT_GRADIENT, paint_gradient_icon
+from ..widgets.spacing import paint_increment, paint_jitter
+from .parts import SWITCH_OFF, SWITCH_ON, TITLE_INDENT, SwitchButton, WindowGroup, _Shown
 from ....model import modifiers as modifier_model
 
 CELL = 38.0
 GAP = 4.0
 WIDTH = 7 * CELL + 6 * GAP       # a group's content width: seven cells
 TINT_MODIFIERS = (0.55, 0.80, 0.95)
-TINT_GRADIENT = (0.95, 0.75, 0.40)
 TINT_COLOR_MODS = (0.95, 0.62, 0.30)     # the color modifiers: orange
 TINT_RANDOM = (0.45, 0.85, 0.55)         # Random: green
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
@@ -57,15 +56,6 @@ def paint_modifiers(dc, x, y, size, alpha):
         draw.circle(px, py, s * 0.32, with_alpha(dc.theme.text, (0.95 - k * 0.2) * alpha), segments=12)
 
 
-def paint_gradient_icon(dc, x, y, size, alpha):
-    """The Gradient window: a bar with three point markers."""
-    s = min(size * 0.3, dc.theme.px(9.0))
-    ink = with_alpha(dc.theme.text, 0.92 * alpha)
-    draw.rect_outline(_rect(x - s * 1.1, y - s * 0.35, x + s * 1.1, y + s * 0.35), ink, width=max(1.0, s * 0.14))
-    for fx in (-1.1, 0.0, 1.1):
-        draw.triangle((x + fx * s, y - s * 0.45), (x + fx * s - s * 0.3, y - s), (x + fx * s + s * 0.3, y - s), ink)
-
-
 def _rect(x0, y0, x1, y1):
     from ...kit.geometry import Rect
     return Rect(x0, y0, x1, y1)
@@ -79,27 +69,6 @@ def paint_toggle(label):
 
 
 # ---- the gradient bar -----------------------------------------------------------------------
-
-class GradientBar(Widget):
-    """Bi-Color's gradient as a bar, shaped by its distribution curve (a preview)."""
-
-    def __init__(self, sample, width=WIDTH, height=22.0, **kwargs):
-        super().__init__(**kwargs)
-        self.sample = sample
-        self.size = (width, height)
-
-    def measure(self, theme):
-        return theme.px(self.size[0]), theme.px(self.size[1])
-
-    def draw_self(self, dc):
-        r = self.rect
-        n = 48
-        for i in range(n):
-            c = self.sample((i + 0.5) / n)
-            draw.rect(_rect(r.x0 + r.width * i / n, r.y0, r.x0 + r.width * (i + 1) / n + 0.5, r.y1),
-                      (c[0], c[1], c[2], dc.alpha))
-        draw.rect_outline(r, with_alpha(dc.theme.border, dc.alpha), width=1.0)
-
 
 # ---- builders -------------------------------------------------------------------------------
 
@@ -239,8 +208,7 @@ def with_on_dot(painter, on):
 
 
 SWITCH_W = 52.0
-LINE_ON = (0.40, 0.85, 0.45)     # under the title: the modifier is on ...
-LINE_OFF = (0.90, 0.32, 0.30)    # ... or off
+LINE_ON, LINE_OFF = SWITCH_ON, SWITCH_OFF   # the line under the title: on / off
 
 
 class StatusLine(Widget):
@@ -258,17 +226,6 @@ class StatusLine(Widget):
         lit = self.on is None or bool(_resolve(self.on, False))
         r = self.rect
         draw.rounded_rect(r, r.height * 0.5, (*(LINE_ON if lit else LINE_OFF), 0.9 * dc.alpha))
-
-
-class SwitchButton(PenButton):
-    """The On / Off switch of a modifier (top right of its page): green while on, red while off."""
-
-    def __init__(self, lit, on_click, **kwargs):
-        super().__init__(lambda: "On" if lit() else "Off", layout='row', size=(SWITCH_W, 22.0), font_size=9.0,
-                         selected=lit, on_click=on_click, tint_amount=0.45, **kwargs)
-        self.lit = lit
-
-    tint = property(lambda self: LINE_ON if self.lit() else LINE_OFF, lambda self, value: None)
 
 
 def page_header(a, title, page_id, switch, on):
@@ -356,10 +313,8 @@ def build_modifiers_window(bar):
         return action(key, label, lambda: bar.toggle_window(window), tint, painter=paint_curve,
                       selected=lambda: a.panel_open(window))
 
-    half = (W - GAP) * 0.5
     px = lambda v: f"{int(round(v))} px"
     percent = lambda v: f"{v * 100:.0f}%"
-    degrees = lambda v: f"{int(round(v))}°"
 
     # ---- Stroke -----------------------------------------------------------------------------
     spacing_mode = Segmented([(f'MOD_SPACING_MODE_{mode}', label, (lambda md=mode: a.spacing() == md),
@@ -392,11 +347,23 @@ def build_modifiers_window(bar):
     ]
 
     speed_on = wm_on('mod_speed')
+    speed_labels = {'size': "Size", 'strength': "Strength", 'alpha': "Alpha", 'modifier': "M"}
+
+    def speed_preview(target):
+        def paint(dc, x, y, size, alpha):
+            paint_curve_preview('speed', a.speed_channel_points(target), S, frame=True)(dc, x, y, size * 0.9, alpha)
+        return PenButton("", painter=paint, layout='icon', size=(W - 72.0 - GAP, BUTTON_H),
+                         key=f'MOD_SPEED_{target.upper()}_CURVE', tint=S, enabled=speed_on,
+                         selected=lambda: a.panel_open('curve_speed') and a.speed_channel() == target,
+                         on_click=lambda: a.open_speed_curve(target))
+
     speed_rows = [
         slider('MOD_SPEED_MAX', "Full effect at", 'mod_speed_max', *m.SPEED_RANGE, lambda v: f"{int(v)} px/s", S,
                enabled=speed_on),
-        toggle('MOD_SPEED_INVERT', "Inverted (faster = more)", 'mod_speed_invert', S, enabled=speed_on),
-        *targets('speed', m.SPEED_TARGETS, S, speed_on, 'size', title="Faster strokes change"),
+        caption("Each: on / off and its curve (x = speed)"),
+        *[Row([toggle(f'MOD_SPEED_{t.upper()}', speed_labels[t], f'mod_speed_{t}', S, width=72.0,
+                      default=(t == 'size'), enabled=speed_on), speed_preview(t)], gap=GAP)
+          for t in m.SPEED_TARGETS],
     ]
 
     pressure_labels = {'size': "Size", 'strength': "Strength", 'alpha': "Alpha", 'modifier': "M"}
@@ -455,6 +422,8 @@ def build_modifiers_window(bar):
     dither_rows = [
         *choices('MOD_DITHER_PATTERN', 'mod_dither_pattern', m.DITHER_PATTERNS, 'CHECKER', J, enabled=dither_on,
                  title="Pattern"),
+        slider('MOD_DITHER_SIZE', "Pixel size", 'mod_dither_size', *m.DITHER_SIZE,
+               lambda v: f"{int(round(v))} px", J, enabled=dither_on),
         slider('MOD_DITHER_LEVEL', "Level (Bayer)", 'mod_dither_level', 0.0, 1.0, percent, J, integer=False,
                enabled=lambda: dither_on() and a.mod_get('mod_dither_pattern', 'CHECKER') == 'BAYER'),
         toggle('MOD_DITHER_INVERT', "Inverted (the other pixels)", 'mod_dither_invert', J, enabled=dither_on),
@@ -462,7 +431,7 @@ def build_modifiers_window(bar):
 
     # ---- Color ------------------------------------------------------------------------------
     def open_gradient(key):
-        return action(key, "Gradient Distribution", lambda: bar.toggle_window('gradient'), TINT_GRADIENT,
+        return action(key, "Edit the Gradient", lambda: bar.toggle_window('gradient'), TINT_GRADIENT,
                       painter=paint_gradient_icon, selected=lambda: a.panel_open('gradient'))
 
     edge_rows = [open_gradient('MOD_EDGE_GRADIENT'),
@@ -478,11 +447,13 @@ def build_modifiers_window(bar):
     step_rows = [
         slider('MOD_STEP_COUNT', "Step size", 'mod_step_count', *m.STEP_COUNT, lambda v: f"1 / {int(round(v))}", C,
                enabled=step_on),
-        *flags([('MOD_STEP_PINGPONG', "Ping-Pong", 'mod_step_pingpong', False),
-                ('MOD_STEP_FLIP', "Flip (start at the secondary)", 'mod_step_flip', False)], C, enabled=step_on),
+        *choices('MOD_STEP_MODE', 'mod_step_mode', m.STEP_MODES, 'REPEAT', C, enabled=step_on,
+                 title="At the end of the gradient"),
+        *flags([('MOD_STEP_FLIP', "Flip (start at the secondary)", 'mod_step_flip', False)], C, enabled=step_on),
         action('MOD_STEP_RESET', "Reset to the start", a.step_reset, C, painter=paint_step_color, enabled=step_on),
-        open_gradient('MOD_STEP_GRADIENT'),
         TextBlock(lambda: [a.step_text()], size=8.5, width=W),
+        caption("It moves the pen menu's tertiary point:"),
+        caption("its marker on the gradient shows the step."),
     ]
 
     palette_on = wm_on('mod_palette')
@@ -505,7 +476,6 @@ def build_modifiers_window(bar):
                            ('strength', "Strength"), ('alpha', "Alpha"))],
     ]
 
-    positive = lambda name: (lambda: float(a.mod_get(name, 0.0) or 0.0) > 0.0)
     specs = {   # page: (icon, on, title, rows, scaled by M)
         'SPACING': (paint_increment, None, "Spacing", spacing_rows, False),
         'PATTERN': (paint_pattern, pattern_on, "Pattern", pattern_rows, True),
@@ -556,17 +526,3 @@ def build_modifiers_window(bar):
     return WindowGroup(title, content, tint=TINT_MODIFIERS, painter=paint_modifiers, title_indent=TITLE_INDENT)
 
 
-def build_gradient_window(bar):
-    """The Gradient window's content (a Group): the gradient from the primary to the secondary
-    color as a bar, and its distribution curve (``curve_gradient``) -- Step and Edge Color."""
-    a = bar.actions
-    gradient_bar = GradientBar(a.gradient_rgb, key='GRADIENT_BAR')
-    distribution = _button('GRADIENT_CURVE', captioned(paint_curve, "Curve"),
-                           lambda: bar.toggle_window('curve_gradient'), TINT_GRADIENT,
-                           selected=lambda: a.panel_open('curve_gradient'))
-    hint = TextBlock(["The distribution: x = the position,", "y = primary (0) .. secondary (1).",
-                      "Step reads it along the gradient,", "Edge Color from a stamp's center to its edge."],
-                     size=8.5, width=WIDTH - CELL - 10.0)
-    content = Column([gradient_bar, Row([distribution, hint], gap=10.0)], gap=6.0)
-    return WindowGroup("Gradient", content, tint=TINT_GRADIENT, painter=paint_gradient_icon,
-                       title_indent=TITLE_INDENT)

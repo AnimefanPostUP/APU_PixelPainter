@@ -85,7 +85,7 @@ class LayerActions:
         from ....layers import animation
         target = self.layer_target()
         if not animation.toggle(target) and not animation.playing(target) and self.anim_info() is None:
-            layers.set_warning("No animated layer: Layers > a layer's '...' > 2x2 / 3x3 / 4x4 ...")
+            layers.set_warning("No animated layer: Layers > the Layer button > 2x2 / 3x3 / 4x4 ...")
         self._c().redraw()
 
     def anim_set_fps(self, fps):

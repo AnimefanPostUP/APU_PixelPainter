@@ -27,8 +27,8 @@ _ANYWHERE = object()     # _stroke_region: some step could write anywhere
 
 
 def _edge_colors(edge, center, radius):
-    """Edge Color: ``(x, y) -> (rgb, d)`` of a stamp at ``center`` -- its color by the
-    distance ``d`` from the center (0) to the edge (1) -- or None."""
+    """Edge Color: ``(x, y) -> (rgb, d, alpha)`` of a stamp at ``center`` -- its gradient at
+    the distance ``d`` from the center (0) to the edge (1) -- or None."""
     if edge is None:
         return None
     cx, cy = center
@@ -36,7 +36,8 @@ def _edge_colors(edge, center, radius):
 
     def color(x, y):
         d = min(1.0, math.hypot(x - cx, y - cy) / reach)
-        return edge(d), d
+        rgb, alpha = edge(d)
+        return rgb, d, alpha
     return color
 
 
@@ -238,17 +239,18 @@ class StrokeTool(ToolBase):
         ctx.redraw()
 
     def _advance_modifiers(self, ctx):
-        """After a stroke that painted: Step moves the gradient position on, Palette (one color
-        per stroke) takes the next color (model/modifiers.py)."""
+        """After a stroke that painted: Step moves the tertiary point on, Palette (one color per
+        stroke) takes the next color (model/modifiers.py)."""
         state = ctx.state
         if not (self.supports_modifiers and state.get('mod_painted')):
             return
         state['mod_painted'] = False
         g = lambda name: ctx.settings.get_tool_mod_value(ctx.context, self.tool_id, name)   # this tool's
-        if g('mod_step'):
-            state['mod_step_index'], state['mod_step_dir'] = modifier_model.step_next(
-                state.get('mod_step_index', 0), state.get('mod_step_dir', 1), g('mod_step_count'),
-                g('mod_step_pingpong'))
+        if g('mod_step'):            # the tertiary point moves on (the gradient slider shows it)
+            t, state['mod_step_dir'] = modifier_model.step_next(
+                tertiary_color.position(state), state.get('mod_step_dir', 1), g('mod_step_count'),
+                g('mod_step_mode'), g('mod_step_flip'))
+            state[tertiary_color.T_KEY] = t
         if g('mod_palette') and g('mod_palette_mode') == 'STROKE':
             state['mod_palette_index'] = int(state.get('mod_palette_index', 0)) + 1
 

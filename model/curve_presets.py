@@ -57,8 +57,35 @@ def _short(label):
 
 _DOWN = ((0.0, 1.0), (1.0, 0.0))
 _UP = ((0.0, 0.0), (1.0, 1.0))
+def _key(name):
+    return str(name or "").strip().lower()
 
-KINDS = {kind.id: kind for kind in (
+
+# The same basic shapes in every curve window (after the kind's own ones; names already
+# taken by the kind are skipped).
+COMMON = (
+    ("Rise", _UP), ("Fall", _DOWN), ("Flat", ((0.0, 1.0), (1.0, 1.0))),
+    ("Ease In", ((0.0, 0.0), (0.5, 0.15), (1.0, 1.0))), ("Ease Out", ((0.0, 0.0), (0.5, 0.85), (1.0, 1.0))),
+    ("S-Curve", ((0.0, 0.0), (0.25, 0.08), (0.5, 0.5), (0.75, 0.92), (1.0, 1.0))),
+    ("Hill", ((0.0, 0.0), (0.5, 1.0), (1.0, 0.0))), ("Valley", ((0.0, 1.0), (0.5, 0.0), (1.0, 1.0))),
+)
+
+
+def _with_common(builtins):
+    names = {_key(name) for name, _points in builtins}
+    return tuple(builtins) + tuple((n, p) for n, p in COMMON if _key(n) not in names)
+
+
+def flip_points(points, axis):
+    """``points`` mirrored: ``'X'`` -- left <-> right (the order reversed), ``'Y'`` -- up <->
+    down. Anything after x, y (a handle type) stays with its anchor."""
+    out = []
+    for p in points:
+        x, y, rest = float(p[0]), float(p[1]), tuple(p[2:])
+        out.append((1.0 - x, y, *rest) if axis == 'X' else (x, 1.0 - y, *rest))
+    return sorted(out, key=lambda p: p[0])
+
+_KINDS = (
     CurveKind('falloff', "Falloff",
               (("Linear", _DOWN), ("Flat", ((0.0, 1.0), (1.0, 1.0))),
                *((_short(label), points) for _pid, label, points in falloff.CURVE_PRESETS)),
@@ -71,19 +98,15 @@ KINDS = {kind.id: kind for kind in (
     CurveKind('ao', "AO", tuple((_short(label), points) for _pid, label, points in value_curve.AO_PRESETS), _UP),
     CurveKind('pattern', "Pattern", tuple((label, points) for _pid, label, points in modifiers.PATTERN_PRESETS),
               ((0.0, 1.0), (1.0, 1.0))),
-    CurveKind('gradient', "Gradient",
-              tuple((label, points) for _pid, label, points in modifiers.GRADIENT_PRESETS), _UP),
+    CurveKind('speed', "Speed", tuple((label, points) for _pid, label, points in modifiers.SPEED_PRESETS), _DOWN),
     CurveKind('colorjit', "Color Jitter",
               tuple((label, points) for _pid, label, points in modifiers.COLOR_CURVE_PRESETS), _DOWN),
-)}
+)
+KINDS = {k.id: CurveKind(k.id, k.label, _with_common(k.builtins), k.linear, k.handles) for k in _KINDS}
 
 
 def kind(kind_id):
     return KINDS.get(kind_id) or KINDS['falloff']
-
-
-def _key(name):
-    return str(name or "").strip().lower()
 
 
 def clean_name(text):
@@ -229,3 +252,31 @@ def decode(text):
                 if isinstance(entry, dict) and isinstance(entry.get('points'), list):
                     user.setdefault(kind_id, []).append((entry.get('name'), entry['points']))
     return Library(user)
+
+
+# ---- groups: the sets of presets a curve window can show / load from ---------------------------
+
+COMMON_GROUP = 'COMMON'
+CUSTOM_GROUP = 'CUSTOM'
+
+
+def kind_group(kind_id):
+    return f'KIND:{kind_id}'
+
+
+def groups():
+    """``[(group id, label)]``: every curve kind's presets, the basic shapes, the user's own."""
+    return [(kind_group(k.id), k.label) for k in KINDS.values()] + [(COMMON_GROUP, "Basic"), (CUSTOM_GROUP, "Custom")]
+
+
+def group_presets(library, group_id):
+    """``[(name, anchors)]`` of a group: a kind's presets (built-ins and the user's), the basic
+    shapes, or every user preset of every kind."""
+    if group_id == COMMON_GROUP:
+        return [(name, normalize(points)) for name, points in COMMON]
+    if group_id == CUSTOM_GROUP:
+        return [(name, points) for kind_id in KINDS for name, points in library.user.get(kind_id, ())]
+    kind_id = group_id.split(':', 1)[1] if group_id.startswith('KIND:') else group_id
+    if kind_id not in KINDS:
+        return []
+    return [(p.name, p.points) for p in library.entries(kind_id)]

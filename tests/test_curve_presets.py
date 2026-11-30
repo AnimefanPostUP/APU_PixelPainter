@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(_ADDON_DIR))
 sys.modules.setdefault('bpy', types.ModuleType('bpy'))  # the package __init__ imports bpy
 
 presets = importlib.import_module(f'{_PACKAGE}.model.curve_presets')
+cp = presets
 
 
 class BuiltinTests(unittest.TestCase):
@@ -110,3 +111,19 @@ class CurveTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FlipAndCommonTests(unittest.TestCase):
+    def test_flip(self):
+        pts = [(0.0, 0.0), (0.25, 1.0, 'VECTOR'), (1.0, 0.5)]
+        self.assertEqual(cp.flip_points(pts, 'X'), [(0.0, 0.5), (0.75, 1.0, 'VECTOR'), (1.0, 0.0)])
+        self.assertEqual(cp.flip_points(pts, 'Y'), [(0.0, 1.0), (0.25, 0.0, 'VECTOR'), (1.0, 0.5)])
+        self.assertEqual(cp.flip_points(cp.flip_points(pts, 'X'), 'X'), [(0.0, 0.0), (0.25, 1.0, 'VECTOR'), (1.0, 0.5)])
+
+    def test_every_window_has_the_common_shapes(self):
+        common = {cp._key(name) for name, _points in cp.COMMON}
+        for kind in cp.KINDS.values():
+            names = [cp._key(name) for name, _points in kind.builtins]
+            self.assertTrue(common <= set(names), kind.id)
+            self.assertEqual(len(names), len(set(names)), kind.id)        # no name twice
+

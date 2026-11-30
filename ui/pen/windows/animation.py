@@ -123,7 +123,7 @@ def build_animation_window(bar):
         found = info()
         name = a.layer_texture_name()
         if found is None:
-            return [f"{name[:30]}: no animated layer.", "Layers > a layer's '...' > 2x2 / 3x3 / 4x4 ..."]
+            return [f"{name[:30]}: no animated layer.", "Layers > the Layer button > 2x2 / 3x3 / 4x4 ..."]
         frame, count, fps = found
         state = "playing" if a.anim_playing() else "paused"
         return [f"{name[:30]}", f"Frame {frame + 1} / {count}  ({fps} fps, {state})"]

@@ -424,13 +424,6 @@ class PixelPainterSettingsService:
         except Exception:
             pass
 
-    def get_gradient_curve(self, context):
-        """The gradient's distribution curve (model/modifiers.py)."""
-        from ..model import jitter as jitter_model
-        from ..model import modifiers
-        return jitter_model.parse(getattr(context.window_manager, 'pixel_painter_gradient_curve',
-                                          modifiers.DEFAULT_GRADIENT_TEXT))
-
     def get_palette_colors(self, context):
         """The active palette's colors (the scene's palettes; [] without)."""
         from ..model import color_palette
@@ -499,13 +492,15 @@ class PixelPainterSettingsService:
         per-stroke random draw, the running speed)."""
         from ..model import jitter as jitter_model
         from ..model import modifiers as m
+        from ..model import gradient_ramp, tertiary_color
+
         def g(name, default=None):
             value = self.get_tool_mod_value(context, tool_id, name) if tool_id else None
             return default if value is None else value
         targets = lambda prefix, names, default: [t for t in names if g(f'{prefix}_{t}', t == default)]
-        pattern = jitter_model.parse(g('mod_pattern_curve', m.DEFAULT_PATTERN_TEXT)) if g('mod_pattern', False)             else None
+        pattern = (jitter_model.parse(g('mod_pattern_curve', m.DEFAULT_PATTERN_TEXT)) if g('mod_pattern', False)
+                   else None)
         step = bool(g('mod_step', False))
-        count = g('mod_step_count', 4)
         random_ranges = {}
         if g('mod_random', False):
             random_ranges = {c: g(f'mod_random_{c}', 0.0) for c in m.RANDOM_CHANNELS}
@@ -515,15 +510,18 @@ class PixelPainterSettingsService:
             jitters={c: (g(f'mod_jit_{c}_range', 0.0), jitter_model.parse(g(f'mod_jit_{c}_curve', '')))
                      for c in m.JITTER_CHANNELS if g(f'mod_jit_{c}', False)},
             edge=g('mod_edge', False),
-            gradient=(tuple(primary)[:3], tuple(secondary)[:3], self.get_gradient_curve(context)),
-            step=step, step_position=m.step_position(state.get('mod_step_index', 0), count, g('mod_step_flip', False)),
+            edge_ramp=gradient_ramp.decode(g('mod_edge_ramp', '')) if g('mod_edge', False) else None,
+            colors=(tuple(primary)[:3], tuple(secondary)[:3], tuple(tertiary_color.color(state, primary, secondary))),
+            step=step, step_color=tertiary_color.color(state, primary, secondary) if step else None,
             fade=g('mod_fade', False), fade_in=g('mod_fade_in', 0), fade_out_after=g('mod_fade_out_after', 0),
             fade_out=g('mod_fade_out', 0), fade_targets=targets('mod_fade', m.FADE_TARGETS, 'strength'),
             speed=g('mod_speed', False), speed_value=state.get('mod_speed') or 0.0,
-            speed_max=g('mod_speed_max', 2000), speed_invert=g('mod_speed_invert', False),
-            speed_targets=targets('mod_speed', m.SPEED_TARGETS, 'size'),
+            speed_max=g('mod_speed_max', 2000),
+            speed_curves={t: jitter_model.parse(g(f'mod_speed_{t}_curve', '')) for t in m.SPEED_TARGETS
+                          if g(f'mod_speed_{t}', t == 'size')},
             dither=g('mod_dither', False), dither_pattern=g('mod_dither_pattern', 'CHECKER'),
             dither_level=g('mod_dither_level', 0.5), dither_invert=g('mod_dither_invert', False),
+            dither_size=g('mod_dither_size', 1),
             palette=self.get_palette_colors(context) if g('mod_palette', False) else None,
             palette_mode=g('mod_palette_mode', 'ALONG'), palette_length=g('mod_palette_length', 8),
             palette_stroke=state.get('mod_palette_index', 0),

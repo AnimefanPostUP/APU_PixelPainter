@@ -16,7 +16,7 @@ SCALE_LIMITS = {'bar': (0.2, 2.0), 'color': (0.5, 2.0), 'mask': (0.4, 2.0), 'vie
                 'layers': (0.4, 2.0), 'log': (0.4, 2.0), 'brushlib': (0.4, 2.0), 'brushedit': (0.4, 2.0)}
 # The curve windows (ui/pen/windows/curve.py): one per menu that edits a curve -- the brush's
 # custom falloff (the pen menu's Curve), the jitter distribution, the Extras window's curve.
-CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras', 'curve_pattern', 'curve_gradient')
+CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras', 'curve_pattern', 'curve_speed')
 SCALE_LIMITS.update({name: (0.4, 2.0) for name in CURVE_WINDOWS})
 # Tool state keys holding the elements' size and position; Reset Pen UI restores these.
 LAYOUT_STATE = {
@@ -225,7 +225,14 @@ TINT_ALERT = (1.00, 0.35, 0.25)    # the crash notice '!' (in place of the '?'):
 # padlock in the square's cut corner. Unscaled px from the dial's center.
 HELP_BUTTON_RADIUS = 12.5
 HELP_BUTTON_ANGLE = 225.0
-MENU_TOP_BUTTONS_GAP = 4.0           # the Modifiers button above the menu's top-right corner (for now)
+MENU_TOP_BUTTONS_GAP = 4.0
+# The Modifiers button: a round bubble right outside the palette band, on its right side.
+MODIFIERS_BUTTON_ANGLE = 30.0
+MODIFIERS_BUTTON_DISTANCE = PALETTE_INNER + PALETTE_DEPTH + DIAL_GAP + HELP_BUTTON_RADIUS
+# The X (collapse the menu): bottom left with the '?', in the corner strip past the bottom-left
+# capsule (between its outer edge and the square's bottom edge).
+CLOSE_BUTTON_ANGLE = 241.0
+CLOSE_BUTTON_DISTANCE = (BOTTOM_LEFT_RING[1] + SQUARE_HALF / math.sin(math.radians(CLOSE_BUTTON_ANGLE - 180.0))) * 0.5
 # The Gradient button: a round bubble in the free wedge right above the Windows button (between
 # the color corner ending at 180 degrees and the bottom-left capsule from 192).
 GRADIENT_BUTTON_ANGLE = (COLORS_ARC[1] + BOTTOM_LEFT_ARC[0]) * 0.5

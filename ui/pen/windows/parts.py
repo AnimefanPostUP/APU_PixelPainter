@@ -290,7 +290,47 @@ class Slot(Widget):
 
     def arrange(self, rect, theme):
         self.rect = rect
-        self.child.arrange(rect, theme)
+        w, h = self.child.measure(theme)            # a smaller child sits in the cell's middle
+        w, h = min(w, rect.width) or rect.width, min(h, rect.height) or rect.height
+        self.child.arrange(Rect.from_center(rect.cx, rect.cy, w, h), theme)
+
+
+SWITCH_ON = (0.40, 0.85, 0.45)      # an On / Off switch while on ...
+SWITCH_OFF = (0.90, 0.32, 0.30)     # ... and off
+
+
+class SwitchButton(PenButton):
+    """An On / Off switch: green while on, red while off (the Modifiers' pages, the Mask
+    window). ``caption``: a name over On / Off (a square button)."""
+
+    def __init__(self, lit, on_click, size=(52.0, 22.0), caption=None, **kwargs):
+        self.lit = lit
+        if caption is None:
+            super().__init__(lambda: "On" if lit() else "Off", layout='row', size=size, font_size=9.0,
+                             selected=lit, on_click=on_click, tint_amount=0.45, **kwargs)
+            return
+
+        def paint(dc, x, y, s, alpha):
+            theme = dc.theme
+            draw.text_centered(caption, x, y + s * 0.2, theme.px(8.0), with_alpha(theme.text_muted, alpha),
+                               theme.font_id)
+            draw.text_centered("On" if lit() else "Off", x, y - s * 0.16, theme.px(10.0),
+                               with_alpha(theme.text, alpha), theme.font_id)
+        super().__init__("", painter=paint, icon_only=True, size=size, selected=lit, on_click=on_click,
+                         tint_amount=0.45, **kwargs)
+
+    tint = property(lambda self: SWITCH_ON if self.lit() else SWITCH_OFF, lambda self, value: None)
+
+
+class FusedRow(Row):
+    """Controls that belong together on one rounded plate (Show + Opacity)."""
+
+    def draw_self(self, dc):
+        theme = dc.theme
+        r = self.rect.expand(theme.px(2.5))
+        draw.rounded_rect(r, min(theme.px(10.0), r.height * 0.5),
+                          with_alpha(mix(theme.surface_dark, (0.0, 0.0, 0.0, 1.0), 0.25), dc.alpha),
+                          rim=theme.edge_for(theme.surface_dark, dc.alpha))
 
 
 class ColumnGrid(Widget):

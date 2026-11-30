@@ -360,11 +360,14 @@ class Column(_Container):
 
 
 class Grid(_Container):
-    """Row-major grid with uniform cells sized to the largest child."""
+    """Row-major grid with uniform cells sized to the largest child. ``align='left'``: the
+    cells start at the left edge (a short last row -- or a grid with fewer children than
+    columns -- stays left instead of centered)."""
 
-    def __init__(self, children=(), *, columns=3, gap=8.0, **kwargs):
+    def __init__(self, children=(), *, columns=3, gap=8.0, align='center', **kwargs):
         super().__init__(children, gap=gap, **kwargs)
         self.columns = max(1, int(columns))
+        self.align = align
 
     def _cell(self, theme):
         sizes = [c.measure(theme) for c in self._visible_children()]
@@ -378,7 +381,7 @@ class Grid(_Container):
             return 0.0, 0.0
         cw, ch = self._cell(theme)
         gap = theme.px(self.gap)
-        cols = min(self.columns, count)
+        cols = self.columns if self.align == 'left' else min(self.columns, count)   # left: always every column
         rows = (count + self.columns - 1) // self.columns
         return cols * cw + gap * (cols - 1), rows * ch + gap * (rows - 1)
 
@@ -387,7 +390,7 @@ class Grid(_Container):
         cw, ch = self._cell(theme)
         gap = theme.px(self.gap)
         w, _ = self.measure(theme)
-        x_start = rect.cx - w * 0.5
+        x_start = rect.x0 if self.align == 'left' else rect.cx - w * 0.5
         for index, child in enumerate(self._visible_children()):
             col = index % self.columns
             row = index // self.columns

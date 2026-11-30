@@ -148,8 +148,9 @@ from ..kit import draw
 from ..kit.events import PRESS, RUNNING
 from .widgets.color import BubbleDrag
 from .icons.menu import paint_color_wheel, paint_gear
-from .metrics import (GRADIENT_BUTTON_ANGLE, GRADIENT_BUTTON_DISTANCE, GRADIENT_BUTTON_RADIUS, HELP_BUTTON_ANGLE,
-                      HELP_BUTTON_DISTANCE, HELP_BUTTON_RADIUS, MENU_TOP_BUTTONS_GAP, SHAPE_PAD,
+from .metrics import (CLOSE_BUTTON_ANGLE, CLOSE_BUTTON_DISTANCE, GRADIENT_BUTTON_ANGLE, GRADIENT_BUTTON_DISTANCE,
+                      GRADIENT_BUTTON_RADIUS, HELP_BUTTON_ANGLE, HELP_BUTTON_DISTANCE, HELP_BUTTON_RADIUS,
+                      MODIFIERS_BUTTON_ANGLE, MODIFIERS_BUTTON_DISTANCE, SHAPE_PAD,
                       TINT_ALERT, TINT_HELP,
                       TOOL_WINDOWS, POINTER_TYPES)
 from .windows.frame import CornerButton, MenuLayer
@@ -161,8 +162,8 @@ from .windows.dialog import ConfirmDialog
 from .windows.brushes import build_brushes_window
 from .windows.tool_settings import build_tool_settings_window
 from .windows.animation import build_animation_window
-from .windows.modifiers import build_gradient_window, build_modifiers_window, paint_gradient_icon, paint_modifiers
-from .icons.windows import paint_tool_settings
+from .windows.modifiers import build_modifiers_window, paint_modifiers
+from .windows.gradient import GradientWindow, edge_gradient_target, paint_gradient_icon
 from .windows.backup import BackupMenu
 from .windows.layers import LayersMenu
 from .windows.custom_brushes import BrushEditMenu, BrushLibraryMenu
@@ -222,6 +223,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         # presets; one Save / Delete popup for all of them.
         self.curve_windows = {name: CurveWindow(self, target) for name, target in pen_curve_targets(self).items()}
         self.curve_manager = CurvePresetManager(self)
+        self.gradient_window = GradientWindow(self, edge_gradient_target(self))   # the gradient editor
         self.settings_menu = SettingsMenu(self)
         self.library_menu = PaletteLibrary(self)
         self.backup_menu = BackupMenu(self)
@@ -233,7 +235,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.help = HelpMode(self)
         tab = RoundButton("Pen", radius=17.0, key='PEN_TAB', on_click=lambda: self.set_collapsed(False))
         self.menu = self._window('bar', self._build_dial(),
-                                 CornerButton('CLOSE', key='HIDE', on_click=lambda: self.set_collapsed(True)),
+                                 None,                     # the X: bottom left with the '?' (_build_corner_buttons)
                                  tab=tab, lock_bottom=True,   # top left: the tertiary bubble
                                  extra=self._build_corner_buttons(), extra_anchor=self._help_anchor,
                                  shape=lambda panel, theme: [dial_star(panel.content, theme.px(SHAPE_PAD))])
@@ -275,7 +277,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             'toolsettings': (build_tool_settings_window, body_shapes, False),
             'animation': (build_animation_window, body_shapes, False),
             'modifiers': (build_modifiers_window, body_shapes, False),
-            'gradient': (build_gradient_window, body_shapes, False),
+            'gradient': (lambda bar: self.gradient_window.content, body_shapes, False),
             'backup': (lambda bar: build_body_window("Backup", self.backup_menu.content, paint_backup),
                        body_shapes, False),
             'layers': (lambda bar: build_body_window("Layers", self.layers_menu.content, paint_layers),
@@ -309,14 +311,14 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
                         **self.tool_windows}
 
     def _build_corner_buttons(self):
-        """The menu's extra buttons: the '?' (bottom-left diagonal), Gradient (a bubble right
-        above the Windows button) and -- above the top-right corner, for now -- Modifiers."""
-        def top_right(slot):
+        """The menu's extra buttons: the '?' (bottom-left diagonal) with the X (collapse) beside
+        it, Gradient (a bubble right above the Windows button), Modifiers (right outside the
+        palette band)."""
+        def polar(angle, distance):
             def anchor(theme):
-                r = self.menu.panel.rect
-                radius = theme.px(HELP_BUTTON_RADIUS)
-                step = radius * 2.0 + theme.px(MENU_TOP_BUTTONS_GAP)
-                return r.x1 - radius - slot * step, r.y1 + radius + theme.px(MENU_TOP_BUTTONS_GAP)
+                r = self.menu.panel.content.rect
+                a = math.radians(angle)
+                return r.cx + math.cos(a) * theme.px(distance), r.cy + math.sin(a) * theme.px(distance)
             return anchor
 
         def above_windows(theme):
@@ -333,7 +335,10 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         from .windows.modifiers import TINT_GRADIENT, TINT_MODIFIERS
         return AnchorCluster([
             (self._build_help_button(), self._help_anchor),
-            (opener('modifiers', paint_modifiers, TINT_MODIFIERS, 'MENU_MODIFIERS'), top_right(0)),
+            (CornerButton('CLOSE', key='HIDE', on_click=lambda: self.set_collapsed(True)),
+             polar(CLOSE_BUTTON_ANGLE, CLOSE_BUTTON_DISTANCE)),
+            (opener('modifiers', paint_modifiers, TINT_MODIFIERS, 'MENU_MODIFIERS'),
+             polar(MODIFIERS_BUTTON_ANGLE, MODIFIERS_BUTTON_DISTANCE)),
             (opener('gradient', paint_gradient_icon, TINT_GRADIENT, 'MENU_GRADIENT', GRADIENT_BUTTON_RADIUS),
              above_windows),
         ])

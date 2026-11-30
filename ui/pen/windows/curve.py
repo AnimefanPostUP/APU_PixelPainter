@@ -44,7 +44,8 @@ MODE_WIDTH = 50.0
 RESET_SIZE = 22.0
 QUICK_HEIGHT = 26.0
 MORE_WIDTH = 56.0
-POPUP_COLUMNS = 4
+POPUP_COLUMNS = 5
+GROUP_WIDTH = 104.0                   # the browser's group buttons
 POPUP_CELL = (54.0, 46.0)
 MANAGER_WIDTH = 236.0
 MODES = (('EDIT', "Edit"), ('DRAW', "Draw"))
@@ -72,6 +73,23 @@ class CurveTarget:
         self.sample = sample
         self.tint = tint
         self.on_open = on_open
+
+
+def paint_flip(axis):
+    """Invert X: a double arrow left <-> right; Invert Y: up <-> down."""
+    def paint(dc, x, y, size, alpha):
+        theme = dc.theme
+        s = min(size * 0.3, theme.px(7.0))
+        ink = with_alpha(theme.text, 0.92 * alpha)
+        w = max(1.0, theme.px(1.4))
+        (dx, dy) = (1.0, 0.0) if axis == 'X' else (0.0, 1.0)
+        a, b = (x - dx * s, y - dy * s), (x + dx * s, y + dy * s)
+        draw.polyline([a, b], ink, w)
+        for (px, py), sign in ((a, -1.0), (b, 1.0)):
+            head = s * 0.45
+            draw.polyline([(px - dx * head * sign + dy * head, py - dy * head * sign + dx * head), (px, py),
+                           (px - dx * head * sign - dy * head, py - dy * head * sign - dx * head)], ink, w)
+    return paint
 
 
 def paint_curve_preview(kind_id, points, tint, frame=True):
@@ -179,8 +197,12 @@ class CurveWindow:
                             for mode, label in MODES], gap=2.0)
         reset = DangerButton("Reset", painter=icon_reset, layout='icon', key=f'{key}_RESET',
                              size=(RESET_SIZE, RESET_SIZE), on_click=self.reset)
-        name_width = CURVE_WIDTH - 2 * MODE_WIDTH - 2.0 - RESET_SIZE - 2 * GAP
-        top = Row([modes, reset, _NameLabel(self.preset_label, width=name_width, height=CONTROL_HEIGHT)], gap=GAP)
+        flips = [PenButton("", painter=paint_flip(axis), layout='icon', key=f'{key}_FLIP_{axis}',
+                           size=(RESET_SIZE, RESET_SIZE), tint=t.tint, on_click=lambda ax=axis: self.flip(ax))
+                 for axis in ('X', 'Y')]
+        name_width = CURVE_WIDTH - 2 * MODE_WIDTH - 2.0 - 3 * RESET_SIZE - 4 * GAP
+        top = Row([modes, reset, *flips, _NameLabel(self.preset_label, width=name_width, height=CONTROL_HEIGHT)],
+                  gap=GAP)
 
         # Bottom: the first built-ins as curve-only buttons, then Presets (the popup).
         count = curve_presets.QUICK_COUNT
@@ -232,6 +254,10 @@ class CurveWindow:
         edited = not curve_presets.same_curve(preset.points, self.target.points())
         return preset.name + ("*" if edited else "")
 
+    def flip(self, axis):
+        """Invert the curve along ``axis`` ('X': left <-> right, 'Y': up <-> down)."""
+        self.target.set_points(curve_presets.flip_points(self.target.save_points(), axis))
+
     def _set_mode(self, mode):
         self.mode = mode
         self.bar._relayout()
@@ -244,8 +270,45 @@ class CurveWindow:
     def load(self, preset):
         if preset is None:
             return
-        self.target.set_points([tuple(p) for p in preset.points])
-        self.select(preset.name)
+        self.load_points(preset.name, preset.points)
+
+    def load_points(self, name, points):
+        """A preset of any group into this curve (fitted to its kind: the falloff keeps handle
+        types, the others drop them)."""
+        pts = curve_presets.normalize(points, curve_presets.kind(self.kind()).handles)
+        if pts is None:
+            return
+        self.target.set_points([tuple(p) for p in pts])
+        self.select(name)
+
+    # ---- the sets: the row underneath shows one group, the browser every group ----------
+
+    def own_group(self):
+        return curve_presets.kind_group(self.kind())
+
+    def _group_state(self, what):
+        return f'pen_{self.target.name}_{what}'
+
+    def quick_group(self):
+        """The group the row underneath shows (the window's own kind until another is chosen)."""
+        group = self.bar._get(self._group_state('quickset'), None)
+        return group if group in dict(curve_presets.groups()) else self.own_group()
+
+    def browse_group(self):
+        group = self.bar._get(self._group_state('browse'), None)
+        return group if group in dict(curve_presets.groups()) else self.quick_group()
+
+    def browse(self, group):
+        self.a.set_state(self._group_state('browse'), group)
+        self.bar._relayout()
+
+    def show_underneath(self):
+        self.a.set_state(self._group_state('quickset'), self.browse_group())
+        self.bar._relayout()
+
+    def group_label(self, group):
+        label = dict(curve_presets.groups()).get(group, group)
+        return label + (" (this)" if group == self.own_group() else "")
 
     def reset(self):
         """Back to the chosen preset; linear without one (or when it is gone)."""
@@ -256,45 +319,65 @@ class CurveWindow:
         self.target.set_points([tuple(p) for p in curve_presets.kind(self.kind()).linear])
 
     def _quick(self, i):
-        quick = self.library().quick(self.kind())
-        return quick[i] if i < len(quick) else None
+        """``(name, anchors)`` of slot ``i`` of the row underneath (the chosen set)."""
+        presets = curve_presets.group_presets(self.library(), self.quick_group())[:curve_presets.QUICK_COUNT]
+        return presets[i] if i < len(presets) else None
 
     def _quick_painter(self, i):
         def paint(dc, x, y, size, alpha):
             preset = self._quick(i)
             if preset is not None:
-                paint_curve_preview(self.kind(), preset.points, self.target.tint)(dc, x, y, size, alpha)
+                paint_curve_preview(self.kind(), preset[1], self.target.tint)(dc, x, y, size, alpha)
         return paint
 
     def _quick_selected(self, i):
         preset = self._quick(i)
-        return preset is not None and preset.name == self.selected_name()
+        return preset is not None and preset[0] == self.selected_name()
 
     def _load_quick(self, i):
-        self.load(self._quick(i))
+        preset = self._quick(i)
+        if preset is not None:
+            self.load_points(*preset)
 
     # ---- the Presets popup ----------------------------------------------------------------
 
     def _popup_signature(self):
         lib = self.library()
-        return self.kind(), tuple((p.name, p.points) for p in lib.entries(self.kind()))
+        group = self.browse_group()
+        return group, self.kind(), tuple(curve_presets.group_presets(lib, group))
 
     def _build_popup_grid(self):
         kind_id = self.kind()
         key = self.target.name.upper()
-        cells = [PenButton(p.name, key=f'{key}_PRESET_{i}', layout='column', size=POPUP_CELL, font_size=8.5,
-                           painter=paint_curve_preview(kind_id, p.points, self.target.tint, frame=False),
-                           selected=lambda n=p.name: self.selected_name() == n,
-                           on_click=lambda n=p.name: self.load(self.library().find(self.kind(), n)))
-                 for i, p in enumerate(self.library().entries(kind_id))]
-        return Grid(cells, columns=POPUP_COLUMNS, gap=GAP)
+        group = self.browse_group()
+        cells = [PenButton(name[:12], key=f'{key}_PRESET_{i}', layout='column', size=POPUP_CELL, font_size=8.5,
+                           painter=paint_curve_preview(kind_id, points, self.target.tint, frame=False),
+                           selected=lambda n=name: self.selected_name() == n,
+                           on_click=lambda n=name, p=points: self.load_points(n, p))
+                 for i, (name, points) in enumerate(curve_presets.group_presets(self.library(), group))]
+        if not cells:
+            return TextBlock(["No presets here yet: Save / Delete... keeps", "the curve as one of yours."],
+                             size=8.5, width=POPUP_COLUMNS * (POPUP_CELL[0] + GAP))
+        return Grid(cells, columns=POPUP_COLUMNS, gap=GAP, align='left')
 
     def _build_popup(self):
         key = self.target.name.upper()
+        groups = Column([PenButton(lambda g=group: self.group_label(g), key=f'{key}_GROUP_{i}', layout='row',
+                                   size=(GROUP_WIDTH, CONTROL_HEIGHT), font_size=8.5, tint=self.target.tint,
+                                   selected=lambda g=group: self.browse_group() == g,
+                                   on_click=lambda g=group: self.browse(g))
+                         for i, (group, _label) in enumerate(curve_presets.groups())], gap=2.0)
         grid = _Rebuilt(self._build_popup_grid, self._popup_signature)
-        manage = PenButton("Save / Delete...", key=f'{key}_MANAGE', size=(140.0, CONTROL_HEIGHT), font_size=9.0,
+        title = TextBlock(lambda: [f"{self.group_label(self.browse_group())}: tap one to use it"], size=9.0,
+                          width=POPUP_COLUMNS * (POPUP_CELL[0] + GAP), color=(1.0, 1.0, 1.0, 0.9))
+        under = PenButton("Show Underneath", key=f'{key}_SHOW_UNDER', size=(120.0, CONTROL_HEIGHT), font_size=9.0,
+                          tint=self.target.tint, selected=lambda: self.quick_group() == self.browse_group(),
+                          on_click=self.show_underneath)
+        manage = PenButton("Save / Delete...", key=f'{key}_MANAGE', size=(120.0, CONTROL_HEIGHT), font_size=9.0,
                            on_click=lambda: self.bar.curve_manager.open(self, self.more))
-        panel = PenPanel(Column([grid, manage], gap=GAP + 2.0), title="Presets", padding=8.0)
+        right = Column([title, grid, Row([under, manage], gap=GAP)], gap=GAP + 2.0)
+        panel = PenPanel(Row([groups, right], gap=10.0, align='top'), title="Curve Presets (every project)",
+                         padding=8.0)
         panel.below_opener = True
         return panel
 
@@ -455,15 +538,15 @@ def pen_curve_targets(bar):
     def extras_icon(dc, x, y, size, alpha):
         extras_icons[a.extras_curve_kind()](dc, x, y, size * 1.3, alpha)
 
-    from .modifiers import paint_gradient_icon, paint_modifiers
+    from .modifiers import paint_modifiers
 
     return {
         'curve_pattern': CurveTarget(
             'curve_pattern', kind='pattern', title="Spacing Pattern", painter=paint_modifiers,
             points=a.pattern_curve_points, set_points=a.set_pattern_curve_points, tint=TINT_SPACING),
-        'curve_gradient': CurveTarget(
-            'curve_gradient', kind='gradient', title="Gradient Distribution", painter=paint_gradient_icon,
-            points=a.gradient_curve_points, set_points=a.set_gradient_curve_points, tint=TINT_CUSTOM),
+        'curve_speed': CurveTarget(
+            'curve_speed', kind='speed', title=a.speed_curve_title, painter=paint_modifiers,
+            points=a.speed_channel_points, set_points=a.set_speed_channel_points, tint=TINT_SPACING),
         'curve_falloff': CurveTarget(
             'curve_falloff', kind='falloff', title=falloff_title, painter=falloff_icon,
             points=a.custom_curve_points, set_points=a.set_custom_curve_points,

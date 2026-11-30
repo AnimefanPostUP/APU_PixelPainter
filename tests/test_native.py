@@ -1149,7 +1149,7 @@ class StrokeModifierTest(NativeTestCase):
 
             @staticmethod
             def get_modifiers(context, amount, primary, secondary, state, tool_id=None):
-                return mods_model.Settings(amount=amount, gradient=(primary, secondary, None), **mods)
+                return mods_model.Settings(amount=amount, colors=(primary, secondary, (0.5, 0.5, 0.5)), **mods)
 
         state = {'last_paint_cx': 1, 'last_paint_cy': 4, 'last_paint_mouse': None, 'use_secondary': False,
                  'modifier_distance': 0.0, 'modifier_last': (1, 4)}
@@ -1164,10 +1164,22 @@ class StrokeModifierTest(NativeTestCase):
         return img.arr.reshape(h, w, 4)
 
     def test_step_colors_the_stroke(self):
-        px = self.stroke({'step': True, 'step_position': 1.0})
+        px = self.stroke({'step': True, 'step_color': (0.0, 0.0, 1.0)})
         self.assertGreater(px[4, 10][2], 0.9)          # the gradient's end: the secondary color
-        px = self.stroke({'step': True, 'step_position': 1.0}, modifier=0.0)
+        px = self.stroke({'step': True, 'step_color': (0.0, 0.0, 1.0)}, modifier=0.0)
         self.assertGreater(px[4, 10][0], 0.9)          # M = 0: no step, the primary color
+
+    def test_step_moves_the_tertiary_point_after_a_stroke(self):
+        values = dict(_mod('model.modifiers').DEFAULTS, mod_step=True, mod_step_count=4, mod_step_mode='CLIP')
+        settings = SimpleNamespace(get_tool_mod_value=lambda c, tool, name: values[name])
+        state = {'mod_painted': True, 'pen_tertiary_t': 0.5}
+        ctx = SimpleNamespace(state=state, settings=settings, context=None)
+        tool = BRUSHES.CircleBrushTool()
+        tool._advance_modifiers(ctx)
+        self.assertAlmostEqual(state['pen_tertiary_t'], 0.75)       # one step of 1 / 4 on
+        self.assertFalse(state['mod_painted'])
+        tool._advance_modifiers(ctx)                                 # nothing painted since: stays
+        self.assertAlmostEqual(state['pen_tertiary_t'], 0.75)
 
     def test_edge_color_inside_the_stamps(self):
         px = self.stroke({'edge': True}, radius=3)

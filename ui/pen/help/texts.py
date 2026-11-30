@@ -50,7 +50,7 @@ WINDOWS = {
     'ANIMATION_PANEL': ("Animation",
                         "Plays the animated layers of the shown texture and sets the frame shown -- painting goes "
                         "to that frame.",
-                        "Make a layer animated in the Layers window: its '...' > 2x2 / 3x3 / 4x4 ..."),
+                        "Make a layer animated in the Layers window: its Layer button > 2x2 / 3x3 / 4x4 ..."),
     'ANIM_PREV': ("Previous Frame", "Shows the frame before (from the first: the last)."),
     'ANIM_NEXT': ("Next Frame", "Shows the next frame (after the last: the first)."),
     'ANIM_PLAY': ("Play / Pause", "Plays the animation in a loop; tap again to stop on the frame shown."),
@@ -66,14 +66,14 @@ WINDOWS = {
     'MOD_PAGE_SPACING': ("Spacing", "When the stroke stamps (not scaled by M)."),
     'MOD_PAGE_PATTERN': ("Pattern", "Size / Strength / Alpha / M follow a curve along the stroke, repeating."),
     'MOD_PAGE_FADE': ("Fade In / Out", "The stroke ramps up at its start and down after a length."),
-    'MOD_PAGE_SPEED': ("By Speed", "Faster strokes get thinner / lighter / sparser (or, inverted, more)."),
+    'MOD_PAGE_SPEED': ("By Speed", "Size / Strength / Alpha / M by the stroke's speed, each with its own curve."),
     'MOD_PAGE_PRESSURE': ("Pen Pressure", "What the pen's pressure scales: Size, Strength, Alpha, M."),
     'MOD_PAGE_JITTER': ("Jitter", "Random per stamp: its place (Scatter: several per step), size, strength, "
                                   "alpha, hue, saturation, brightness -- each on / off with its range and its own "
                                   "distribution."),
     'MOD_PAGE_DITHER': ("Dither", "Stamps paint only the pixels of a checker / Bayer pattern."),
     'MOD_PAGE_EDGE': ("Edge Color", "Inside every stamp the color shifts toward the other color at its edge."),
-    'MOD_PAGE_STEP': ("Step", "Every stroke paints the next color along the gradient."),
+    'MOD_PAGE_STEP': ("Step", "Every stroke paints the tertiary color, then the tertiary point moves on."),
     'MOD_PAGE_PALETTE': ("Palette Cycling", "Stamps take the active palette's colors."),
     'MOD_PAGE_RANDOM': ("Random", "Every stroke starts with random color / size / strength / alpha offsets."),
     'MOD_*_STATE': ("On / Off", "Green: the modifier is on; red: it is off."),
@@ -92,9 +92,11 @@ WINDOWS = {
     'MOD_FADE_IN': ("Fade In", "Pixels of stroke over which it ramps up (0: none)."),
     'MOD_FADE_OUT_AFTER': ("Fade Out After", "Pixels of stroke before the fade out starts."),
     'MOD_FADE_OUT': ("Fade Out", "Pixels of stroke over which it ramps down to nothing (0: none)."),
-    'MOD_SPEED': ("By Speed On", "The faster the stroke, the less of what is chosen below (Invert: the more)."),
+    'MOD_SPEED': ("By Speed On", "The stroke's speed changes the targets switched on below, each by its curve."),
     'MOD_SPEED_MAX': ("Full Effect Speed", "Pixels per second at which the effect is complete."),
-    'MOD_SPEED_INVERT': ("Invert", "Faster strokes get more instead of less."),
+    'MOD_SPEED_*_CURVE': ("By Speed Curve", "This target's curve (a preview): x = the speed (0 at rest, 1 at Full "
+                                            "effect), y = the factor. Falling: faster = less; rising: faster = more. "
+                                            "Tap to edit it."),
     'MOD_PRESSURE_MIN': ("Minimum Pressure", "The multiplier at the lightest touch (0: pressure is the "
                                              "multiplier)."),
     'MOD_JIT_*_CURVE': ("Jitter Distribution", "This channel's distribution (a preview): tap to edit it in the "
@@ -113,19 +115,21 @@ WINDOWS = {
     'MOD_DITHER': ("Dither On", "Stamps paint only the pixels of the pattern."),
     'MOD_DITHER_PATTERN': ("Dither Pattern", "Checker (every other pixel) or Bayer (an ordered 4 x 4 pattern, "
                                              "Level sets how many pixels). A tap steps."),
+    'MOD_DITHER_SIZE': ("Dither Pixel Size", "How big the pattern's cells are: 1 = single pixels, 2 = 2 x 2 "
+                                             "blocks, ..."),
     'MOD_DITHER_LEVEL': ("Dither Level", "Bayer: the share of pixels painted."),
     'MOD_DITHER_INVERT': ("Invert", "The other pixels of the pattern."),
     'MOD_EDGE': ("Edge Color On", "Inside every stamp the color shifts from its center toward the other color "
                                   "at the outer pixels (left button: toward the secondary, right: the primary).",
                  "The Gradient's distribution curve shapes it (x = center .. edge)."),
-    'MOD_EDGE_GRADIENT': ("Gradient", "Opens the Gradient window: its distribution curve."),
-    'MOD_STEP': ("Step On", "Every stroke paints the gradient's color at a position that moves on by 1 / x "
-                            "after it."),
+    'MOD_EDGE_GRADIENT': ("Edit the Gradient", "Opens the Gradient window with Edge Color's gradient."),
+    'MOD_STEP': ("Step On", "Every stroke paints the tertiary color, and the tertiary point on the pen menu's "
+                            "gradient moves on by 1 / x after it (its marker shows the step)."),
     'MOD_STEP_COUNT': ("Step Size", "1 / x of the gradient per stroke."),
-    'MOD_STEP_PINGPONG': ("Ping-Pong", "Back and forth instead of starting over at the end."),
-    'MOD_STEP_FLIP': ("Flip", "Start at the secondary color instead of the primary."),
-    'MOD_STEP_RESET': ("Reset", "Back to the start; the dot shows the next stroke's color."),
-    'MOD_STEP_GRADIENT': ("Gradient", "Opens the Gradient window: its distribution curve."),
+    'MOD_STEP_FLIP': ("Flip", "Start at the secondary color and step toward the primary."),
+    'MOD_STEP_MODE_*': ("At the End", "Clip: stops at the end of the gradient. Repeat: starts over at the other "
+                                      "end. Ping-Pong: turns around."),
+    'MOD_STEP_RESET': ("Reset", "The tertiary point back to the start; the dot shows the next stroke's color."),
     'MOD_PALETTE': ("Palette On", "Stamps take the active palette's colors."),
     'MOD_PALETTE_MODE': ("Palette Mode", "Along: the next color every Length pixels. Stroke: one color per "
                                          "stroke, the next each stroke. Random: per stamp. A tap steps."),
@@ -142,11 +146,29 @@ WINDOWS = {
                             ('PRESSURE', "The pen pressure"))
        for t in ('SIZE', 'STRENGTH', 'ALPHA', 'MODIFIER')},
     'GRADIENT_PANEL': ("Gradient",
-                       "The gradient from the primary to the secondary color, shaped by its distribution curve.",
-                       "Step paints along it; Edge Color reads it from a stamp's center to its edge."),
-    'GRADIENT_BAR': ("Gradient", "The gradient with its distribution curve."),
-    'GRADIENT_CURVE': ("Distribution", "Opens the curve: x = the position, y = how far from the primary toward "
-                                       "the secondary color."),
+                       "A gradient editor like a color ramp: color stops along the bar, each with its color "
+                       "(fixed, or the stamp's / the other button's / primary / secondary / tertiary color), "
+                       "alpha, and how it blends to the next one.",
+                       "Today it is Edge Color's (the active tool's): from a stamp's center to its edge."),
+    'GRADIENT_BAR': ("Gradient", "Press a marker to choose a stop and drag it along; press the bar to add a stop "
+                                 "there; drag a marker down off the bar to remove it."),
+    'GRADIENT_ADD': ("Add", "A new stop in the middle of the chosen stop's part."),
+    'GRADIENT_DELETE': ("Delete", "Removes the chosen stop (two stay at least)."),
+    'GRADIENT_FLIP': ("Flip", "Mirrors the gradient (left <-> right)."),
+    'GRADIENT_SPACE_*': ("Color Space", "RGB mixes red, green and blue; HSV mixes hue (the short way around), "
+                                        "saturation and value."),
+    'GRADIENT_SOURCE_*': ("Its Color", "Where the chosen stop's color comes from: the stamp's own color, the other "
+                                       "button's, the primary, secondary or tertiary color -- or a fixed one."),
+    'GRADIENT_SWATCH': ("Color", "The chosen stop's color now. Tap: the pen's color as a fixed color."),
+    'GRADIENT_PEN_COLOR': ("Use Pen Color", "The pen's color becomes the stop's fixed color."),
+    'GRADIENT_POSITION': ("Position", "Where the chosen stop sits on the gradient."),
+    'GRADIENT_ALPHA': ("Alpha", "How opaque the gradient is at the chosen stop."),
+    'GRADIENT_INTERP_*': ("Blend", "How the chosen stop goes on to the next: Linear, Ease, Smooth -- or Constant: "
+                                   "its color up to the next stop."),
+    'GRADIENT_MID': ("Midpoint", "Where between the chosen stop and the next the mix is half way."),
+    'GRADIENT_PRESET_*': ("Gradient Preset", "Tap to use it. The built-ins, and your own (kept for every project)."),
+    'GRADIENT_SAVE': ("Save as Preset", "Keeps this gradient in gradient_presets.json (every project)."),
+    'GRADIENT_DELETE_PRESET': ("Delete Preset", "Removes the chosen preset of yours (asks first)."),
     'TOOLSETTINGS_PANEL': ("Tool Settings",
                            "The options of the selected tool -- or of the Filling tool tapped last in the "
                            "Special window -- shared ones first.",
@@ -173,7 +195,7 @@ WINDOWS = {
                      "Paint on layers above the texture, to work without destroying what is below "
                      "or to keep details apart. The texture always shows the merged result.",
                      "Each layer has its blend mode, opacity, lock and an optional mask -- and can be an "
-                     "N x N tiled animation (its '...'): play it in the Animation window.",
+                     "N x N tiled animation (its Layer button): play it in the Animation window.",
                      "Apply keeps the merged texture and removes the layers."),
     'LOG_PANEL': ("Log",
                   "The messages of the window whose log button opened it (the Layers window: "
@@ -194,8 +216,8 @@ WINDOWS = {
     'CURVE_PATTERN_PANEL': ("Spacing Pattern",
                             "The pattern along the stroke: x = along one repeat (its length in the Modifiers "
                             "window), y = the factor for Strength / Alpha / M."),
-    'CURVE_GRADIENT_PANEL': ("Gradient Distribution",
-                             "x = along the gradient, y = the mix from the primary (0) to the secondary color (1)."),
+    'CURVE_SPEED_PANEL': ("By Speed Curve", "x = the stroke's speed (0 at rest, 1 at Full effect), y = the factor "
+                                            "of the target (its name in the title)."),
     'CURVE_EXTRAS_PANEL': ("Filling Curve",
                            "The curve of the tool shown in the Special window: Fill's fade-out, "
                            "the Edges falloff or the AO occlusion curve."),
@@ -297,8 +319,7 @@ MENU = {
                        "Opens the Modifiers window: pattern, fade, speed, pressure, jitter, size, dither, color, "
                        "edge color, step, palette, random -- "
                        "what changes from stamp to stamp.", "Their amount is the tool's M value."),
-    'MENU_GRADIENT': ("Gradient",
-                      "Opens the Gradient window: the gradient's distribution curve (Step, Edge Color)."),
+    'MENU_GRADIENT': ("Gradient", "Opens the Gradient window: the gradient editor (Edge Color's gradient)."),
     'GRADIENT': ("Tertiary Color",
                  "A third color between primary and secondary: press / drag along the bar picks it "
                  "and the pen paints with it.",
@@ -491,8 +512,14 @@ CURVES = {
     'CURVE_*_EDIT': ("Edit", "Move, add and delete the curve's dots."),
     'CURVE_*_DRAW': ("Draw", "Draw the curve freehand from left to right."),
     'CURVE_*_RESET': ("Reset", "Back to the preset chosen last (or linear)."),
-    'CURVE_*_QUICK_*': ("Preset", "Loads this built-in preset."),
-    'CURVE_*_PRESETS': ("Presets", "Every preset of this curve, and Save / Delete your own."),
+    'CURVE_*_GROUP_*': ("Preset Group", "Shows this group's presets on the right: a curve kind's, the Basic "
+                                         "shapes or all of your own (Custom)."),
+    'CURVE_*_SHOW_UNDER': ("Show Underneath", "The row under the curve shows this group's first presets."),
+    'CURVE_*_FLIP_X': ("Invert X", "Mirrors the curve left <-> right."),
+    'CURVE_*_FLIP_Y': ("Invert Y", "Mirrors the curve up <-> down."),
+    'CURVE_*_QUICK_*': ("Preset", "Loads this preset (the row shows the set chosen in the Presets browser)."),
+    'CURVE_*_PRESETS': ("Presets", "The preset browser: every group of presets -- each curve kind's, the Basic "
+                                   "shapes, your own -- and Save / Delete your own (kept for every project)."),
     'CURVE_*_PRESET_*': ("Preset", "Loads this preset."),
     'CURVE_*_MANAGE': ("Save / Delete", "Store the current curve as a preset, or delete your own."),
     'CURVE_MANAGER': ("Save / Delete Presets",

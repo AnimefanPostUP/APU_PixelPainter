@@ -197,3 +197,7 @@ settings.json
 # The user's custom brushes (pen UI Brushes window)
 custom_brushes.json
 custom_brushes.json.tmp
+
+# The user's gradient presets (pen UI Gradient window)
+gradient_presets.json
+gradient_presets.json.tmp

@@ -211,7 +211,7 @@ class BrushLibraryMenu:
                                      + ("" if not a.cb_is_custom() else f"  ({a.cb_tool_label()})")],
                             size=9.0, width=INNER, color=TEXT_COLOR)
         tools = Grid([self._tile(lambda t=tool.tool_id: t, key=f'CBLIB_TOOL_{tool.tool_id}')
-                      for tool in a.cb_tool_brushes()], columns=TOOL_COLUMNS, gap=4.0)
+                      for tool in a.cb_tool_brushes()], columns=TOOL_COLUMNS, gap=4.0, align='left')
         custom_tiles = [self._tile(lambda s=slot: self.slot_brush(s), key=f'CBLIB_CUSTOM_{slot}',
                                    shown=lambda s=slot: self.slot_brush(s) is not None)
                         for slot in range(SLOTS)]
@@ -235,7 +235,7 @@ class BrushLibraryMenu:
                          lambda: a.set_state('pen_brushlib_tools_open', not tools_open()),
                          painter=icon_brush, width=PAGE_WIDTH, key='CBLIB_TOOLS_FOLD'),
             FoldoutGroup(lambda: f"Custom Brushes ({len(a.cb_brushes())})",
-                         Column([empty, Grid(custom_tiles, columns=TOOL_COLUMNS, gap=4.0), pager], gap=6.0),
+                         Column([empty, Grid(custom_tiles, columns=TOOL_COLUMNS, gap=4.0, align='left'), pager], gap=6.0),
                          custom_open, lambda: a.set_state('pen_brushlib_custom_open', not custom_open()),
                          painter=icon_preset, width=PAGE_WIDTH, key='CBLIB_CUSTOM_FOLD'),
         ], gap=8.0)

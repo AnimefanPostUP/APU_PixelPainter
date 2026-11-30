@@ -516,8 +516,15 @@ Every curve the pen UI edits uses the same window code; each menu gets its own i
 sampler, tint). `metrics.CURVE_WINDOWS`: `curve_falloff` (the pen menu's Curve, settings >
 Edit Custom Curve; title "<tool> Falloff" with the tool's icon; opening selects Custom),
 `curve_jitter` (the jitter capsule's distribution button) and `curve_extras` (the Extras
-window's Curve; follows the shown tool). They are ordinary `TOOL_WINDOWS` (movable,
-lockable, resizable, kept open, saved in the project layout).
+window's Curve; follows the shown tool), `curve_pattern`, `curve_speed`. They are ordinary
+`TOOL_WINDOWS` (movable, lockable, resizable, kept open, saved in the project layout).
+Every window has Invert X / Y (`curve_presets.flip_points`); every kind's built-ins end with
+the same basic shapes (`COMMON`). The row under the curve shows a chosen *set*
+(`pen_<window>_quickset`, the window's own kind until another is chosen); *Presets* opens the
+browser: every group (`curve_presets.groups`: each kind's presets, Basic, Custom -- the user's
+of every kind) on the left, the chosen one's presets on the right (loading fits them to the
+window's kind), *Show Underneath*, *Save / Delete...*. User presets: `curve_presets.json`
+(every project). Tests: `tests/test_curve_window.py`.
 
 * Top: *Edit* | *Draw* (grouped), a small red *Reset* (back to the preset chosen last --
   state `pen_curve_preset_<kind>` -- or the kind's `linear` without one) and the chosen
@@ -686,29 +693,38 @@ on for those tools (M is their amount).
 * **The modifiers** (`model/modifiers.py`, `Settings.stamp` -> a `Stamp`: color, strength,
   alpha, M, a size factor, per pixel the Edge Color function): Pattern (`curve_pattern`; Size /
   Strength / Alpha / M), Fade (in / out by stroke distance), By Speed (`mod_speed`: the running
-  speed in state, `measure_speed`), Pen Pressure (its properties, shown here), Jitter (per
+  speed in state, `measure_speed`; per target its switch and curve `mod_speed_<t>_curve`, x =
+  the speed / Full effect, edited in `curve_speed`, which shows the target last tapped), Pen Pressure (its properties, shown here), Jitter (per
   channel -- Place (`mod_jit_place` + the tool's radius; `mod_scatter` repeats each stamp before
   jittering), Size, Strength, Alpha, Hue, Saturation, Brightness (`JITTER_CHANNELS`,
   `mod_jit_<channel>` / `_range` / `_curve`, `jitter_shift`) -- each with its own distribution,
   edited in the one curve window `curve_jitter`, which shows the channel last tapped
-  (`ModifierActions.jitter_channel` / `open_jitter_curve`)), Dither (`env.pixel_keep`), Edge Color (`env.pixel_color`: `(rgb, d)` by the distance from
-  the stamp's center; `paint_pixels` gives each pixel the nearest stamp's color --
-  `mod_edge_best`), Step (state `mod_step_index` / `mod_step_dir`, moved on after a stroke that
-  painted: `StrokeTool._advance_modifiers`, `step_next`), Palette (the active palette;
+  (`ModifierActions.jitter_channel` / `open_jitter_curve`)), Dither (`env.pixel_keep`), Edge Color (the tool's gradient `mod_edge_ramp`,
+  `model/gradient_ramp.py`, from the stamp's center to its edge; `env.pixel_color`: `(rgb, d,
+  alpha)`; `paint_pixels` gives each pixel the nearest stamp's color -- `mod_edge_best` -- and
+  scales its weight by the alpha), Step (strokes paint the tertiary color; after a stroke that painted the tertiary point --
+  `tertiary_color.T_KEY` -- moves on by 1 / x, Clip / Repeat / Ping-Pong at the end, Flip from
+  the secondary end: `StrokeTool._advance_modifiers`, `step_next`; the gradient slider's marker
+  shows it), Palette (the active palette;
   Along / Stroke -- `mod_palette_index` -- / Random), Random (`random_offsets` drawn at
   `begin_stroke`). Per-pixel modifiers take the Python paths (`native_paths.usable`).
-* **Gradient** (`pixel_painter_gradient_curve`, `curve_gradient`): the distribution from the
-  primary to the secondary color -- Step reads it along the gradient, Edge Color from a stamp's
-  center to its edge. The tertiary color and the pen menu's gradient slider stay the even mix.
+* **Gradients** (`model/gradient_ramp.py`, the window `ui/pen/windows/gradient.py`): color stops
+  -- each with its color's source (fixed, or the stamp's / the other button's / primary /
+  secondary / tertiary color, resolved when used), alpha, position, the blend to the next stop
+  (Linear / Ease / Smooth / Constant) and the midpoint -- mixed in RGB or HSV. `GradientWindow`
+  edits any `GradientTarget` (title, ramp getter / setter, the preview's colors); today
+  `edge_gradient_target` (the active tool's Edge Color). Presets: `BUILTINS` and the user's in
+  `gradient_presets.json` (`utils/gradient_library.py`, every project). Tests:
+  `tests/test_gradient_ramp.py`, `tests/test_gradient_window.py`.
 * UI: the Modifiers window -- the modifiers' icons on the left, two columns by group (Stroke,
   Shape, Color, Random -- `GROUPS`, each in its tint; grayed out while off, a green dot while
   on), the tapped one's settings on the right: its title with the On / Off switch
   (`SwitchButton`) and the green / red line, full-width sliders, single and multiple choices as
   connected switches (`ui/pen/widgets/segmented.py`)
   (`pen_modifiers_page`) -- and the Gradient window. Their round buttons are the pen menu's
-  `extra` with the '?' (`PenBar._build_corner_buttons`, `frame.AnchorCluster`): Modifiers above
-  the top-right corner (for now), Gradient right above the Windows button
-  (`GRADIENT_BUTTON_*`); the jitter capsule's button opens the Modifiers window.
+  `extra` with the '?' (`PenBar._build_corner_buttons`, `frame.AnchorCluster`): Modifiers right
+  outside the palette band (`MODIFIERS_BUTTON_*`), Gradient right above the Windows button
+  (`GRADIENT_BUTTON_*`), the X (collapse) beside the '?' at the bottom left (`CLOSE_BUTTON_*`); the jitter capsule's button opens the Modifiers window.
 * Tests: `tests/test_modifiers.py` (model), `tests/test_native.py` (`StrokeModifierTest`:
   a stroke through `StrokeTool.paint`; per-stamp colors with Constant, native = Python).
 
@@ -952,7 +968,7 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
   - Undo / Redo buttons record a slider's waiting step first (`flush_pending_undo`);
     Ctrl+Z drops it (`undo_pre`), so nothing is pushed after an undo (that would wipe redo).
 * **Show Layer Image** (`pixel_painter_layers_show_image`, settings.json; the Layers
-  window's *...* popup and the N-panel): a tap on a row's picture (`LayerItem.on_picture`)
+  window's *More* popup and the N-panel): a tap on a row's picture (`LayerItem.on_picture`)
   runs `FOCUS` instead of `SELECT` -- `service.focus_layer` selects the layer and shows its
   own image in every Image Editor showing the texture or one of its images (tapped again:
   the texture; the N-panel's eye next to *Image* does the same). The editor then shows a
@@ -984,7 +1000,7 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
   to right, top to bottom). Merge Down refuses animated layers; Merge Visible / Flatten
   keep the frame shown (the kept layer becomes still); Apply Mask bakes into every frame.
   `repair` treats frames like layer / mask images (uids, owner, copies, lost references).
-  UI: the Layers window's per-layer *...* (`layer_flyout`), Duplicate's popup for animated
+  UI: the Layers window's *Layer* popup (`layer_flyout`), Duplicate's popup for animated
   layers, the Animation window (`ui/pen/windows/animation.py`: previous / play / next, Frame
   and FPS knobs, `FrameGrid` laid out like the sheet), the N-panel's animation rows.
 * **Layers window**: the bar on the window's bottom edge (`frame.LengthHandle`,

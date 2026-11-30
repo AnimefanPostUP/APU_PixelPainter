@@ -89,6 +89,8 @@ class WindowLayout:
             self.backup_menu.opened()
         if opening and name in self.curve_windows:
             self.curve_windows[name].opened()
+        if opening and name == 'gradient':
+            self.gradient_window.opened()
         if not opening:
             self._close_popups_of(name)
         self._relayout()

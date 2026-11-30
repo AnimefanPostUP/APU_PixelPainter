@@ -6,7 +6,8 @@ from ...paint.pixels import write_pixels_to_image
 
 def paint_pixels(env, pixels, base_buffer=None, weights=None):
     """Paint ``pixels`` (with ``weights``) in the brush color -- per pixel, the stroke
-    modifiers' Dither (``env.pixel_keep``) and Edge Color (``env.pixel_color``: ``(rgb, d)``;
+    modifiers' Dither (``env.pixel_keep``) and Edge Color (``env.pixel_color``: ``(rgb, d, alpha)``,
+    the alpha scaling the pixel's weight;
     a pixel takes the color of the stamp whose center is nearest to it in the stroke, so
     dense stamps keep the stroke's middle in its color and its rim in the other)."""
     keep, color_of = getattr(env, 'pixel_keep', None), getattr(env, 'pixel_color', None)
@@ -22,10 +23,11 @@ def paint_pixels(env, pixels, base_buffer=None, weights=None):
             best = env.state.setdefault('mod_edge_best', {})
             groups = {}          # one write per color (rounded to 8 bits)
             for p, w in zip(pixels, weights):
-                rgb, d = color_of(p[0], p[1])
+                rgb, d, alpha = color_of(p[0], p[1])
                 if d >= best.get(p, 2.0):
                     continue     # a nearer stamp already gave this pixel its color
                 best[p] = d
+                w = w * alpha
                 rgb = tuple(int(round(c * 255.0)) for c in rgb[:3])
                 groups.setdefault(rgb, ([], []))
                 groups[rgb][0].append(p)

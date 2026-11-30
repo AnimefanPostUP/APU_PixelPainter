@@ -126,8 +126,7 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_modifiers_panel': False,  # the Modifiers window (spacing pattern, jitter, Bi-Color)
         'pen_modifiers_locked': False,
         'pen_modifiers_page':  'SPACING',  # the modifier whose settings the window shows
-        'mod_step_index':      0,      # Step: the gradient position (steps of 1 / x) ...
-        'mod_step_dir':        1,      # ... and its direction (Ping-Pong)
+        'mod_step_dir':        1,      # Step: its direction (Ping-Pong; it moves the tertiary point)
         'mod_palette_index':   0,      # Palette (one color per stroke): the color of the next stroke
         'pen_gradient_panel': False,   # the Gradient window (the gradient's points)
         'pen_gradient_locked': False,
@@ -147,6 +146,8 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_log_page':        0,      # Log window: the page of messages shown
         # The curve windows (ui/pen/windows/curve.py): shown / locked ...
         **{f'pen_{name}_{part}': False for name in CURVE_WINDOWS for part in ('panel', 'locked')},
+        # ... the set of presets the row under the curve shows (and the browser's group).
+        **{f'pen_{name}_{part}': None for name in CURVE_WINDOWS for part in ('quickset', 'browse')},
         # ... and per curve kind the preset last chosen (its name; Reset goes back to it).
         **{f'pen_curve_preset_{kind}': None for kind in curve_presets.KINDS},
         'pen_backup_save':     None,   # Backup window: the save whose images are listed (None = newest)
@@ -167,12 +168,13 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_toolsettings_panel', 'pen_toolsettings_locked', 'brushes_last',
                         'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked', 'pen_layers_rows',
                         'pen_animation_panel', 'pen_animation_locked', 'pen_modifiers_panel', 'pen_modifiers_locked',
-                        'pen_modifiers_page', 'mod_step_index', 'mod_step_dir', 'mod_palette_index',
+                        'pen_modifiers_page', 'mod_step_dir', 'mod_palette_index',
                         'pen_gradient_panel', 'pen_gradient_locked',
                         'pen_log_panel', 'pen_log_locked', 'pen_log_channel',
                         'pen_brushlib_panel', 'pen_brushlib_locked', 'pen_brushedit_panel', 'pen_brushedit_locked',
                         'pen_brushedit_tab', 'pen_brushlib_tools_open', 'pen_brushlib_custom_open',
                         *(f'pen_{name}_{part}' for name in CURVE_WINDOWS for part in ('panel', 'locked')),
+                        *(f'pen_{name}_quickset' for name in CURVE_WINDOWS),
                         *(f'pen_curve_preset_{kind}' for kind in curve_presets.KINDS))
     # Saved per project (scene property, tools/pen/layout.py): the windows' open / collapsed
     # state, position, scale, lock and log.

@@ -6,7 +6,7 @@ texture (``layers/service.py``).
   active layer -- or *Image...* -- a project image as a new layer: a list with thumbnails,
   ``IMAGE_ROWS`` at a time: the texture's size first, the open ones first, no hidden '.'
   images; other sizes are scaled to the texture by nearest neighbour), Duplicate, Up / Down, Merge Down, Delete (asks first); the active layer's
-  name (tap to rename) with its *...* (a popup: Still / 2x2 / 3x3 / 4x4 / 5x5 / 6x6 / 8x8 --
+  name (tap to rename) with its *Layer* button (a popup: Still / 2x2 / 3x3 / 4x4 / 5x5 / 6x6 / 8x8 --
   an N x N tiled animation, one image per frame; fewer frames ask first --, Copy Frame as
   Layer, Export -- an animated layer: its sprite sheet --, the Animation window), its blend
   mode (opens the mode popup) and opacity. Duplicate on an animated layer (dots) asks
@@ -24,7 +24,7 @@ texture (``layers/service.py``).
 * Title plate: the log button (``ui/pen/windows/log.py``, channel ``layers``): every
   message of the status line, with a dot -- orange blink on a warning, red on an error.
 * Bottom: the status line (the last message, also why a stroke did not paint: a locked /
-  hidden layer) and, bottom right, *...* (a popup: Merge Visible, Flatten -- one layer --,
+  hidden layer) and, bottom right, *More* (a popup: Merge Visible, Flatten -- one layer --,
   Apply -- keep the merged texture, remove the layers; the last two ask first --, and the
   *Show Layer Image* switch).
 """
@@ -37,7 +37,7 @@ from ...kit.events import PRESS
 from ...kit.form import text_left
 from ...kit.theme import with_alpha
 from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, pen_fill, BUTTON_ROUND
-from ..icons.layers import (icon_check, icon_dots, icon_duplicate, icon_image, icon_mask, icon_merge_down, icon_move, icon_padlock, icon_plus,
+from ..icons.layers import (icon_check, icon_duplicate, icon_image, icon_mask, icon_merge_down, icon_move, icon_padlock, icon_plus,
                             icon_trash, icon_visible, paint_layers)
 from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
 from ..icons.animation import icon_sheet, paint_animation
@@ -61,7 +61,7 @@ TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 CHECKER = ((0.32, 0.32, 0.32, 1.0), (0.22, 0.22, 0.22, 1.0))
 IMAGE_ROWS = 8                # the Image... popup's list, per page
 BLEND_KEY = "LAYERS_BLEND_"   # + a blend mode id: the blend popup's entries
-LAYER_MORE_W = 30.0           # the active layer's '...' (beside its name)
+LAYER_MORE_W = 50.0           # the active layer's Layer popup button (beside its name)
 TILE_W = 40.0                 # the layer popup's 2x2 / 3x3 ... buttons
 
 INTRO = ("Layers let you paint details on their own sheets above the",
@@ -523,7 +523,7 @@ class LayersMenu:
         self.name_field = TextField(lambda: getattr(active(), 'name', ""), a.layer_rename,
                                     size=(INNER - LAYER_MORE_W - 4.0, 22.0), font_size=9.5, max_length=40,
                                     key='LAYERS_NAME')
-        layer_more = PenButton("", painter=icon_dots, layout='icon', size=(LAYER_MORE_W, 22.0),
+        layer_more = PenButton("Layer", layout='row', size=(LAYER_MORE_W, 22.0), font_size=9.0,
                                key='LAYERS_LAYER_MORE', options=MENU,
                                selected=lambda: bar.flyout is self.layer_flyout)
         layer_more.on_click = lambda: bar.toggle_flyout(self.layer_flyout, layer_more)
@@ -563,9 +563,9 @@ class LayersMenu:
                                  shown=has_mask)
 
         on = ShownColumn([stack_group, mask_group], gap=8.0, shown=has)
-        # ---- bottom: status, '...' (Merge Visible / Flatten / Apply) bottom right ----
-        status = TextBlock(lambda: [_fit(a.layer_status(), 46)], size=9.0, width=PAGE_WIDTH - 40.0)
-        more = self._opener("", 'LAYERS_MORE', lambda: self.more_flyout, icon_dots, 34.0, enabled=has)
+        # ---- bottom: status, More (Merge Visible / Flatten / Apply) bottom right ----
+        status = TextBlock(lambda: [_fit(a.layer_status(), 44)], size=9.0, width=PAGE_WIDTH - 58.0)
+        more = self._opener("More", 'LAYERS_MORE', lambda: self.more_flyout, None, 52.0, enabled=has)
         self.content = Column([off, on, Row([status, more], gap=6.0)], gap=8.0)
         self.blend_flyout = self._build_blend_flyout()
         self.add_flyout = self._build_add_flyout()
@@ -579,15 +579,17 @@ class LayersMenu:
             flyout.visible = False
 
     def _add_button(self):
-        self.add_button = self._opener("", 'LAYERS_ADD', lambda: self.add_flyout, icon_plus, 40.0,
+        self.add_button = self._opener("New", 'LAYERS_ADD', lambda: self.add_flyout, None, 44.0,
                                        selected=lambda: self.bar.flyout in (self.add_flyout, self.image_flyout))
         return self.add_button
 
     def _opener(self, label, key, flyout, painter, width, **kwargs):
-        """A button opening a popup (``flyout()``) under it, on the press."""
+        """A button opening a popup (``flyout()``) under it, on the press: its name in the
+        button font (the menu dots -- ``options=MENU`` -- already say it opens a popup)."""
         kwargs.setdefault('selected', lambda: self.bar.flyout is flyout())
-        opener = PenButton(label, painter=painter, layout='icon', size=(width, 26.0), key=key, options=MENU,
-                           **kwargs)
+        layout = 'row' if label else 'icon'
+        opener = PenButton(label, painter=painter, layout=layout, size=(width, 26.0), font_size=9.0, key=key,
+                           options=MENU, **kwargs)
         opener.on_click = lambda: self.bar.toggle_flyout(flyout(), opener)
         return opener
 
@@ -833,7 +835,7 @@ class LayersMenu:
         return self._popup("Add Image as Layer", [empty, *rows, pager, hint])
 
     def _build_more_flyout(self):
-        """'...': Merge Visible, Flatten, Apply."""
+        """More: Merge Visible, Flatten, Apply."""
         return self._popup("Layers", [
             self._entry("Merge Visible", 'LAYERS_MERGE_VISIBLE', icon_merge_down,
                         lambda: self.a.layer_run('MERGE_VISIBLE')),
@@ -843,7 +845,7 @@ class LayersMenu:
                         selected=self.a.layer_show_image_enabled),
         ])
 
-    # ---- the active layer's '...': animation, copy frame, export ------------------------
+    # ---- the active layer's Layer popup: animation, copy frame, export ------------------------
 
     def _active_layer(self):
         return self.a.layer(self.a.layer_active())
@@ -873,7 +875,7 @@ class LayersMenu:
         self.a.layer_run(action)
 
     def _build_layer_flyout(self):
-        """The active layer's '...': still / N x N animation, copy the frame shown as a layer,
+        """The active layer's Layer popup: still / N x N animation, copy the frame shown as a layer,
         export (an animated layer: its sprite sheet), the Animation window."""
         tiles = [PenFlyoutButton("Still", size=(TILE_W, 26.0), font_size=9.0, key='LAYERS_ANIM_STILL',
                                  selected=lambda: self._tiles() == 0, on_click=lambda: self.set_tiles(0))]

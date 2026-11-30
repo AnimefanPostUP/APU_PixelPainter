@@ -1,12 +1,13 @@
 """Actions of the Modifiers and Gradient windows (``model/modifiers.py``): the stroke
 modifiers' settings (shared WindowManager properties ``pixel_painter_mod_*``), their
-curves -- all per tool (``pixel_painter_<TOOL>_modifiers``: the active tool's) --, the
-gradient's distribution curve (``pixel_painter_gradient_curve``, shared) and the amount
+curves and Edge Color's gradient -- all per tool (``pixel_painter_<TOOL>_modifiers``: the
+active tool's) -- and the amount
 (the active tool's Modifier value).
 """
 
 from ....model import jitter as jitter_model
 from ....model import modifiers as modifier_model
+from ....model import gradient_ramp, tertiary_color
 
 
 class ModifierActions:
@@ -103,6 +104,31 @@ class ModifierActions:
             self.bar.curve_windows['curve_jitter'].opened()      # the new channel's curve
             self.bar._relayout()
 
+    # ---- by speed: every target its own curve, one curve window (``curve_speed``) ------------
+
+    def speed_channel(self):
+        channel = self._c().state.get('mod_speed_channel') or 'size'
+        return channel if channel in modifier_model.SPEED_TARGETS else 'size'
+
+    def speed_channel_points(self, channel=None):
+        return self._curve(f'mod_speed_{channel or self.speed_channel()}_curve', modifier_model.DEFAULT_SPEED_CURVE)
+
+    def set_speed_channel_points(self, points):
+        self._set_curve(f'mod_speed_{self.speed_channel()}_curve', points)
+
+    def speed_curve_title(self):
+        labels = {'size': "Size", 'strength': "Strength", 'alpha': "Alpha", 'modifier': "M"}
+        return f"By Speed: {labels[self.speed_channel()]}"
+
+    def open_speed_curve(self, channel):
+        shown = self.panel_open('curve_speed') and self.speed_channel() == channel
+        self._c().state['mod_speed_channel'] = channel
+        if shown or not self.panel_open('curve_speed'):
+            self.bar.toggle_window('curve_speed')
+        else:
+            self.bar.curve_windows['curve_speed'].opened()
+            self.bar._relayout()
+
     def jitter_channel_on(self, channel):
         if channel == 'place':
             return bool(self.mod_get('mod_jit_place', True)) and (self.jitter() or 0) > 0
@@ -110,17 +136,20 @@ class ModifierActions:
 
     # ---- the gradient's distribution -------------------------------------------------------
 
-    def gradient_curve_points(self):
-        return self._curve('gradient_curve', modifier_model.DEFAULT_GRADIENT)
+    def edge_ramp(self):
+        """Edge Color's gradient of the active tool (``model/gradient_ramp.Ramp``)."""
+        return gradient_ramp.decode(self.mod_get('mod_edge_ramp', gradient_ramp.DEFAULT_TEXT))
 
-    def set_gradient_curve_points(self, points):
-        self._set_curve('gradient_curve', points)
+    def set_edge_ramp(self, ramp):
+        self.mod_set('mod_edge_ramp', gradient_ramp.encode(ramp))
 
-    def gradient_rgb(self, x):
-        """The gradient color at ``x`` (0 primary .. 1 secondary), by its distribution curve."""
+    def gradient_colors(self):
+        """How the stops' sources look in the Gradient window's preview: the stamp = the
+        primary, the other button's color = the secondary."""
         primary, secondary = self.colors()
-        return modifier_model.mix(primary, secondary,
-                                  modifier_model.gradient_factor(x, self.gradient_curve_points()))
+        tertiary = tertiary_color.color(self._c().state, primary, secondary)
+        return {'STAMP': primary, 'OTHER': secondary, 'PRIMARY': primary, 'SECONDARY': secondary,
+                'TERTIARY': tertiary}
 
     # ---- choices that step with a tap -------------------------------------------------------
 
@@ -134,26 +163,22 @@ class ModifierActions:
 
     # ---- Step: the gradient position that moves on after each stroke -------------------------
 
-    def step_index(self):
-        return int(self._c().state.get('mod_step_index', 0) or 0)
-
     def step_text(self):
         count = int(self.mod_get('mod_step_count', 4) or 4)
-        index = min(self.step_index(), count)
-        position = modifier_model.step_position(index, count, bool(self.mod_get('mod_step_flip', False)))
-        return f"Step {index} / {count}: {position * 100:.0f}% of the gradient"
+        t = tertiary_color.position(self._c().state)
+        return f"The tertiary point: {t * 100:.0f}%  (step {int(round(t * count))} of {count})"
 
     def step_reset(self):
-        """Back to the start (the primary end; with Flip the secondary one)."""
+        """The tertiary point back to the start (the primary end; with Flip the secondary one)."""
         state = self._c().state
-        state['mod_step_index'], state['mod_step_dir'] = 0, 1
+        t, direction = modifier_model.step_start(bool(self.mod_get('mod_step_flip', False)))
+        state[tertiary_color.T_KEY], state['mod_step_dir'] = t, direction
         self._c().redraw()
 
     def step_rgb(self):
-        """The color the next stroke paints with Step."""
-        count = int(self.mod_get('mod_step_count', 4) or 4)
-        x = modifier_model.step_position(min(self.step_index(), count), count, bool(self.mod_get('mod_step_flip', False)))
-        return self.gradient_rgb(x)
+        """The color the next stroke paints with Step: the tertiary color."""
+        primary, secondary = self.colors()
+        return tertiary_color.color(self._c().state, primary, secondary)
 
     # ---- pen pressure (moved here from the Settings window) ----------------------------------
 

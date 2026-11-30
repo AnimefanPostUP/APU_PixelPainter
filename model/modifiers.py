@@ -10,7 +10,9 @@ Stroke (when / how strong):
 * **Fade**: the stroke ramps up over its first ``fade_in`` px and, ``fade_out_after`` px in,
   ramps down over ``fade_out`` px (:func:`fade_factor`) -- Size / Strength / Alpha.
 * **By Speed**: faster strokes get less (or, inverted, more) Size / Strength / Alpha / M:
-  the factor falls from 1 at rest to 0 at ``speed_max`` px / s (:func:`speed_factor`).
+  per target its own switch and curve (x = the speed, 0 at rest .. 1 at ``speed_max`` px / s;
+  y = the factor -- a falling curve: faster = less, a rising one: faster = more):
+  :func:`speed_factor`.
 
 Shape and place:
 
@@ -24,13 +26,12 @@ Shape and place:
 
 Color:
 
-* **Edge Color**: inside every stamp the color shifts from its center toward the other
-  color (the left button: toward the secondary, the right one: the primary) at its outer
-  pixels, shaped by the gradient's distribution curve (x = 0 center .. 1 edge) --
-  :func:`edge_color`.
-* **Step**: every stroke paints the gradient's color at a position that moves on by 1 / x
-  after the stroke (repeating, or back and forth with Ping-Pong; Flip starts at the
-  secondary end) -- :func:`step_next`, :func:`step_position`.
+* **Edge Color**: inside every stamp the tool's gradient (``model/gradient_ramp.py``) runs
+  from its center (0) to its edge (1) -- by default the stamp's color into the other
+  button's (the left button: the secondary, the right one: the primary) -- :func:`edge_color`.
+* **Step**: every stroke paints the tertiary color (the pen menu's gradient slider), and the
+  tertiary point moves on by 1 / x after it -- Clip / Repeat / Ping-Pong at the end, Flip
+  starts at the secondary end (:func:`step_next`); the slider's marker shows where it is.
 * **Palette**: the stamps take the active palette's colors -- along the stroke every
   ``length`` px, the next one each stroke, or at random (:func:`palette_color`).
 
@@ -45,32 +46,7 @@ import colorsys
 import math
 import random
 
-from . import jitter
-
-# ---- the gradient's distribution -----------------------------------------------------------
-
-# A curve: x = the position (0 .. 1), y = the mix there (0 primary .. 1 secondary). Step
-# reads it along the gradient, Edge Color from a stamp's center (0) to its edge (1).
-GRADIENT_PRESETS = (
-    ('LINEAR', "Linear", ((0.0, 0.0), (1.0, 1.0))),
-    ('EASE_IN', "Ease In", ((0.0, 0.0), (0.5, 0.15), (1.0, 1.0))),
-    ('EASE_OUT', "Ease Out", ((0.0, 0.0), (0.5, 0.85), (1.0, 1.0))),
-    ('SMOOTH', "Smooth", ((0.0, 0.0), (0.25, 0.1), (0.5, 0.5), (0.75, 0.9), (1.0, 1.0))),
-    ('HARD', "Hard", ((0.0, 0.0), (0.49, 0.0), (0.51, 1.0), (1.0, 1.0))),
-    ('MIDDLE', "Middle", ((0.0, 0.0), (0.3, 0.5), (0.7, 0.5), (1.0, 1.0))),
-)
-DEFAULT_GRADIENT = GRADIENT_PRESETS[0][2]
-DEFAULT_GRADIENT_TEXT = jitter.format_points(DEFAULT_GRADIENT)
-
-
-def gradient_factor(x, points=None):
-    """The mix primary (0) .. secondary (1) at position ``x`` (the distribution curve
-    ``points``; None: even)."""
-    x = max(0.0, min(1.0, float(x)))
-    if not points:
-        return x
-    return max(0.0, min(1.0, jitter.evaluate(points, x)))
-
+from . import gradient_ramp, jitter
 
 def mix(a, b, f):
     return tuple(p + (q - p) * f for p, q in zip(a[:3], b[:3]))
@@ -138,11 +114,22 @@ def measure_speed(previous, distance, dt):
     return now if previous is None else previous + (now - previous) * SPEED_SMOOTHING
 
 
-def speed_factor(speed, speed_max, invert=False, amount=1.0):
-    """1 at rest .. 0 at ``speed_max`` (inverted: 0 at rest .. 1 fast), pulled toward 1 as
-    the amount drops."""
-    f = _clamp01(float(speed) / max(1.0, float(speed_max)))
-    f = f if invert else 1.0 - f
+SPEED_PRESETS = (
+    ('FALL', "Faster: Less", ((0.0, 1.0), (1.0, 0.0))),
+    ('RISE', "Faster: More", ((0.0, 0.0), (1.0, 1.0))),
+    ('SOFT_FALL', "Soft Less", ((0.0, 1.0), (0.5, 0.85), (1.0, 0.3))),
+    ('LATE_FALL', "Late Less", ((0.0, 1.0), (0.6, 1.0), (1.0, 0.0))),
+    ('EARLY_FALL', "Early Less", ((0.0, 1.0), (0.3, 0.2), (1.0, 0.0))),
+    ('SOFT_RISE', "Soft More", ((0.0, 0.3), (0.5, 0.85), (1.0, 1.0))),
+)
+DEFAULT_SPEED_CURVE = SPEED_PRESETS[0][2]
+
+
+def speed_factor(speed, speed_max, curve=DEFAULT_SPEED_CURVE, amount=1.0):
+    """The curve at the speed (x = 0 at rest .. 1 at ``speed_max``), pulled toward 1 as the
+    amount drops."""
+    x = _clamp01(float(speed) / max(1.0, float(speed_max)))
+    f = _clamp01(jitter.evaluate(curve, x))
     return 1.0 - _clamp01(amount) * (1.0 - f)
 
 
@@ -156,8 +143,14 @@ DITHER_PATTERN_IDS = tuple(p for p, _l, _d in DITHER_PATTERNS)
 _BAYER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
 
 
-def dither_keep(x, y, pattern, level, invert=False):
-    """Does the dither pattern let pixel ``(x, y)`` be painted (``level``: the share kept)?"""
+DITHER_SIZE = (1, 16)
+
+
+def dither_keep(x, y, pattern, level, invert=False, size=1):
+    """Does the dither pattern let pixel ``(x, y)`` be painted (``level``: the share kept;
+    ``size``: the pattern's cells are that many pixels wide and high)?"""
+    size = max(1, int(size))
+    x, y = x // size, y // size
     if pattern == 'CHECKER':
         keep = (x + y) % 2 == 0
     else:
@@ -232,36 +225,54 @@ def shift_rgb(rgb, shift):
 
 # ---- edge color ------------------------------------------------------------------------------
 
-def edge_color(color, target, d, curve, amount=1.0):
-    """The color of a stamp's pixel at ``d`` (0 center .. 1 edge): ``color`` shifted toward
-    ``target`` by the distribution curve."""
-    return mix(color, target, _clamp01(amount) * gradient_factor(d, curve))
+def edge_color(ramp, d, colors, base, amount=1.0):
+    """``(rgb, alpha)`` of a stamp's pixel at ``d`` (0 center .. 1 edge): the gradient there
+    (``model/gradient_ramp.py``; its stops' colors from ``colors``), mixed into the stamp's
+    color ``base`` by the amount; the alpha scales how strongly the pixel is painted."""
+    rgb, alpha = gradient_ramp.sample(ramp, d, colors)
+    a = _clamp01(amount)
+    return mix(base, rgb, a), 1.0 - a * (1.0 - alpha)
 
 
 # ---- step ------------------------------------------------------------------------------------
 
+# Step moves the tertiary point of the pen menu's gradient (``model/tertiary_color.py``) after
+# every stroke; the strokes paint its color. At the end of the gradient: Clip stops there,
+# Repeat starts over at the other end, Ping-Pong turns around.
 STEP_COUNT = (2, 64)
+STEP_MODES = (
+    ('CLIP', "Clip", "Stops at the end of the gradient"),
+    ('REPEAT', "Repeat", "Starts over at the other end"),
+    ('PINGPONG', "Ping-Pong", "Turns around at the end"),
+)
+STEP_MODE_IDS = tuple(m for m, _l, _d in STEP_MODES)
+_STEP_EPS = 1e-6
 
 
-def step_next(index, direction, count, pingpong):
-    """``(index, direction)`` after a stroke: one step of 1 / ``count`` on; at the end it
-    starts over -- or, with Ping-Pong, turns around."""
+def step_start(flip=False):
+    """``(t, direction)`` at the start: the primary end (Flip: the secondary end, stepping back)."""
+    return (1.0, -1) if flip else (0.0, 1)
+
+
+def step_next(t, direction, count, mode, flip=False):
+    """``(t, direction)`` of the tertiary point after a stroke: one step of 1 / ``count`` on
+    (snapped to the steps), the end handled by ``mode``. Clip / Repeat step away from the
+    start (Flip: toward the primary); Ping-Pong keeps its direction until it turns."""
     count = max(1, int(count))
-    index, direction = int(index), (1 if direction >= 0 else -1)
-    if not pingpong:
-        return (index + 1) % (count + 1), 1
-    nxt = index + direction
-    if nxt > count or nxt < 0:
-        direction = -direction
-        nxt = index + direction
-    return max(0, min(count, nxt)), direction
-
-
-def step_position(index, count, flip=False):
-    """The gradient position (0 primary .. 1 secondary) of step ``index`` of ``count``
-    (Flip: counted from the secondary end)."""
-    p = _clamp01(int(index) / max(1, int(count)))
-    return 1.0 - p if flip else p
+    if mode != 'PINGPONG':
+        direction = -1 if flip else 1
+    direction = 1 if direction >= 0 else -1
+    k = int(round(_clamp01(t) * count))
+    nxt = k + direction
+    if 0 <= nxt <= count:
+        return nxt / count, direction
+    if mode == 'CLIP':
+        return k / count, direction
+    if mode == 'REPEAT':
+        return (0.0 if direction > 0 else 1.0), direction
+    direction = -direction                       # Ping-Pong: turn around
+    nxt = max(0, min(count, k + direction))
+    return nxt / count, direction
 
 
 # ---- palette ---------------------------------------------------------------------------------
@@ -318,7 +329,7 @@ class Stamp:
     """One stamp's look: its color, strength, alpha, M, a factor on its radius, and per
     pixel (Edge Color) a color function of the distance from its center ``d`` (0 .. 1)."""
 
-    __slots__ = ('color', 'strength', 'alpha', 'modifier', 'size', 'edge')
+    __slots__ = ('color', 'strength', 'alpha', 'modifier', 'size', 'edge')   # edge: d -> (rgb, alpha)
 
     def __init__(self, color, strength, alpha, modifier, size=1.0, edge=None):
         self.color, self.strength, self.alpha, self.modifier = tuple(color[:3]), strength, alpha, modifier
@@ -330,9 +341,9 @@ class Settings:
     """The modifiers' settings for one stroke step (read once, see ``StrokeTool.paint``)."""
 
     def __init__(self, amount=0.0, pattern=None, pattern_length=16, pattern_targets=(),
-                 jitters=None, edge=False, gradient=None, step=False, step_position=0.0, fade=False, fade_in=0, fade_out_after=0, fade_out=0, fade_targets=(),
-                 speed=False, speed_value=0.0, speed_max=2000, speed_invert=False, speed_targets=(),
-                 dither=False, dither_pattern='CHECKER', dither_level=0.5, dither_invert=False,
+                 jitters=None, edge=False, edge_ramp=None, colors=None, step=False, step_color=None, fade=False, fade_in=0, fade_out_after=0, fade_out=0, fade_targets=(),
+                 speed=False, speed_value=0.0, speed_max=2000, speed_curves=None,
+                 dither=False, dither_pattern='CHECKER', dither_level=0.5, dither_invert=False, dither_size=1,
                  palette=None, palette_mode='ALONG', palette_length=8, palette_stroke=0,
                  random_ranges=None, random_draw=None):
         self.amount = _clamp01(amount)
@@ -343,17 +354,20 @@ class Settings:
         self.jitters = {c: (float(r), curve) for c, (r, curve) in (jitters or {}).items()
                         if c in JITTER_CHANNELS and float(r) > 0.0}
         self.edge = bool(edge)
-        self.gradient = gradient                     # (primary, secondary, distribution)
+        self.edge_ramp = edge_ramp                   # Edge Color's gradient (a gradient_ramp.Ramp)
+        self.colors_in = colors                      # (primary, secondary, tertiary): the stops' colors
         self.step = bool(step)
-        self.step_position = float(step_position)
+        self.step_color = tuple(step_color[:3]) if step_color is not None else None   # the tertiary color
         self.fade = bool(fade)
         self.fade_in, self.fade_out_after, self.fade_out = fade_in, fade_out_after, fade_out
         self.fade_targets = tuple(t for t in fade_targets if t in FADE_TARGETS)
         self.speed = bool(speed)
-        self.speed_value, self.speed_max, self.speed_invert = float(speed_value), speed_max, bool(speed_invert)
-        self.speed_targets = tuple(t for t in speed_targets if t in SPEED_TARGETS)
+        self.speed_value, self.speed_max = float(speed_value), speed_max
+        # {target: curve} of the switched-on targets
+        self.speed_curves = {t: c for t, c in (speed_curves or {}).items() if t in SPEED_TARGETS}
         self.dither = bool(dither)
         self.dither_pattern, self.dither_level, self.dither_invert = dither_pattern, dither_level, dither_invert
+        self.dither_size = max(1, int(dither_size or 1))
         self.palette = [c for c in (palette or ()) if c is not None]
         self.palette_mode, self.palette_length, self.palette_stroke = palette_mode, palette_length, palette_stroke
         self.random_ranges = {k: float(v) for k, v in (random_ranges or {}).items() if v}
@@ -375,14 +389,14 @@ class Settings:
             return False
         return (self.colors or self.dither or bool(self.jitters) or bool(self.random_ranges)
                 or (self.pattern is not None and bool(self.pattern_targets))
-                or (self.fade and bool(self.fade_targets)) or (self.speed and bool(self.speed_targets)))
+                or (self.fade and bool(self.fade_targets)) or (self.speed and bool(self.speed_curves)))
 
     def keep_pixel(self, x, y):
         """Dither: may pixel ``(x, y)`` be painted? (None when no dither.)"""
         if not self.dither or self.amount <= 0.0:
             return None
         level = 1.0 - self.amount * (1.0 - _clamp01(self.dither_level))
-        return dither_keep(x, y, self.dither_pattern, level, self.dither_invert)
+        return dither_keep(x, y, self.dither_pattern, level, self.dither_invert, self.dither_size)
 
     # ---- one stamp ----------------------------------------------------------------------
 
@@ -390,9 +404,9 @@ class Settings:
         """The :class:`Stamp` ``distance`` px along the stroke."""
         amount = self.amount
         factors = {'size': 1.0, 'strength': 1.0, 'alpha': 1.0, 'modifier': 1.0}
-        primary, secondary_rgb, curve = self.gradient or ((1.0, 1.0, 1.0), (0.0, 0.0, 0.0), None)
-        if self.step:
-            color = mix(color, mix(primary, secondary_rgb, gradient_factor(self.step_position, curve)), amount)
+        primary, secondary_rgb, tertiary = self.colors_in or ((1.0, 1.0, 1.0), (0.0, 0.0, 0.0), (0.5, 0.5, 0.5))
+        if self.step and self.step_color is not None and not secondary:
+            color = mix(color, self.step_color, amount)
         if self.palette:
             picked = palette_color(self.palette, self.palette_mode, distance, self.palette_length,
                                    self.palette_stroke, rng)
@@ -416,10 +430,9 @@ class Settings:
             f = fade_factor(distance, self.fade_in, self.fade_out_after, self.fade_out, amount)
             for t in self.fade_targets:
                 factors[t] *= f
-        if self.speed and self.speed_targets:
-            f = speed_factor(self.speed_value, self.speed_max, self.speed_invert, amount)
-            for t in self.speed_targets:
-                factors[t] *= f
+        if self.speed:
+            for t, curve in self.speed_curves.items():
+                factors[t] *= speed_factor(self.speed_value, self.speed_max, curve, amount)
         for t in ('size', 'strength', 'alpha'):
             if t in jit:
                 factors[t] *= max(0.0, 1.0 + jitter_shift(jit[t][1], jit[t][0], amount, rng))
@@ -430,7 +443,10 @@ class Settings:
         if self.edge:
             target = primary if secondary else secondary_rgb
             base = tuple(color[:3])
-            edge = lambda d, b=base, t=target: edge_color(b, t, d, curve, amount)
+            ramp = self.edge_ramp or gradient_ramp.default_ramp()
+            palette = {'STAMP': base, 'OTHER': target, 'PRIMARY': primary, 'SECONDARY': secondary_rgb,
+                       'TERTIARY': tertiary}
+            edge = lambda d, r=ramp, c=palette, b=base: edge_color(r, d, c, b, amount)
         return Stamp(color, max(0.0, min(1.0, strength * factors['strength'])),
                      max(0.0, min(1.0, alpha * factors['alpha'])), modifier * factors['modifier'],
                      factors['size'], edge)
@@ -442,11 +458,12 @@ def _defaults():
     d = {
         'mod_pattern': False, 'mod_pattern_curve': DEFAULT_PATTERN_TEXT, 'mod_pattern_length': 16,
         'mod_fade': False, 'mod_fade_in': 24, 'mod_fade_out_after': 96, 'mod_fade_out': 0,
-        'mod_speed': False, 'mod_speed_max': 2000, 'mod_speed_invert': False,
+        'mod_speed': False, 'mod_speed_max': 2000,
         'mod_scatter': 1, 'mod_jit_place': True,
         'mod_dither': False, 'mod_dither_pattern': 'CHECKER', 'mod_dither_level': 0.5, 'mod_dither_invert': False,
-        'mod_edge': False,
-        'mod_step': False, 'mod_step_count': 4, 'mod_step_pingpong': False, 'mod_step_flip': False,
+        'mod_dither_size': 1,
+        'mod_edge': False, 'mod_edge_ramp': gradient_ramp.DEFAULT_TEXT,
+        'mod_step': False, 'mod_step_count': 4, 'mod_step_mode': 'REPEAT', 'mod_step_flip': False,
         'mod_palette': False, 'mod_palette_mode': 'ALONG', 'mod_palette_length': 8,
         'mod_random': False,
         'pen_pressure_size': False, 'pen_pressure_strength': False, 'pen_pressure_alpha': False,
@@ -458,6 +475,7 @@ def _defaults():
         d[f'mod_fade_{t}'] = t == 'strength'
     for t in SPEED_TARGETS:
         d[f'mod_speed_{t}'] = t == 'size'
+        d[f'mod_speed_{t}_curve'] = jitter.format_points(DEFAULT_SPEED_CURVE)
     even = jitter.format_points(COLOR_CURVE_DEFAULT)
     for c in JITTER_CHANNELS:
         d[f'mod_jit_{c}'] = False
@@ -514,7 +532,7 @@ def summary(get):
         out.append(("Fade", f"{', '.join(parts) or 'no length'} ({targets('mod_fade', FADE_TARGETS)})"))
     if get('mod_speed'):
         out.append(("By Speed", f"{targets('mod_speed', SPEED_TARGETS) or 'nothing'} "
-                                f"{'more' if get('mod_speed_invert') else 'less'} up to {int(get('mod_speed_max'))} px/s"))
+                                f"(full effect at {int(get('mod_speed_max'))} px/s)"))
     pressure = ", ".join(labels[c] for c in ('size', 'strength', 'alpha', 'modifier') if get(f'pen_pressure_{c}'))
     if pressure:
         out.append(("Pen Pressure", pressure))
@@ -532,12 +550,14 @@ def summary(get):
         out.append(("Jitter", ", ".join(channels)))
     if get('mod_dither'):
         pattern = get('mod_dither_pattern')
-        out.append(("Dither", "Checker" if pattern == 'CHECKER' else f"Bayer {get('mod_dither_level') * 100:.0f}%"))
+        size = int(get('mod_dither_size') or 1)
+        out.append(("Dither", ("Checker" if pattern == 'CHECKER' else f"Bayer {get('mod_dither_level') * 100:.0f}%")
+                    + (f", {size} px cells" if size > 1 else "")))
     if get('mod_edge'):
         out.append(("Edge Color", "the other color at the stamps' edge"))
     if get('mod_step'):
-        extra = [x for x, on in (("Ping-Pong", get('mod_step_pingpong')), ("Flip", get('mod_step_flip'))) if on]
-        out.append(("Step", f"1 / {int(get('mod_step_count'))}" + (f", {', '.join(extra)}" if extra else "")))
+        mode = dict((m, label) for m, label, _d in STEP_MODES).get(get('mod_step_mode'), "")
+        out.append(("Step", f"1 / {int(get('mod_step_count'))}, {mode}" + (", Flip" if get('mod_step_flip') else "")))
     if get('mod_palette'):
         mode = dict((m, label) for m, label, _d in PALETTE_MODES).get(get('mod_palette_mode'), "")
         out.append(("Palette", mode + (f", {int(get('mod_palette_length'))} px" if get('mod_palette_mode') == 'ALONG'

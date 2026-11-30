@@ -250,7 +250,10 @@ class MaskWindowTest(unittest.TestCase):
             xs = [w.rect.cx for w in line]
             self.assertEqual(xs, sorted(xs))
         self.assertGreater(top[0].rect.cy, bottom[0].rect.cy)
-        self.assertAlmostEqual(top[0].rect.x0, bottom[0].rect.x0)
+        self.assertAlmostEqual(top[0].rect.cx, bottom[0].rect.cx)           # the columns line up
+        reset, grow = bottom[0], bottom[1]
+        self.assertAlmostEqual(reset.rect.width, grow.rect.width * mask_win.RESET_SCALE)   # round, 60%
+        self.assertEqual(top[0].tint, parts.SWITCH_OFF if not top[0].lit() else parts.SWITCH_ON)
         self.assertIsInstance(top[2], knob.Knob)
         self.assertIsInstance(bottom[1], knob.Knob)
 

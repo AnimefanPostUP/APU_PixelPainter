@@ -388,3 +388,14 @@ class LayersSweepAndRowsTest(unittest.TestCase):
         self.assertTrue(menu.content.on_key(event, None))
         self.assertEqual(menu._offset(), 1)
 
+
+class PopupButtonsTest(unittest.TestCase):
+    def test_popup_buttons_show_their_name(self):
+        """Buttons opening a popup: their name in the button font, the menu dots as the icon."""
+        menu, _actions, _ = build(2)
+        for key, label in (('LAYERS_ADD', "New"), ('LAYERS_MORE', "More"), ('LAYERS_LAYER_MORE', "Layer")):
+            button = menu.content.find(key)
+            self.assertEqual(button.label, label)
+            self.assertIsNone(button.painter)
+            self.assertEqual(button.options, win.MENU)
+
