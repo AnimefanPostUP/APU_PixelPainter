@@ -449,8 +449,10 @@ def _bake_fx_into_owner(target, stack, index, owner_index):
         _commit(target, stack, "Merge FX into Layer")
     set_status(f"Baked '{fx_layer.name}' into '{owner.name}'")
 
-def add_fx(target, fx_id):
-    """A new FX layer above the active layer (in its group)."""
+def add_fx(target, fx_id, gap=None, into=None):
+    """A new FX layer above the active layer (in its group) -- or, dropped from the FX window,
+    into ``gap`` (0 = below the lowest layer) / onto the layer ``into`` (a group: its top
+    member; a pixel layer: an FX of that layer only)."""
     if layer_fx.get(fx_id) is None:
         set_warning(f"Unknown filter '{fx_id}'")
         return
@@ -464,9 +466,14 @@ def add_fx(target, fx_id):
         set_warning(f"At most {ls.MAX_LAYERS} layers")
         return
     name = stack.unique_name(layer_fx.label(fx_id))
+    layer = Layer(uid=ls.new_uid(), name=name, kind='FX', fx=fx_id, params=layer_fx.storable(layer_fx.defaults(fx_id)))
     with _Op():
-        stack.insert(Layer(uid=ls.new_uid(), name=name, kind='FX', fx=fx_id,
-                           params=layer_fx.storable(layer_fx.defaults(fx_id))))
+        if gap is None and into is None:
+            stack.insert(layer)
+        else:                            # on top first (nothing below moves), then to the drop place
+            stack.insert(layer, len(stack.layers))
+            stack.move_to(stack.index_of(layer.uid), len(stack.layers) - 1 if gap is None else gap, into)
+            stack.active = stack.index_of(layer.uid)
         _commit(target, stack, "Add FX Layer", pixels_changed=False)
     set_status(f"Added the FX layer '{name}': it changes the layers below it")
 

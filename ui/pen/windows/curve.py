@@ -520,7 +520,8 @@ def pen_curve_targets(bar):
     """``{window name: CurveTarget}`` of the pen UI (``metrics.CURVE_WINDOWS``)."""
     from ..icons.extras import paint_ao, paint_edges, paint_fill
     from ..icons.menu import paint_curve
-    from ..metrics import TINT_CUSTOM, TINT_EXTRAS, TINT_JITTER, TINT_SPACING
+    from ..icons.layers import icon_fx_category
+    from ..metrics import FX_TINTS, TINT_CUSTOM, TINT_EXTRAS, TINT_JITTER, TINT_SPACING
     from ..widgets.spacing import paint_jitter
     a = bar.actions
 
@@ -559,4 +560,7 @@ def pen_curve_targets(bar):
             painter=extras_icon, points=lambda: a.extras_curve_points(a.extras_curve_kind()),
             set_points=lambda pts: a.set_extras_curve_points(a.extras_curve_kind(), pts),
             sample=lambda: a.extras_curve_sampler(a.extras_curve_kind()), tint=TINT_EXTRAS),
+        'curve_fx': CurveTarget(
+            'curve_fx', kind='tone', title=a.layer_fx_curve_title, painter=icon_fx_category('TONE'),
+            points=a.layer_fx_curve_points, set_points=a.set_layer_fx_curve_points, tint=FX_TINTS['TONE']),
     }

@@ -21,7 +21,7 @@ from . import color_palette
 class Param:
     key: str
     label: str
-    kind: str                    # 'FLOAT' / 'INT' / 'BOOL' / 'ENUM' / 'COLOR' / 'PALETTE'
+    kind: str                    # 'FLOAT' / 'INT' / 'BOOL' / 'ENUM' / 'COLOR' / 'PALETTE' / 'CURVE'
     default: object = 0.0
     lo: float = 0.0
     hi: float = 1.0
@@ -42,6 +42,9 @@ class FX:
 
 
 _BLACK, _WHITE = (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
+LINEAR_CURVE = ((0.0, 0.0), (1.0, 1.0))
+MAX_CURVE_POINTS = 32
+CHANNELS = (('RGB', "RGB"), ('R', "Red"), ('G', "Green"), ('B', "Blue"), ('A', "Alpha"))
 
 CATALOG = (
     FX('HSL', "Hue / Saturation", 'COLOR', "Shifts the hue, saturation and lightness (Colorize: one hue)", (
@@ -61,6 +64,10 @@ CATALOG = (
         Param('gamma', "Gamma", 'FLOAT', 1.0, 0.1, 4.0),
         Param('out_black', "Out Black", 'FLOAT', 0.0, 0.0, 1.0, fmt='PERCENT'),
         Param('out_white', "Out White", 'FLOAT', 1.0, 0.0, 1.0, fmt='PERCENT'),
+    )),
+    FX('CURVES', "Gradation Curves", 'TONE', "Remaps the values with a curve (edit it in the curve window)", (
+        Param('curve', "Curve", 'CURVE', LINEAR_CURVE),
+        Param('channel', "Channel", 'ENUM', 'RGB', items=CHANNELS),
     )),
     FX('POSTERIZE', "Posterize", 'PIXEL', "Fewer values per channel (optionally ordered dithering)", (
         Param('levels', "Levels", 'INT', 4, 2, 32),
@@ -114,7 +121,7 @@ CATALOG = (
 
 CATEGORIES = (('COLOR', "Color"), ('TONE', "Tone"), ('PIXEL', "Pixel Art"), ('DETAIL', "Detail"),
               ('EDGES', "Edges"))
-_ORDER = ['HSL', 'COLOR_OVERLAY', 'GRADIENT_MAP', 'INVERT', 'BRIGHT_CONTRAST', 'LEVELS', 'THRESHOLD', 'POSTERIZE', 'QUANTIZE', 'PIXELATE', 'BLUR', 'SHARPEN', 'NOISE', 'OUTLINE', 'SHADOW']
+_ORDER = ['HSL', 'COLOR_OVERLAY', 'GRADIENT_MAP', 'INVERT', 'BRIGHT_CONTRAST', 'LEVELS', 'CURVES', 'THRESHOLD', 'POSTERIZE', 'QUANTIZE', 'PIXELATE', 'BLUR', 'SHARPEN', 'NOISE', 'OUTLINE', 'SHADOW']
 CATALOG = tuple(sorted(CATALOG, key=lambda fx: _ORDER.index(fx.id)))   # by category
 _BY_ID = {fx.id: fx for fx in CATALOG}
 _CATEGORY_LABELS = dict(CATEGORIES)
@@ -162,6 +169,19 @@ def _palette(value):
     return tuple(out)
 
 
+def _curve(value):
+    """Curve anchors ``((x, y), ...)``: clamped to 0..1, sorted by x, at least two (else the
+    straight line)."""
+    out = []
+    for p in list(value or ())[:MAX_CURVE_POINTS] if isinstance(value, (list, tuple)) else ():
+        try:
+            out.append((max(0.0, min(1.0, float(p[0]))), max(0.0, min(1.0, float(p[1])))))
+        except (TypeError, ValueError, IndexError):
+            continue
+    out.sort(key=lambda p: p[0])
+    return tuple(out) if len(out) >= 2 else LINEAR_CURVE
+
+
 def clean_value(param, value):
     """``value`` as a valid value of ``param`` (its default when it cannot be read)."""
     kind = param.kind
@@ -178,6 +198,8 @@ def clean_value(param, value):
             return _color(value, param.default)
         if kind == 'PALETTE':
             return _palette(value)
+        if kind == 'CURVE':
+            return _curve(value)
     except (TypeError, ValueError):
         pass
     return param.default
@@ -219,6 +241,8 @@ def summary(fx_id, params):
     if fx_id == 'QUANTIZE':
         n = len(p['palette'])
         return f"{n} colors" if n else "no palette"
+    if fx_id == 'CURVES':
+        return f"{dict(CHANNELS)[p['channel']]} curve, {len(p['curve'])} points"
     if fx_id in ('BLUR',):
         return f"{p['radius']} px"
     if fx_id == 'PIXELATE':

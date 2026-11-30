@@ -13,10 +13,10 @@ SCALE_LIMITS = {'bar': (0.2, 2.0), 'color': (0.5, 2.0), 'mask': (0.4, 2.0), 'vie
                 'settings': (0.4, 2.0), 'library': (0.4, 2.0),
                 'brushes': (0.4, 2.0), 'toolsettings': (0.4, 2.0), 'animation': (0.4, 2.0), 'modifiers': (0.4, 2.0),
                 'gradient': (0.4, 2.0), 'backup': (0.4, 2.0), 'help': (0.4, 2.0),
-                'layers': (0.4, 2.0), 'fxsettings': (0.4, 2.0), 'log': (0.4, 2.0), 'brushlib': (0.4, 2.0), 'brushedit': (0.4, 2.0)}
+                'layers': (0.4, 2.0), 'fxsettings': (0.4, 2.0), 'fx': (0.4, 2.0), 'log': (0.4, 2.0), 'brushlib': (0.4, 2.0), 'brushedit': (0.4, 2.0)}
 # The curve windows (ui/pen/windows/curve.py): one per menu that edits a curve -- the brush's
 # custom falloff (the pen menu's Curve), the jitter distribution, the Extras window's curve.
-CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras', 'curve_pattern', 'curve_speed')
+CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras', 'curve_pattern', 'curve_speed', 'curve_fx')
 SCALE_LIMITS.update({name: (0.4, 2.0) for name in CURVE_WINDOWS})
 # Tool state keys holding the elements' size and position; Reset Pen UI restores these.
 LAYOUT_STATE = {
@@ -35,6 +35,7 @@ LAYOUT_STATE = {
     'pen_backup_scale': 0.8, 'pen_backup_pos': None,
     'pen_layers_scale': 0.8, 'pen_layers_pos': None,
     'pen_fxsettings_scale': 0.8, 'pen_fxsettings_pos': None,
+    'pen_fx_scale': 0.8, 'pen_fx_pos': None,
     'pen_help_scale': 0.8, 'pen_help_pos': None,
     'pen_log_scale': 0.8, 'pen_log_pos': None,
     'pen_brushlib_scale': 0.8, 'pen_brushlib_pos': None,
@@ -44,7 +45,7 @@ LAYOUT_STATE = {
 # Windows besides the menu and the color selector, opened from the Windows ring
 # (content: ui/pen/windows/, ui/pen/windows/settings.py, ui/pen/windows/palettes.py); shown while
 # the state 'pen_<name>_panel' is set. Movable, resizable, lockable; kept per project.
-TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'brushes', 'toolsettings', 'backup', 'layers', 'fxsettings', 'animation', 'modifiers', 'gradient', 'help', 'log',
+TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'brushes', 'toolsettings', 'backup', 'layers', 'fx', 'fxsettings', 'animation', 'modifiers', 'gradient', 'help', 'log',
                 'brushlib', 'brushedit', *CURVE_WINDOWS)
 POINTER_TYPES = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'LEFTMOUSE', 'MIDDLEMOUSE', 'RIGHTMOUSE',
                   'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'TIMER'}

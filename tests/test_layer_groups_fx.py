@@ -85,6 +85,19 @@ class TreeTest(unittest.TestCase):
         self.assertEqual(stack.tree_lines(stack.index_of("f")), [True, False])  # G's line goes on; F: an elbow
         self.assertEqual(stack.tree_lines(stack.index_of("a")), [False])      # the last in G: an elbow
 
+    def test_backup_copy_keeps_the_tree(self):
+        """A bundle restored as a copy (backup/bundle.remap_stack) reads back with the same
+        order, groups and FX on their layers."""
+        bundle = importlib.import_module(f'{_PACKAGE}.backup.bundle')
+        stack = stack_of(L("BG"), L("F", 'FX', fx='OUTLINE', parent="body"), L("Body", parent="g"), L("G", 'GROUP'),
+                         L("P", 'FX', fx='POSTERIZE'))
+        out = bundle.remap_stack(stack.to_json(), {'bg': 'BG2', 'body': 'BODY2'}, 's2')
+        back = ls.LayerStack.from_json(out)
+        self.assertEqual(names(back), names(stack))
+        self.assertEqual(back.owner(1), 2)
+        self.assertEqual(back.parent_index(2), 3)
+        self.assertEqual([l.kind for l in back.layers], ['PIXEL', 'FX', 'PIXEL', 'GROUP', 'FX'])
+
     def test_rows_hide_collapsed_groups(self):
         stack = self.sample()
         self.assertEqual(stack.rows(), [4, 3, 2, 1, 0])
@@ -221,6 +234,26 @@ class CatalogTest(unittest.TestCase):
         p = layer_fx.normalize('QUANTIZE', {'palette': ["#ff0000", [0, 1, 0], "junk"]})
         self.assertEqual(p['palette'], ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)))
         self.assertEqual(layer_fx.normalize('NOPE', {'a': 1}), {})
+
+
+class CurvesTest(unittest.TestCase):
+    def test_curve_param_is_cleaned(self):
+        p = layer_fx.normalize('CURVES', {'curve': [[1.2, 0.5], [0.0, -1.0], "junk"], 'channel': 'NOPE'})
+        self.assertEqual(p['curve'], ((0.0, 0.0), (1.0, 0.5)))
+        self.assertEqual(p['channel'], 'RGB')
+        self.assertEqual(layer_fx.normalize('CURVES', {'curve': [[0.5, 0.5]]})['curve'], layer_fx.LINEAR_CURVE)
+        self.assertEqual(layer_fx.storable(p)['curve'], [[0.0, 0.0], [1.0, 0.5]])
+
+    def test_linear_curve_keeps_and_inverted_inverts(self):
+        src = solid((0.2, 0.6, 0.9, 0.5), 2, 2)
+        np.testing.assert_allclose(fx.apply('CURVES', src, {}), src, atol=2e-3)
+        out = fx.apply('CURVES', src, {'curve': [[0.0, 1.0], [1.0, 0.0]]})
+        np.testing.assert_allclose(out[0, 0], (0.8, 0.4, 0.1, 0.5), atol=2e-3)
+
+    def test_one_channel_only(self):
+        src = solid((0.2, 0.6, 0.9, 1.0), 1, 1)
+        out = fx.apply('CURVES', src, {'curve': [[0.0, 1.0], [1.0, 1.0]], 'channel': 'G'})
+        np.testing.assert_allclose(out[0, 0], (0.2, 1.0, 0.9, 1.0), atol=2e-3)
 
 
 class FilterTest(unittest.TestCase):

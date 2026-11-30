@@ -1,6 +1,9 @@
 """The Backup window (Windows ring > outer ring > *Backup*): the texture backup
 (``backup/``).
 
+Three section tabs on top (session state ``pen_backup_section``) show one part at a time:
+*Actions* (the backup program), *Backups* (Show, Backups, Images) and *Settings* (Options).
+
 * *Backup program*: switch the helper process on / off (``pixel_painter_backup_enabled``),
   its status (textures and MB held in RAM, last sync), *Sync now* (send changed textures
   to its RAM) and *Backup now* (also write a ``manual`` save to disk).
@@ -37,6 +40,9 @@ from ....backup import views
 from ....model.text import fit, plural
 from .parts import Pager
 
+SECTIONS = (('ACTIONS', "Actions"), ('BACKUPS', "Backups"), ('SETTINGS', "Settings"))
+SECTION_IDS = tuple(s for s, _label in SECTIONS)
+DEFAULT_SECTION = 'ACTIONS'
 TABS = (('CURRENT', "Current"), ('ALL', "All"), ('DAY', "By Day"))
 TAB_IDS = tuple(t for t, _label in TABS)
 DEFAULT_TAB = 'ALL'
@@ -165,9 +171,30 @@ class BackupMenu:
 
         status = TextBlock(lambda: [fit(a.get_state('pen_backup_status') or DEFAULT_STATUS, 58)],
                            size=9.0, width=PAGE_WIDTH)
+
+        # ---- sections: Actions / Backups / Settings (one shown at a time) ----
+        section_w = (PAGE_WIDTH - 12.0) / 3.0
+        section_buttons = Row([PenButton(label, layout='row', size=(section_w, 28.0), key=f'BACKUP_SECTION_{sid}',
+                                         selected=lambda s=sid: self.section() == s,
+                                         on_click=lambda s=sid: self.select_section(s))
+                               for sid, label in SECTIONS], gap=6.0)
+        for widget, sid in ((program, 'ACTIONS'), (show, 'BACKUPS'), (saves, 'BACKUPS'),
+                            (images, 'BACKUPS'), (options, 'SETTINGS')):
+            widget.visible = lambda s=sid: self.section() == s
+
         self._current_cache = (-1.0, ("", set(), set()))
         self._memos = {}       # name -> (key, value): see _memo
-        self.content = Column([program, show, saves, images, options, status], gap=8.0)
+        self.content = Column([section_buttons, program, show, saves, images, options, status], gap=8.0)
+
+    # ---- sections ----------------------------------------------------------------------
+
+    def section(self):
+        section = self.a.get_state('pen_backup_section') or DEFAULT_SECTION
+        return section if section in SECTION_IDS else DEFAULT_SECTION
+
+    def select_section(self, section_id):
+        self.a.set_state('pen_backup_section', section_id)
+        self.bar._relayout()               # the window's height changes
 
     # ---- program ---------------------------------------------------------------------
 

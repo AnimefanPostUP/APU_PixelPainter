@@ -162,7 +162,7 @@ from .windows.dialog import ConfirmDialog
 from .windows.brushes import build_brushes_window
 from .windows.tool_settings import build_tool_settings_window
 from .windows.animation import build_animation_window
-from .windows.layer_fx import FxSettings, build_fx_window
+from .windows.layer_fx import FxLibrary, FxSettings, build_fx_library_window, build_fx_window
 from .icons.modifiers import paint_modifiers
 from .windows.modifiers import build_modifiers_window
 from .windows.gradient import GradientWindow, edge_gradient_target, paint_gradient_icon
@@ -230,6 +230,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.backup_menu = BackupMenu(self)
         self.layers_menu = LayersMenu(self)
         self.fx_settings = FxSettings(actions)
+        self.fx_library = FxLibrary(self)
         self.brushlib_menu = BrushLibraryMenu(self)
         self.brushedit_menu = BrushEditMenu(self)
         self.log_menu = LogMenu(self)
@@ -279,6 +280,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             'toolsettings': (build_tool_settings_window, body_shapes, False),
             'animation': (build_animation_window, body_shapes, False),
             'fxsettings': (build_fx_window, body_shapes, 'layers'),
+            'fx': (build_fx_library_window, body_shapes, 'layers'),
             'modifiers': (build_modifiers_window, body_shapes, False),
             'gradient': (lambda bar: self.gradient_window.content, body_shapes, False),
             'backup': (lambda bar: build_body_window("Backup", self.backup_menu.content, paint_backup),
@@ -375,6 +377,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         """The '!': the Backup window on *All* with the newest crash backup chosen; the
         notice is acknowledged (the '?' comes back)."""
         notice = self.crash_notice()
+        self.actions.set_state('pen_backup_section', 'BACKUPS')
         self.actions.set_state('pen_backup_tab', 'ALL')
         if notice:
             self.actions.select_backup(notice[0]['id'])

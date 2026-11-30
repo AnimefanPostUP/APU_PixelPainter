@@ -79,6 +79,9 @@ class FakeActions:
         self.calls.append(('DROP', src, gap, into))
         self.stack.move_to(src, gap, into)
 
+    def layer_add_fx(self, fx_id, gap=None, into=None):
+        self.calls.append(('ADD_FX', fx_id, gap, into))
+
     def layer_fx_value(self, key):
         layer = self.stack.active_layer if self.stack else None
         return layer.fx_params().get(key) if layer is not None and layer.is_fx else None
@@ -143,9 +146,15 @@ class FakeBar:
         self.confirmed = []
         self.opened = []
         self.overlay = types.SimpleNamespace(theme=kit.Theme())
+        self.toggled = []
+        self.drag_preview = None
+        self.drop_point = None
 
     def open_window(self, name):
         self.opened.append(name)
+
+    def toggle_window(self, name):
+        self.toggled.append(name)
 
     def toggle_flyout(self, flyout, opener):
         self.flyout = None if self.flyout is flyout else flyout
@@ -170,8 +179,8 @@ def build(count):
 class LayersWindowTest(unittest.TestCase):
     def test_popups_start_hidden(self):
         menu, _actions, _ = build(2)
-        self.assertEqual(len(menu.flyouts), 7)
-        self.assertEqual([f.visible for f in menu.flyouts], [False] * 7)
+        self.assertEqual(len(menu.flyouts), 6)
+        self.assertEqual([f.visible for f in menu.flyouts], [False] * 6)
 
     def test_without_layers_shows_enable(self):
         menu, actions, (w, h) = build(0)
@@ -369,17 +378,35 @@ class LayersWindowTest(unittest.TestCase):
         actions.stack.active_layer.mask = "m"
         self.assertFalse(mask.is_enabled)                        # the layer has a mask already
 
-    def test_new_group_and_fx_popup(self):
+    def test_new_group_and_no_fx_entry(self):
         menu, actions, _ = build(2)
         menu.content.find('LAYERS_ADD').activate()
+        self.assertIsNone(menu.add_flyout.find('LAYERS_NEW_FX'))      # FX layers: the FX window
         menu.add_flyout.find('LAYERS_NEW_GROUP').activate()
         self.assertEqual(actions.calls[-1], ('ADD_GROUP', None))
-        menu.content.find('LAYERS_ADD').activate()
-        menu.add_flyout.find('LAYERS_NEW_FX').activate()
-        self.assertIs(menu.bar.flyout, menu.fx_flyout)
-        menu.fx_flyout.find('LAYERS_FX_QUANTIZE').activate()
-        self.assertEqual(actions.calls[-1], ('FX_QUANTIZE', None))
-        self.assertIsNone(menu.bar.flyout)
+
+    def test_bottom_button_opens_the_fx_window(self):
+        menu, actions, _ = build(2)
+        self.assertIsNone(menu.content.find('LAYERS_STATUS'))
+        menu.content.find('LAYERS_FX_WINDOW').activate()
+        self.assertEqual(menu.bar.toggled, ['fx'])
+
+    def test_row_dragged_onto_delete_deletes_it(self):
+        menu, actions, _ = build(3)
+        trash = menu.content.find('LAYERS_DELETE')
+        item = menu.rows[2].children[2]                    # the bottom row: layer 0 (not the active one)
+        item.drag_begin(item.rect.cx, item.rect.cy)
+        item.drag_update(trash.rect.cx, trash.rect.cy)
+        self.assertTrue(menu.drag_delete)
+        self.assertTrue(trash.is_selected)
+        item.drag_end(trash.rect.cx, trash.rect.cy)
+        self.assertEqual(actions.calls[-1], ('DELETE', 0))
+        lines, label = menu.bar.confirmed[-1]
+        self.assertEqual(label, "Delete")
+        self.assertIn("Layer 0", lines[0])
+        self.assertFalse(any(c[0] == 'DROP' for c in actions.calls))
+        self.assertIsNone(menu.drag)
+        self.assertFalse(menu.drag_delete)
 
     def test_image_popup(self):
         menu, actions, _ = build(1)
@@ -403,7 +430,7 @@ class LayersWindowTest(unittest.TestCase):
     def test_delete_asks_first(self):
         menu, actions, _ = build(2)
         menu.content.find('LAYERS_DELETE').activate()
-        self.assertEqual(actions.calls[-1], ('DELETE', None))
+        self.assertEqual(actions.calls[-1], ('DELETE', 1))
         lines, label = menu.bar.confirmed[-1]
         self.assertEqual(label, "Delete")
         self.assertIn("Layer 1", lines[0])
@@ -540,13 +567,53 @@ class FxRowsTest(unittest.TestCase):
         flyout.find('LAYERS_MENU_FX').activate()
         self.assertEqual(menu.bar.opened, ['fxsettings'])
 
-    def test_fx_popup_is_grouped_by_category(self):
+    def test_fx_row_has_no_picture(self):
         menu, actions = self.build()
-        flyout = menu.fx_flyout
+        theme = kit.Theme()
+        fx_item, pixel_item = menu.rows[0].children[2], menu.rows[1].children[2]
+        self.assertEqual(fx_item.picture_rect(theme).width, 0.0)
+        self.assertGreater(pixel_item.picture_rect(theme).width, 0.0)
+
+    def test_fx_window_entries_by_category(self):
+        menu, actions = self.build()
+        library = fxwin.FxLibrary(menu.bar)
         for fx in fxwin.layer_fx.CATALOG:
-            button = flyout.find(f'LAYERS_FX_{fx.id}')
+            button = library.content.find(f'LAYERS_FX_{fx.id}')
             self.assertIsNotNone(button, fx.id)
             self.assertEqual(button.tint, fxwin.category_tint(fx.category))
+        library.content.find('LAYERS_FX_QUANTIZE').activate()
+        self.assertEqual(actions.calls[-1], ('FX_QUANTIZE', None))
+
+    def test_fx_window_categories_fold(self):
+        menu, actions = self.build()
+        library = fxwin.FxLibrary(menu.bar)
+        theme = kit.Theme()
+        fold = library.content.find('FX_FOLD_TONE')
+        library.content.arrange(kit.Rect.from_size(0.0, 0.0, *library.content.measure(theme)), theme)
+        open_h = fold.rect.height
+        grid = fold.content
+        self.assertEqual(grid.columns, 2)
+        fold.on_click()
+        self.assertEqual(actions.state['pen_fx_closed'], ('TONE',))
+        library.content.arrange(kit.Rect.from_size(0.0, 0.0, *library.content.measure(theme)), theme)
+        self.assertLess(fold.rect.height, open_h)
+        self.assertFalse(library.is_open('TONE'))
+        fold.on_click()
+        self.assertTrue(library.is_open('TONE'))
+
+    def test_fx_dragged_into_the_list(self):
+        menu, actions = self.build()
+        library = fxwin.FxLibrary(menu.bar)
+        entry = library.content.find('LAYERS_FX_BLUR')
+        self.assertEqual(entry.drag_payload(), ('fx', 'BLUR', None))
+        pixel_row = menu.rows[1]                                # Layer 1 (a pixel layer)
+        self.assertTrue(menu.list.accepts(entry.drag_payload()))
+        menu.bar.drop_point = (pixel_row.rect.cx, pixel_row.rect.cy)
+        menu.list.accept_drop(entry.drag_payload(), entry)
+        self.assertEqual(actions.calls[-1], ('ADD_FX', 'BLUR', 2, 1))   # onto layer 1
+        menu.bar.drop_point = (pixel_row.rect.cx, pixel_row.rect.y0 + 1.0)
+        menu.list.accept_drop(entry.drag_payload(), entry)
+        self.assertEqual(actions.calls[-1], ('ADD_FX', 'BLUR', 1, None))   # the gap below it
 
 
 class FxChildrenWindowTest(unittest.TestCase):

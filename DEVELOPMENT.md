@@ -74,7 +74,7 @@ ui/
                        palettes, brushes (the Special window), tool_settings (the tool's options),
                        animation (animated layers), curve (the curve windows), dialog (ConfirmDialog),
                        layers (the Layers window) + layer_list (its rows, scroll bar, thumbnails) +
-                       layer_fx (the FX popup, the active FX layer's settings),
+                       layer_fx (the FX window -- filters to tap / drag into the list --, the active FX layer's settings),
                        shapes (window backgrounds), custom_brushes (Brushes + Brush Edit)
     icons/             icon painters: menu, settings, palettes, windows, extras, brushes, custom_brushes,
                        animation, modifiers; common (ink_color, glyph_size)
@@ -509,7 +509,7 @@ Made to be shared by any window; the Layers window is the first to use it.
 * **Log window** (`LogMenu`): newest first, `ROWS` per page (Newer / Older), per message a
   dot (gray / orange / red), time, level, count and two word-wrapped lines; *Clear* asks.
 * **Layers**: `layers.service.set_status(text, level)` (and `set_warning` / `set_error`)
-  writes the status line and the `layers` log. Warnings: refused requests (locked / hidden
+  writes the `layers` log (the Layers window's log button). Warnings: refused requests (locked / hidden
   layer, no texture, layer limit, nothing to merge, ...); errors: missing / unreadable layer
   images, pixels not saved, a failed pack, failed actions.
 
@@ -941,7 +941,7 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
   layers. Code that needs the *shown* texture uses `get_display_image` (Save Image, the
   Ctrl eyedropper's color). A locked / hidden layer is refused by
   `layers.check_paintable` (`StrokeTool.paint`, `extras.operations._paint`,
-  `selection.geometry._blit_pending`; the reason goes to the Layers window's status line).
+  `selection.geometry._blit_pending`; the reason goes to the `layers` log).
 * **Merging** (`paint/layer_composite.py`, pure): separable blend modes with alpha (W3C
   model) using `paint.blending.blend_pixel_arrays`; opacity and mask (gray x alpha) scale
   the layer's alpha; uncovered texels keep the RGB below. `pixel_io._upload` calls the
@@ -971,7 +971,13 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
   in `fx_params`), always read through `layer_fx.normalize` (defaults, clamping).
   FX layers have no lock (`from_dict` clears it, `set_property` ignores it); their row's
   padlock column opens the FX Settings window (`ui/pen/windows/layer_fx.py`, tool window
-  `fxsettings`, always the active layer). A pixel layer can hold FX layers as children
+  `fxsettings`, always the active layer), so the row draws no picture. New FX layers come
+  from the FX window (tool window `fx`, `FxLibrary`; folded kinds: state `pen_fx_closed`):
+  a tap runs `FX_<id>`, a drag carries the payload `('fx', id, None)` onto `LayerList`
+  (`accepts` / `accept_drop`; the release point: `PenBar.drop_point`) -- `layer_add_fx` ->
+  `operations.add_fx(gap=, into=)` inserts it on top, then `move_to` the drop place. A
+  Curves FX's `CURVE` parameter is edited in the curve window `curve_fx` (kind `tone`).
+  A row dragged onto the toolbar's Delete (`LayersMenu.drag_delete`) deletes that layer. A pixel layer can hold FX layers as children
   (`parent` = its uid; only FX -- `_container_ok`; they do not count as a group level): they
   filter only it, merged as `Part('HOOKED', (layer, [fx parts]))` -- the layer's own pixels
   filtered, then blended with its mode, opacity and mask. Elsewhere an FX filters all below
@@ -1161,7 +1167,9 @@ it runs (`pixel_painter_backup_enabled`, default on).
   / `_delete` / `_clear` / `_sync`.
 * **UI**: the Backup window (Windows ring, outer ring after Brushes; `BackupMenu`, a body
   window like Palettes; actions in `tools/pen/actions/backup.py`) and the settings
-  popup's *Backup* tab. The window's *Show* tabs (session state `pen_backup_tab`, default
+  popup's *Backup* tab. Three section tabs on top (`pen_backup_section`, default
+  *Actions*) show one part at a time: *Actions* (the program), *Backups* (Show / saves /
+  images; the crash '!' opens this one) and *Settings* (Options). The window's *Show* tabs (session state `pen_backup_tab`, default
   *All*) filter the saves and their images: *Current* -- the textures of the current
   object (`service.current_images`: the active object's Image Texture nodes, node groups
   included, its paint slots and the open images; a layer image stands for its texture),

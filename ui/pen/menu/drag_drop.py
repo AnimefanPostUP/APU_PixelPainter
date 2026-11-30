@@ -9,6 +9,8 @@ from ....model import color_palette
 class ColorDragDrop:
     """Part of :class:`.bar.PenBar` (a mixin: uses its state)."""
 
+    drop_point = None     # (x, y) of the release while a drop target takes its payload
+
     def confirm(self, lines, action, label="Delete"):
         """Ask before ``action`` (deleting / replacing a palette): dialog over the menu."""
         self.confirm_dialog.open(lines, action, label)
@@ -41,7 +43,11 @@ class ColorDragDrop:
         menu: a palette color is removed, a project palette deleted after a confirmation."""
         target = self._drop_target(x, y, source, payload)
         if target is not None:
-            target.accept_drop(payload, source)
+            self.drop_point = (x, y)          # where it was released (the Layers list places a filter by it)
+            try:
+                target.accept_drop(payload, source)
+            finally:
+                self.drop_point = None
             return
         if not self._removes(x, y, payload):
             return

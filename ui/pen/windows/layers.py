@@ -3,10 +3,9 @@ texture (``layers/service.py``).
 
 * Without layers: *Enable Layers* (the texture's pixels become the Background layer).
 * Top: New (a popup: *Pixel Layer* -- a new empty layer --, *Group* -- an empty group --,
-  *FX Layer...* -- a filter of what lies below it, ``layer_fx.py`` --, *Mask Layer* -- a
-  mask on the active layer -- or *Image...* -- a project image as a new layer: a list with thumbnails,
+  *Mask Layer* -- a mask on the active layer -- or *Image...* -- a project image as a new layer: a list with thumbnails,
   ``IMAGE_ROWS`` at a time: the texture's size first, the open ones first, no hidden '.'
-  images; other sizes are scaled to the texture by nearest neighbour), Duplicate, Up / Down, Merge Down, Delete (asks first); the active layer's
+  images; other sizes are scaled to the texture by nearest neighbour), Duplicate, Up / Down, Merge Down, Delete (asks first; a row dragged onto it deletes that layer); the active layer's
   name (tap to rename), its blend mode and opacity. Every row's *...* (right behind the
   layer) opens that layer's menu (a popup: Add Mask, FX Settings / Hook to Layer Below for an
   FX layer, Put into a New Group, Still / 2x2 / 3x3 / 4x4 / 5x5 / 6x6 / 8x8 --
@@ -24,17 +23,18 @@ texture (``layers/service.py``).
   the Image Editor, tapped again the texture) and its
   mask chip (tap: paint the mask / back to the layer; empty without a mask -- *...* > Add Mask).
   An FX layer's padlock is its settings button (its category's icon): it opens the FX
-  Settings window (``layer_fx.py``) on that layer.
+  Settings window (``layer_fx.py``) on that layer; its row has no picture of its own.
 * Groups (``layer_list.py``): their layers listed below them, indented; the arrow / folder
   shows / hides them; Up / Down and dragging move a group with its layers, into and out of
   groups. While a group is active: Pass Through, Ungroup, Merge (into one pixel layer).
-* FX layers: while one is active, its settings (``layer_fx.py``).
+* FX layers come from the FX window (``layer_fx.py``; the *FX Window* button at the bottom):
+  tap a filter, or drag it into the list -- it lands where the line shows (onto a pixel
+  layer's row: on that layer only).
 * Mask (only while the active layer has one): Edit, Use (on / off), Invert, Apply (into the layer's alpha), Delete.
   A group's mask hides the whole group; an FX layer's mask limits its filter.
 * Title plate: the log button (``ui/pen/windows/log.py``, channel ``layers``): every
   message of the status line, with a dot -- orange blink on a warning, red on an error.
-* Bottom: the status line (the last message, also why a stroke did not paint: a locked /
-  hidden layer) and, bottom right, *More* (a popup: Merge Visible, Flatten -- one layer --,
+* Bottom: *FX Window* (opens the FX window) and, bottom right, *More* (a popup: Merge Visible, Flatten -- one layer --,
   Apply -- keep the merged texture, remove the layers; the last two ask first --, and the
   *Show Layer Image* switch).
 """
@@ -49,7 +49,6 @@ from ....model import blend_modes
 from ....model.layer_stack import TILE_CHOICES
 from ....model.text import fit
 from .parts import Pager
-from .layer_fx import build_fx_flyout
 from .layer_list import (INNER, PAGE_WIDTH, ROW_GAP, ROW_H, TEXT_COLOR, LayerList, LayerRow, LayerScrollArea,
                          LayerScrollBar, draw_image)
 
@@ -79,7 +78,8 @@ class LayersMenu:
         self.bar = bar
         self.a = a = bar.actions
         self.image_pager = Pager(a, 'pen_layers_image_page', IMAGE_ROWS, lambda: len(a.layer_image_choices()))
-        self.drag = None     # (layer index, gap) while a row is dragged
+        self.drag = None     # (layer index, gap, into) while a row is dragged
+        self.drag_delete = False   # ... and the pointer is on Delete (the release deletes the layer)
         self._blend_preview = None   # (layer index, its own blend) while an entry is hovered
         self._length_start = MAX_ROWS
         self.sweep = None    # ('VISIBLE' / 'LOCK', the value set, {layer indices}) while an eye / padlock is dragged across
@@ -108,8 +108,7 @@ class LayersMenu:
             button("", 'LAYERS_DOWN', 'DOWN', icon_move(-1), width=40.0, enabled=lambda: self._can_step(-1)),
             button("", 'LAYERS_MERGE_DOWN', 'MERGE_DOWN', icon_merge_down, width=40.0,
                    enabled=self._can_merge_down),
-            button("", 'LAYERS_DELETE', self.delete, icon_trash, width=40.0, danger=True,
-                   enabled=lambda: a.layer_count() > 1),
+            self._delete_button(button),
         ], gap=4.0)
 
         # ---- the active layer ----
@@ -161,27 +160,34 @@ class LayersMenu:
             button("Merge", 'LAYERS_MERGE_GROUP', 'MERGE_GROUP', width=w3),
         ], gap=4.0), painter=icon_group, width=PAGE_WIDTH, visible=is_group)
         on = Column([stack_group, group_group, mask_group], gap=8.0, visible=has)
-        # ---- bottom: status, More (Merge Visible / Flatten / Apply) bottom right ----
-        status = TextBlock(lambda: [fit(a.layer_status(), 44)], size=9.0, width=PAGE_WIDTH - 58.0)
+        # ---- bottom: the FX window, More (Merge Visible / Flatten / Apply) bottom right ----
+        fx_open = lambda: bool(getattr(a, 'panel_open', lambda _n: False)('fx'))
+        fx = PenButton("FX Window", painter=icon_fx, layout='row', size=(PAGE_WIDTH - 58.0, 26.0), font_size=9.0,
+                       key='LAYERS_FX_WINDOW', selected=fx_open, on_click=lambda: bar.toggle_window('fx'))
         more = self._opener("More", 'LAYERS_MORE', lambda: self.more_flyout, None, 52.0, enabled=has)
-        self.content = Column([off, on, Row([status, more], gap=6.0)], gap=8.0)
+        self.content = Column([off, on, Row([fx, more], gap=6.0)], gap=8.0)
         self.blend_flyout = self._build_blend_flyout()
         self.add_flyout = self._build_add_flyout()
         self.image_flyout = self._build_image_flyout()
         self.more_flyout = self._build_more_flyout()
         self.layer_flyout = self._build_layer_flyout()
         self.duplicate_flyout = self._build_duplicate_flyout()
-        self.fx_flyout = build_fx_flyout(self)
         self.flyouts = (self.blend_flyout, self.add_flyout, self.image_flyout, self.more_flyout,
-                        self.layer_flyout, self.duplicate_flyout, self.fx_flyout)
+                        self.layer_flyout, self.duplicate_flyout)
         for flyout in self.flyouts:     # popups: hidden until their button opens them
             flyout.visible = False
 
     def _add_button(self):
         self.add_button = self._opener("New", 'LAYERS_ADD', lambda: self.add_flyout, None, 44.0,
-                                       selected=lambda: self.bar.flyout in (self.add_flyout, self.image_flyout,
-                                                                            self.fx_flyout))
+                                       selected=lambda: self.bar.flyout in (self.add_flyout, self.image_flyout))
         return self.add_button
+
+    def _delete_button(self, button):
+        """Delete (the active layer; asks first) -- also where a dragged row is dropped to delete it."""
+        self.delete_button = button("", 'LAYERS_DELETE', self.delete, icon_trash, width=40.0, danger=True,
+                                    enabled=lambda: self.a.layer_count() > 1,
+                                    selected=lambda: self.drag is not None and self.drag_delete)
+        return self.delete_button
 
     def _opener(self, label, key, flyout, painter, width, **kwargs):
         """A button opening a popup (``flyout()``) under it, on the press: its name in the
@@ -345,20 +351,32 @@ class LayersMenu:
 
     # ---- drag & drop -----------------------------------------------------------------
 
-    def drag_to(self, slot, y):
+    def over_delete(self, x, y):
+        """``(x, y)`` is on the Delete button (and it can delete)."""
+        button = getattr(self, 'delete_button', None)
+        return (x is not None and button is not None and button.visible and button.is_enabled
+                and button.rect.contains(x, y))
+
+    def drag_to(self, slot, y, x=None):
         src = self.slot_layer(slot)
         if src is None:
-            self.drag = None
+            self.drag, self.drag_delete = None, False
             return
         self.drag = (src, *self.list.drop_at(y, src))
+        self.drag_delete = self.over_delete(x, y)
 
     def drop(self):
-        """Drop the dragged row: into the gap (the group of the layer below it) or into a group."""
+        """Drop the dragged row: on Delete (deletes the layer, asks first), into the gap (the
+        group of the layer below it) or into a group."""
         drag, self.drag = self.drag, None
+        on_delete, self.drag_delete = self.drag_delete, False
         stack = self.a.layer_stack()
         if drag is None or stack is None:
             return
         src, gap, into = drag
+        if on_delete:
+            self.delete(src)
+            return
         if stack.drop_changes(src, gap, into):
             self.a.layer_drop(src, gap, into)
 
@@ -375,17 +393,19 @@ class LayersMenu:
             return
         self.a.layer_run('ENABLE')
 
-    def delete(self):
-        layer = self.a.layer(self.a.layer_active())
+    def delete(self, index=None):
+        """Delete the layer ``index`` (default: the active one) -- asks first."""
+        index = self.a.layer_active() if index is None else index
+        layer = self.a.layer(index)
         if layer is None:
             return
         stack = self.a.layer_stack()
-        inner = len(stack.block(stack.active)) - 1 if stack is not None and layer.is_group else 0
+        inner = len(stack.block(index)) - 1 if stack is not None and layer.is_group else 0
         what = "group" if layer.is_group else ("FX layer" if layer.is_fx else "layer")
         lines = [f"Delete the {what} '{fit(layer.name, 24)}'?"]
         if inner:
             lines.append(f"Its {inner} layer(s) go with it.")
-        self.bar.confirm(lines + ["Undo brings it back."], lambda: self.a.layer_run('DELETE'), "Delete")
+        self.bar.confirm(lines + ["Undo brings it back."], lambda: self.a.layer_run('DELETE', index), "Delete")
 
     def flatten(self):
         hidden = sum(1 for layer in self.a.layer_stack().layers if not layer.visible) if self.a.layer_stack() else 0
@@ -415,16 +435,13 @@ class LayersMenu:
         return panel
 
     def _build_add_flyout(self):
-        """'+': a new empty layer, or a mask on the active layer."""
+        """New: a pixel layer, a group, a mask on the active layer or an image (FX layers come
+        from the FX window)."""
         a = self.a
         no_mask = lambda: not getattr(a.layer(a.layer_active()), 'has_mask', True)
-        def open_fx():
-            self.bar.toggle_flyout(self.fx_flyout, self.add_button)
-
         return self._popup("New", [
             self._entry("Pixel Layer", 'LAYERS_NEW_PIXEL', paint_layers, lambda: a.layer_run('ADD')),
             self._entry("Group", 'LAYERS_NEW_GROUP', icon_group, lambda: a.layer_run('ADD_GROUP')),
-            self._entry("FX Layer...", 'LAYERS_NEW_FX', icon_fx, open_fx),
             self._entry("Mask Layer", 'LAYERS_NEW_MASK', icon_mask, lambda: a.layer_run('ADD_MASK'),
                         enabled=no_mask),
             self._entry("Image...", 'LAYERS_NEW_IMAGE', icon_image, self.open_images),

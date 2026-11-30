@@ -212,6 +212,39 @@ class LayerActions:
     def end_layer_fx_value(self):
         layers.flush_pending_undo()
 
+    def layer_add_fx(self, fx_id, gap=None, into=None):
+        """A new FX layer ``fx_id``: dropped into ``gap`` (0 = below the lowest layer) or onto
+        the layer ``into`` (a group: its top; a pixel layer: on it) -- None: above the active one."""
+        try:
+            layers.add_fx(self.layer_target(), fx_id, gap=gap, into=into)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            layers.set_error(f"Could not add the FX layer: {exc}")
+        self._layers_changed()
+
+    # ---- the Curves FX: its curve in the curve window ``curve_fx`` ----------------------------
+
+    def _fx_curve_layer(self):
+        stack = self.layer_stack()
+        layer = stack.active_layer if stack is not None else None
+        return layer if layer is not None and layer.is_fx and layer.fx == 'CURVES' else None
+
+    def layer_fx_curve_title(self):
+        layer = self._fx_curve_layer()
+        return f"Curves: {layer.name}" if layer is not None else "Curves (no Curves FX active)"
+
+    def layer_fx_curve_points(self):
+        layer = self._fx_curve_layer()
+        points = layer.fx_params().get('curve') if layer is not None else None
+        return [tuple(p) for p in points] if points else [(0.0, 0.0), (1.0, 1.0)]
+
+    def set_layer_fx_curve_points(self, points):
+        if self._fx_curve_layer() is None:
+            layers.set_warning("Select a Gradation Curves FX layer to edit its curve")
+            return
+        self.set_layer_fx_value('curve', [tuple(p[:2]) for p in points])
+
     def layer_fx_reset(self):
         self.layer_run('RESET_FX')
 

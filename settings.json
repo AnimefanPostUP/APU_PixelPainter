@@ -342,7 +342,7 @@
   "pixel_painter_mask_opacity": 0.01600000075995922,
   "pixel_painter_mask_show": true,
   "pixel_painter_mask_source": "MESH_PART",
-  "pixel_painter_mode": "SQUARE",
+  "pixel_painter_mode": "SMOOTH",
   "pixel_painter_modifier": 0.5,
   "pixel_painter_noise_blur_falloff": "SMOOTH",
   "pixel_painter_noise_grain": 0.5,

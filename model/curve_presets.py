@@ -100,6 +100,15 @@ _KINDS = (
     CurveKind('pattern', "Pattern", tuple((label, points) for _pid, label, points in modifiers.PATTERN_PRESETS),
               ((0.0, 1.0), (1.0, 1.0))),
     CurveKind('speed', "Speed", tuple((label, points) for _pid, label, points in modifiers.SPEED_PRESETS), _DOWN),
+    CurveKind('tone', "Tone", (
+        ("Linear", _UP), ("Brighten", ((0.0, 0.0), (0.5, 0.68), (1.0, 1.0))),
+        ("Darken", ((0.0, 0.0), (0.5, 0.32), (1.0, 1.0))),
+        ("Contrast", ((0.0, 0.0), (0.25, 0.15), (0.75, 0.85), (1.0, 1.0))),
+        ("Soft", ((0.0, 0.12), (0.5, 0.5), (1.0, 0.88))),
+        ("Invert", _DOWN),
+        ("Solarize", ((0.0, 0.0), (0.5, 1.0), (1.0, 0.0))),
+        ("Bands", ((0.0, 0.0), (0.32, 0.0), (0.34, 0.5), (0.65, 0.5), (0.67, 1.0), (1.0, 1.0))),
+    ), _UP),
     CurveKind('colorjit', "Color Jitter",
               tuple((label, points) for _pid, label, points in modifiers.COLOR_CURVE_PRESETS), _DOWN),
 )

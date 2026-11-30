@@ -64,6 +64,34 @@ class HelperKeepsBundlesTest(unittest.TestCase):
     """A bundle's metadata goes through the helper's RAM cache and the save on disk
     unchanged, and every image's pixels read back byte for byte."""
 
+    def test_remap_keeps_groups_fx_and_their_order(self):
+        stack = json.dumps({'uid': 's', 'layers': [
+            {'uid': 'a', 'name': 'BG'},
+            {'uid': 'f', 'name': 'Outline', 'kind': 'FX', 'fx': 'OUTLINE', 'parent': 'b', 'params': {'width': 2}},
+            {'uid': 'b', 'name': 'Body', 'parent': 'g', 'mask': 'm'},
+            {'uid': 'g', 'name': 'Char', 'kind': 'GROUP', 'passthrough': True, 'mask': 'gm'},
+            {'uid': 'p', 'name': 'Posterize', 'kind': 'FX', 'fx': 'POSTERIZE'}]})
+        out = json.loads(bundle.remap_stack(stack, {'a': 'A', 'b': 'B', 'm': 'M', 'gm': 'GM'}, 's2'))
+        layers = out['layers']
+        self.assertEqual([l['name'] for l in layers], ['BG', 'Outline', 'Body', 'Char', 'Posterize'])
+        uids = [l['uid'] for l in layers]
+        self.assertEqual(uids[0], 'A')
+        self.assertNotIn('g', uids)                                  # groups / FX: fresh uids
+        self.assertNotIn('f', uids)
+        self.assertEqual(len(set(uids)), 5)
+        self.assertEqual(layers[1]['parent'], 'B')                   # the FX still on Body
+        self.assertEqual(layers[2]['parent'], layers[3]['uid'])     # Body still in Char
+        self.assertEqual(layers[3]['mask'], 'GM')                    # the group mask
+        self.assertTrue(layers[3]['passthrough'])
+        self.assertEqual(layers[1]['params'], {'width': 2})
+
+    def test_describe_names_groups_and_fx(self):
+        stack = json.dumps({'layers': [{'uid': 'a', 'name': 'BG'}, {'uid': 'g', 'name': 'G', 'kind': 'GROUP'},
+                                       {'uid': 'f', 'name': 'F', 'kind': 'FX', 'fx': 'BLUR'}]})
+        row = {'kind': 'bundle', 'name': 'Tex', 'composite': {'width': 8, 'height': 4, 'stack': stack},
+               'members': [{'role': 'layer', 'uid': 'a'}]}
+        self.assertEqual(bundle.describe(row), "Tex  8 x 4  + 1 layer, 1 group, 1 FX")
+
     def test_round_trip(self):
         import array
         import shutil

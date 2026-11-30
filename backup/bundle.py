@@ -10,8 +10,12 @@ metadata names the bundle::
     layer        the layer's name (layers / frames / masks)
     frame        the frame's index (frames of an animated layer: 1 .. N x N - 1; frame 0
                  is the layer's own image)
-    stack        the layer stack JSON (composite only; an animated layer lists its
-                 ``tiles`` and ``frames`` uids)
+    stack        the layer stack JSON (composite only): the whole layer order -- every
+                 layer bottom to top with its settings, groups (``kind`` 'GROUP', their
+                 members naming them as ``parent``), FX layers (``kind`` 'FX', the filter
+                 and its ``params``; on a pixel layer: its child) -- and an animated
+                 layer's ``tiles`` and ``frames`` uids. Groups and FX layers have no
+                 image of their own (only their masks are members).
 
 The helper and the store keep these fields like any other metadata. When one image of a
 bundle has unsaved changes the whole bundle is sent, so a save always holds a complete
@@ -19,6 +23,7 @@ set; restoring it restores the texture with its layers.
 """
 
 import json
+import uuid
 
 ROLE_COMPOSITE = 'composite'
 ROLE_LAYER = 'layer'
@@ -87,8 +92,13 @@ def layer_count(row):
     return sum(1 for e in row.get('members', ()) if e.get('role') == ROLE_LAYER)
 
 
+def kind_count(row, kind):
+    """Layers of ``kind`` ('GROUP' / 'FX') in a bundle row's stack."""
+    return sum(1 for layer in _stack_layers(row) if layer.get('kind') == kind)
+
+
 def describe(row):
-    """``"Tex  64 x 64  + 3 layers"`` / ``"Tex  64 x 64"``."""
+    """``"Tex  64 x 64  + 3 layers, 1 group, 2 FX"`` / ``"Tex  64 x 64"``."""
     entry = row['composite'] if row['kind'] == 'bundle' else row['entry']
     text = f"{row['name']}  {entry.get('width')} x {entry.get('height')}"
     if row['kind'] == 'bundle':
@@ -97,16 +107,31 @@ def describe(row):
         animated = animated_count(row)
         if animated:
             text += f" ({animated} animated)"
+        groups, fx = kind_count(row, 'GROUP'), kind_count(row, 'FX')
+        if groups:
+            text += f", {groups} group{'s' if groups != 1 else ''}"
+        if fx:
+            text += f", {fx} FX"
     return text
 
 
 def remap_stack(stack_json, uid_map, stack_uid=None):
     """The stack JSON with every layer / mask uid replaced through ``uid_map`` (and the
-    stack's own uid set to ``stack_uid``): for restoring a bundle as a copy."""
+    stack's own uid set to ``stack_uid``): for restoring a bundle as a copy. Groups and FX
+    layers (no image, so not in ``uid_map``) get fresh uids too, and every ``parent`` (a
+    group, or the pixel layer an FX layer belongs to) follows its layer's new uid -- the
+    copy keeps the whole layer order."""
     data = json.loads(stack_json)
     if stack_uid is not None:
         data['uid'] = stack_uid
+    uid_map = dict(uid_map)
     for layer in data.get('layers', []):
+        uid = layer.get('uid')
+        if uid and uid not in uid_map and layer.get('kind') in ('GROUP', 'FX'):
+            uid_map[uid] = uuid.uuid4().hex[:12]
+    for layer in data.get('layers', []):
+        if layer.get('parent') in uid_map:
+            layer['parent'] = uid_map[layer['parent']]
         if layer.get('uid') in uid_map:
             layer['uid'] = uid_map[layer['uid']]
         if layer.get('mask') in uid_map:

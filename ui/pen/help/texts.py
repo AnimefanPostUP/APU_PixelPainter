@@ -241,6 +241,16 @@ WINDOWS = {
     'CURVE_EXTRAS_PANEL': ("Filling Curve",
                            "The curve of the tool shown in the Special window: Fill's fade-out, "
                            "the Edges falloff or the AO occlusion curve."),
+    'CURVE_FX_PANEL': ("Gradation Curves",
+                       "The curve of the active Gradation Curves FX layer: x = the value below it (dark to light), "
+                       "y = the value it becomes.",
+                       "Opened with Edit Curve in the FX Settings window; the channel (RGB, Red, Green, Blue, "
+                       "Alpha) is set there."),
+    'FX_PANEL': ("FX",
+                 "Every filter, by kind (Color, Tone, Pixel Art, Detail, Edges): tap a kind's title to fold it.",
+                 "Tap a filter: a new FX layer above the active layer. Drag it into the Layers list: it lands "
+                 "where the line shows -- on the middle of a pixel layer's row: only on that layer.",
+                 "Open it with FX Window at the bottom of the Layers window."),
 }
 
 # ---- window frame ------------------------------------------------------------------------
@@ -576,18 +586,17 @@ LAYERS = {
                       "go above it.", "The texture keeps showing (and saving) the merged result. "
                                       "A protected (linked) texture asks first, then uses a local "
                                       "copy of it with layers instead."),
-    'LAYERS_ADD': ("New", "Opens a popup: a new Pixel Layer, a Group, an FX Layer, a Mask Layer on the active "
-                          "layer, or an existing image as a layer."),
+    'LAYERS_ADD': ("New", "Opens a popup: a new Pixel Layer, a Group, a Mask Layer on the active "
+                          "layer, or an existing image as a layer.", "FX layers come from the FX window."),
+    'LAYERS_FX_WINDOW': ("FX Window", "Opens the FX window: every filter, to tap or to drag into the layer list."),
+    'FX_FOLD_*': ("FX Kind", "Folds / unfolds this kind of filters."),
     'LAYERS_NEW_GROUP': ("Group", "Adds an empty group above the active layer.",
                          "Drag layers into it (onto the middle of its row), or use Layer > Put into a New Group. "
                          "A group's mode, opacity and mask apply to all its layers."),
-    'LAYERS_NEW_FX': ("FX Layer", "Opens the list of filters: an FX layer changes the layers below it "
-                                  "(in its group) without changing their pixels.",
-                      "Its opacity, mode and mask set where and how much it shows. Hide it to compare, "
-                      "Merge Down bakes it into the layer below."),
-    'LAYERS_FX_*': ("FX Layer", "Adds this filter as an FX layer above the active layer.",
+    'LAYERS_FX_*': ("FX Layer", "Tap: adds this filter as an FX layer above the active layer. Drag it into the "
+                                "Layers list: it lands where the line shows (on a pixel layer's row: only on it).",
                     "By kind, each with its color and icon: Color (Hue / Saturation, Color Overlay, ...), Tone "
-                    "(Brightness / Contrast, Levels, Threshold), Pixel Art (Posterize, Quantize to a palette, "
+                    "(Brightness / Contrast, Levels, Gradation Curves, Threshold), Pixel Art (Posterize, Quantize to a palette, "
                     "Pixelate), Detail (Blur, Sharpen, Noise), Edges (Outline, Drop Shadow)."),
     'LAYERS_GROUP': ("Put into a New Group", "The active layer (a group with its layers) goes into a new group."),
     'LAYERS_PASSTHROUGH': ("Pass Through",
@@ -634,7 +643,8 @@ LAYERS = {
                     "Next to an open group it goes into it; at the bottom of its group it leaves it."),
     'LAYERS_MERGE_DOWN': ("Merge Down",
                           "Merges the active layer into the one below (its mode, opacity and mask applied)."),
-    'LAYERS_DELETE': ("Delete Layer", "Deletes the active layer (asks first; undoable)."),
+    'LAYERS_DELETE': ("Delete Layer", "Deletes the active layer (asks first; undoable).",
+                      "Drag a layer's row onto it to delete that layer."),
     'LAYERS_NAME': ("Layer Name", "Tap to rename the active layer."),
     'LAYERS_BLEND': ("Layer Mode", "How the active layer mixes with the layers below it. Tap for the list."),
     'LAYERS_BLEND_*': ("Layer Mode", "Tap to use this blend mode for the active layer.",
@@ -651,7 +661,8 @@ LAYERS = {
                      "Drag it up or down to change the order: a line shows where it lands -- in the group of the "
                      "layer below the line. Drop it on the middle of a group's row to put it into that group; drop "
                      "an FX layer on the middle of a pixel layer's row to apply it only to that layer. A group's "
-                     "arrow (and a layer's, when it has FX layers) shows / hides what is in it."),
+                     "arrow (and a layer's, when it has FX layers) shows / hides what is in it. Drop it on Delete (the "
+                     "trash in the toolbar) to delete it."),
     'LAYERS_LOCK_*': ("Lock / FX Settings", "Locks the layer's pixels: nothing paints on it.",
                       "An FX layer has its settings button here instead (its kind's icon): it opens the FX "
                       "Settings window on that layer.",
@@ -747,6 +758,9 @@ BACKUP = {
                        "Restored textures become new images instead of replacing the originals."),
     'BACKUP_CLEAR': ("Clear", "Deletes all saves (asks first)."),
     'BACKUP_FOLDER': ("Open Folder", "Opens the backup folder."),
+    'BACKUP_SECTION_ACTIONS': ("Actions", "The backup program: start / stop it, sync and back up now."),
+    'BACKUP_SECTION_BACKUPS': ("Backups", "The saved backups and their textures, to restore or delete."),
+    'BACKUP_SECTION_SETTINGS': ("Settings", "How many backups are kept, sync intervals, clear the cache."),
     'BACKUP_TAB_CURRENT': ("Current",
                            "Only the backups of the current object's textures: its materials' images "
                            "and the images open in an Image Editor. Restore brings back only those."),

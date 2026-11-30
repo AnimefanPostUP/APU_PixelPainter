@@ -656,6 +656,60 @@ class LayerServiceTest(unittest.TestCase):
         self.assertIsNot(carriers[0], ink)
         self.assertEqual(carriers[0].size, self.tex.size)
 
+    def _tree_setup(self):
+        """bottom -> top: Background, [Body with its Outline FX, a Posterize FX] in a group
+        (masked, pass through)."""
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex, "Body")
+        self.paint(self.target_paint_image(), 1, 1, (0.0, 0.0, 1.0, 1.0))
+        self.service.run(self.tex, 'FX_OUTLINE')
+        self.service.run(self.tex, 'HOOK')                      # on Body only
+        self.service.select_layer(self.tex, self.service.peek(self.tex).index_of(
+            next(l.uid for l in self.service.peek(self.tex).layers if l.name == "Body")))
+        self.service.run(self.tex, 'GROUP')
+        self.service.run(self.tex, 'ADD_MASK')                  # a group mask
+        self.service.run(self.tex, 'FX_POSTERIZE')
+        stack = self.service.peek(self.tex)
+        self.service.select_layer(self.tex, len(stack) - 1)
+        self.service.set_fx_param(self.tex, len(stack) - 1, 'levels', 3)
+        for img in self.bpy.data.images:
+            img.is_dirty = True
+        return self.service.peek(self.tex)
+
+    @staticmethod
+    def _tree_of(stack):
+        """The layer order with everything that makes the hierarchy (uids left out)."""
+        names = {l.uid: l.name for l in stack.layers}
+        return [(l.name, l.kind, names.get(l.parent, ""), l.fx, l.fx_params() if l.is_fx else {},
+                 l.passthrough, bool(l.mask)) for l in stack.layers]
+
+    def test_backup_restores_groups_and_fx_in_place(self):
+        before = self._tree_setup()
+        tree, pixels = self._tree_of(before), self.tex.view().copy()
+        self.assertEqual([t[:3] for t in tree], [("Background", 'PIXEL', ""), ("Outline", 'FX', "Body"),
+                                                 ("Body", 'PIXEL', "Group 1"), ("Posterize", 'FX', "Group 1"),
+                                                 ("Group 1", 'GROUP', "")])
+        save = self._write_save()
+        self.service.run(self.tex, 'DELETE', 4)                 # the group goes (with everything in it)
+        self.assertEqual(len(self.service.peek(self.tex)), 1)
+        restored, errors = self.restore.restore(save['id'], "Tex")
+        self.assertEqual(errors, [])
+        after = self.service.peek(self.tex)
+        self.assertEqual(self._tree_of(after), tree)
+        np.testing.assert_allclose(self.tex.view(), pixels, atol=1e-6)
+
+    def test_backup_restores_groups_and_fx_as_copy(self):
+        before = self._tree_setup()
+        tree = self._tree_of(before)
+        save = self._write_save()
+        restored, errors = self.restore.restore(save['id'], "Tex", as_copy=True)
+        self.assertEqual(errors, [])
+        copy = self.service.peek(restored[0])
+        self.assertEqual(self._tree_of(copy), tree)
+        self.assertFalse({l.uid for l in copy.layers} & {l.uid for l in before.layers})   # its own uids
+        self.assertEqual(copy.owner(1), 2)                      # the Outline still only on Body
+        np.testing.assert_allclose(restored[0].view(), self.tex.view(), atol=1e-6)
+
     def test_restore_bundle_as_copy(self):
         self._bundle_setup()
         save = self._write_save()

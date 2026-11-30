@@ -178,11 +178,16 @@ class Readouts:
             inner, outer = target.points() if hasattr(target, 'points') else ([], [])
             if inner:
                 draw.ring_segment_outline(inner, outer, theme.accent_light, width=theme.px(2.5))
+            elif not getattr(target, 'drop_outline', True):
+                pass                          # the target draws where it lands itself
             else:
                 draw.rect_outline(target.rect, theme.accent_light, width=theme.px(2.5))
         if payload[0] == 'tool':
             from ..widgets.tool_slots import draw_item_drag
             cx, cy, r = draw_item_drag(self, payload, x, y, theme)
+        elif payload[0] == 'fx':
+            from ..windows.layer_fx import draw_fx_drag
+            cx, cy, r = draw_fx_drag(payload[1], x, y, theme)
         elif payload[0] == 'palette':
             w, h = theme.px(96.0), theme.px(18.0)
             box = Rect.from_center(x, y + h * 1.6, w, h)

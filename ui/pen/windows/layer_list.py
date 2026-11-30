@@ -3,8 +3,8 @@ mask chip, *...* -- the layer's menu), dragged to reorder, swept to toggle; scro
 bar beside it.
 
 FX layers have no lock: their padlock column is a button with their category's icon that
-opens the FX Settings window on them. Their rows are tinted in their category's color
-(``metrics.FX_TINTS``). FX layers can be children of a pixel layer (they filter only that
+opens the FX Settings window on them -- so their row has no picture (the icon is on that
+button). Their rows are tinted in their category's color (``metrics.FX_TINTS``). FX layers can be children of a pixel layer (they filter only that
 layer): listed indented under it with a hook, the layer gets an arrow (tap: show / hide
 them) and "+N FX". Dragging an FX row onto the middle of a pixel layer's row puts it there.
 
@@ -16,7 +16,11 @@ member; an FX layer's connector to its layer in its category's color.
 Groups list their layers below them, indented (``INDENT`` per level); a group's picture
 is its open / closed arrow and folder (tap: show / hide its layers), an FX layer's a
 wand. A row dragged onto the middle of a group's row goes into the group (the row is
-ringed), elsewhere a line shows where it lands (into the group of the layer below it)."""
+ringed), elsewhere a line shows where it lands (into the group of the layer below it); onto
+the toolbar's Delete: deletes the layer (asks first).
+
+A filter dragged in from the FX window (the payload ``('fx', fx id, None)``) is dropped the
+same way: a line where the new FX layer lands, a pixel layer's row ringed (on that layer)."""
 
 import math
 
@@ -148,7 +152,9 @@ class LayerItem(Widget):
         after its arrow)."""
         r, pad = self.rect, theme.px(4.0)
         x0 = r.x0 + pad * 2.0 + theme.px(INDENT) * (min(self._depth(), 5) + (1 if self._fx_owner() else 0))
-        return Rect(x0, r.y0 + pad, x0 + r.height - 2 * pad, r.y1 - pad)
+        layer = self.menu.a.layer(self.menu.slot_layer(self.slot))
+        width = 0.0 if getattr(layer, 'is_fx', False) else r.height - 2 * pad   # FX: no picture
+        return Rect(x0, r.y0 + pad, x0 + width, r.y1 - pad)
 
     def _level_x(self, theme, level):
         """Screen x of the hierarchy line of ``level`` (0: the top level's members)."""
@@ -225,7 +231,7 @@ class LayerItem(Widget):
             reach = self.menu.bar.overlay.theme.px(DRAG_THRESHOLD)
             self._moved = abs(y - self._press[1]) >= reach or math.hypot(x - self._press[0], y - self._press[1]) >= reach * 2
         if self._moved:
-            self.menu.drag_to(self.slot, y)
+            self.menu.drag_to(self.slot, y, x)
 
     def drag_end(self, x, y, cancelled=False):
         moved, self._moved, self._press = self._moved, False, None
@@ -269,8 +275,7 @@ class LayerItem(Widget):
             icon_disclosure(layer.expanded)(dc, thumb.x0 + half * 0.45, thumb.cy, half * 1.4, alpha)
             icon_group(dc, thumb.cx + half * 0.3, thumb.cy, thumb.width * 0.95, alpha)
         elif layer.is_fx:
-            draw.rounded_rect(thumb, theme.px(3.0), with_alpha((*tint[:3], 1.0), 0.55 * alpha))
-            icon_fx_category(layer_fx.category(layer.fx))(dc, thumb.cx, thumb.cy, thumb.width, alpha)
+            pass                          # no picture: its settings button shows the icon
         else:
             if self._fx_owner():
                 arrow = theme.px(INDENT)
@@ -435,25 +440,51 @@ class LayerRow(Row):
 class LayerList(Column):
     """The rows (top layer first); while a row is dragged, a line where it would land."""
 
+    drop_outline = False     # a dragged filter: the line / ring shows where it goes, not a box
+
     def __init__(self, menu, rows):
         super().__init__(rows, gap=ROW_GAP)
         self.menu = menu
         self.rows = rows
 
-    def drop_at(self, y, src=None):
+    # ---- a filter dragged in from the FX window ----------------------------------------
+
+    def accepts(self, payload):
+        return bool(payload) and payload[0] == 'fx'
+
+    def accept_drop(self, payload, source):
+        """A filter dropped on the rows: a new FX layer where the line showed."""
+        point = getattr(self.menu.bar, 'drop_point', None)
+        gap, into = self.drop_at(point[1], fx=True) if point is not None else (None, None)
+        self.menu.a.layer_add_fx(payload[1], gap, into)
+
+    def _fx_drag(self):
+        """``(gap, into)`` of a filter dragged over the rows, or None."""
+        bar = self.menu.bar
+        preview = getattr(bar, 'drag_preview', None)
+        if preview is None or not self.accepts(preview[0]):
+            return None
+        payload, x, y, source = preview
+        target = getattr(bar, '_drop_target', None)
+        if target is None or target(x, y, source, payload) is not self:
+            return None
+        return self.drop_at(y, fx=True)
+
+    def drop_at(self, y, src=None, fx=False):
         """``(gap, into)`` at screen ``y``: the gap (0 = below the lowest layer) nearest to it
         -- below a row, below its whole block (a closed group's layers) -- or the group whose
         row's middle it is on (``into``; else None). Dragging an FX layer (``src``), the middle
-        of a pixel layer's row puts it on that layer."""
+        of a pixel layer's row puts it on that layer (so does a new filter: ``fx``)."""
         stack = self.menu.a.layer_stack()
         moving = self.menu.a.layer(src) if src is not None else None
+        fx = fx or getattr(moving, 'is_fx', False)
         last = None
         for row in self.rows:
             index = self.menu.slot_layer(row.slot)
             if index is None or not row.visible:
                 continue
             layer = self.menu.a.layer(index)
-            takes = layer is not None and (layer.is_group or (layer.is_pixel and getattr(moving, 'is_fx', False)))
+            takes = layer is not None and (layer.is_group or (layer.is_pixel and fx))
             if takes and index != src and abs(y - row.rect.cy) <= row.rect.height * INTO_ZONE:
                 return index + 1, index
             if y >= row.rect.cy:
@@ -467,13 +498,19 @@ class LayerList(Column):
 
     def draw(self, dc):
         super().draw(dc)
+        if not self.visible:
+            return
         drag = self.menu.drag
-        if drag is None or not self.visible:
-            return
-        src, gap, into = drag
         stack = self.menu.a.layer_stack()
-        if stack is None or not stack.drop_changes(src, gap, into):
-            return
+        if drag is not None:
+            src, gap, into = drag
+            if self.menu.drag_delete or stack is None or not stack.drop_changes(src, gap, into):
+                return
+        else:
+            new = self._fx_drag()
+            if new is None or stack is None:
+                return
+            gap, into = new
         theme = dc.theme
         color = with_alpha(theme.accent, dc.alpha)
         if into is not None:            # onto a group: its row ringed

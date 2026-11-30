@@ -12,7 +12,7 @@ shadow) or repeats its edge (blur, sharpen, pixelate).
 
 import numpy as np
 
-from ..model import layer_fx
+from ..model import layer_fx, value_curve
 
 _LUMA = np.array((0.2126, 0.7152, 0.0722), dtype=np.float32)
 _BAYER = (np.array(((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5)),
@@ -183,6 +183,21 @@ def _levels(src, p, _origin):
     return _with_rgb(src, p['out_black'] + v * (p['out_white'] - p['out_black']))
 
 
+_CURVE_STEPS = 1024
+_CHANNEL_INDEX = {'RGB': (0, 1, 2), 'R': (0,), 'G': (1,), 'B': (2,), 'A': (3,)}
+
+
+def _curves(src, p, _origin):
+    """Gradation curves: every value of the chosen channel(s) mapped through the curve
+    (a lookup table of the smooth curve, ``model/value_curve.sample``)."""
+    lut = np.asarray(value_curve.sample(p['curve'], np.linspace(0.0, 1.0, _CURVE_STEPS)), dtype=np.float32)
+    out = src.copy()
+    for c in _CHANNEL_INDEX.get(p['channel'], (0, 1, 2)):
+        v = np.clip(src[..., c], 0.0, 1.0)
+        out[..., c] = lut[np.rint(v * (_CURVE_STEPS - 1)).astype(np.int32)]
+    return out
+
+
 def _posterize(src, p, origin):
     n = p['levels'] - 1
     v = np.clip(src[..., :3], 0.0, 1.0) * n
@@ -313,7 +328,7 @@ def _noise(src, p, origin):
 
 
 _FILTERS = {
-    'HSL': _hsl, 'BRIGHT_CONTRAST': _bright_contrast, 'LEVELS': _levels, 'POSTERIZE': _posterize,
+    'HSL': _hsl, 'BRIGHT_CONTRAST': _bright_contrast, 'LEVELS': _levels, 'CURVES': _curves, 'POSTERIZE': _posterize,
     'QUANTIZE': _quantize, 'INVERT': _invert, 'THRESHOLD': _threshold, 'GRADIENT_MAP': _gradient_map,
     'COLOR_OVERLAY': _color_overlay, 'BLUR': _blur, 'SHARPEN': _sharpen, 'PIXELATE': _pixelate,
     'OUTLINE': _outline, 'SHADOW': _shadow, 'NOISE': _noise,

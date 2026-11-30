@@ -1,5 +1,8 @@
-"""FX layers in the pen UI: the *FX Layer* popup of the Layers window (every filter of
-``model/layer_fx.py``, by category -- each with its icon and color, ``metrics.FX_TINTS``)
+"""FX layers in the pen UI: the **FX window** (``fx``, opened with the *FX* button at the
+bottom of the Layers window) -- every filter of ``model/layer_fx.py`` by category, each
+category a foldout (its icon and color, ``metrics.FX_TINTS``) with its filters in two
+columns; tap one: a new FX layer above the active layer, drag one into the Layers list:
+the FX layer lands where the line shows (onto a pixel layer's row: only on that layer) --
 and the **FX Settings window** (``fxsettings``): the active FX layer's settings, built
 from the filter's parameters --
 
@@ -7,6 +10,7 @@ from the filter's parameters --
 * a switch: a button that stays pressed while on; a choice: a row of buttons;
 * a color: its swatch -- tap it to take the brush color;
 * a palette (Quantize): its colors and *Use Active Palette*;
+* a curve (Gradation Curves): its preview -- tap it to edit it in the ``curve_fx`` window;
 
 and below them *Apply Only to Layer Below* (the FX becomes a child of the pixel layer right
 below it and filters only that layer; on a layer: *Apply to All Below*) and *Reset* (the
@@ -15,19 +19,25 @@ other layers have their padlock) and from the row's *...* menu; it always shows 
 layer -- choose another FX layer and it follows.
 """
 
-from ...kit import Column, Label, Rect, Row, Slider, TextBlock, Widget
+from ...kit import Column, Grid, Label, Rect, Row, Slider, TextBlock, Widget
 from ...kit import draw
 from ...kit.theme import with_alpha
 from ..metrics import FX_TINTS, TINT_FX
-from ..style import PenButton, PenFlyoutButton, PenPanel, PlainGroup, fmt_percent, fmt_px
+from ..style import PenButton, PlainGroup, fmt_percent, fmt_px
 from ..icons.layers import icon_fx, icon_fx_category, icon_hook
+from ..widgets.drag import PayloadDrag
 from ....model import layer_fx
 from ....model.text import fit
+from .custom_brushes import FoldoutGroup
 from .parts import TITLE_INDENT, WindowGroup
 
-FX_KEY = 'LAYERS_FX_'          # + an FX id: the FX popup's entries
+FX_KEY = 'LAYERS_FX_'          # + an FX id: the FX window's entries
+FOLD_KEY = 'FX_FOLD_'          # + a category id: the FX window's foldouts
 PARAM_KEY = 'FXSET_'           # + FX id + '_' + parameter: the settings' controls
-ENTRY_W = 138.0
+CURVE_WINDOW = 'curve_fx'      # the curve window of a Curves FX layer
+CLOSED_STATE = 'pen_fx_closed'
+ENTRY_W = 128.0
+ENTRY_H = 28.0
 WIDTH = 264.0
 LABEL_W = 64.0
 
@@ -196,6 +206,13 @@ class FxSettings:
             return PenButton(f"{param.label}: tap for the brush color", painter=swatch(color),
                              layout='row', size=(WIDTH, 24.0), font_size=9.0, key=key,
                              on_click=lambda k=param.key: a.layer_fx_brush_color(k))
+        if param.kind == 'CURVE':
+            bar = getattr(a, 'bar', None)
+            curve = lambda k=param.key: self._value(k, layer_fx.LINEAR_CURVE)
+            shown = lambda: bool(getattr(a, 'panel_open', lambda _n: False)(CURVE_WINDOW))
+            return PenButton(lambda: "Close Curve" if shown() else "Edit Curve", painter=curve_painter(curve, tint),
+                             layout='row', size=(WIDTH, 40.0), font_size=9.0, key=key, tint=tint, selected=shown,
+                             on_click=lambda: bar.toggle_window(CURVE_WINDOW) if bar is not None else None)
         if param.kind == 'PALETTE':
             colors = lambda k=param.key: self._value(k, ())
             strip = PenButton(lambda k=param.key: f"{len(self._value(k, ()))} colors" if self._value(k, ())
@@ -213,24 +230,87 @@ def build_fx_window(bar):
                        title_indent=TITLE_INDENT)
 
 
-def build_fx_flyout(menu):
-    """The FX Layer popup: the filters by category (Color, Tone, Pixel Art / Detail, Edges),
-    each category under its icon in its color."""
-    def entry(fx):
-        def run():
-            menu.bar.close_flyout()
-            menu.a.layer_run(f'FX_{fx.id}')
-        return PenFlyoutButton(fx.label, painter=icon_fx_category(fx.category), layout='row', size=(ENTRY_W, 26.0),
-                               font_size=9.0, key=f"{FX_KEY}{fx.id}", tint=category_tint(fx.category),
-                               tint_amount=0.3, on_click=run)
+def curve_painter(points, tint):
+    """A painter: the curve ``points()`` in a small box (the Curves FX's Edit button)."""
+    from .curve import paint_curve_preview
 
-    def column(cat, title):
-        tint = category_tint(cat)
-        head = Row([CategoryBadge(cat), Label(title, size=10.0, color=(*tint, 1.0))], gap=4.0)
-        return Column([head] + [entry(fx) for fx in layer_fx.CATALOG if fx.category == cat], gap=3.0)
+    def paint(dc, x, y, size, alpha):
+        box = size * 0.9
+        draw.rect_outline(Rect.from_center(x, y, box * 1.2, box), with_alpha(dc.theme.text_muted, 0.6 * alpha),
+                          max(1.0, dc.theme.px(1.0)))
+        paint_curve_preview('tone', points(), tint, frame=False)(dc, x, y, box * 1.05, alpha)
+    return paint
 
-    cats = [column(cat, title) for cat, title in layer_fx.CATEGORIES]
-    body = Column([Row(cats[:3], gap=8.0, align='top'), Row(cats[3:], gap=8.0, align='top')], gap=8.0)
-    panel = PenPanel(body, title="FX Layer", padding=8.0)
-    panel.below_opener = True
-    return panel
+
+class FxEntry(PayloadDrag, PenButton):
+    """A filter of the FX window: tap -- a new FX layer above the active layer; drag it into
+    the Layers list -- the payload ``('fx', fx id, None)``, dropped where the line shows."""
+
+    draggable = True
+
+    def __init__(self, library, fx, **kwargs):
+        super().__init__(fx.label, painter=icon_fx_category(fx.category), layout='row', size=(ENTRY_W, ENTRY_H),
+                         font_size=9.0, key=f"{FX_KEY}{fx.id}", tint=category_tint(fx.category),
+                         tint_amount=0.3, on_click=lambda: library.add(fx.id), **kwargs)
+        self.bar = library.bar
+        self.fx = fx
+
+    def drag_payload(self):
+        return 'fx', self.fx.id, None
+
+
+class FxLibrary:
+    """The FX window's content (``self.content``): a foldout per category, its filters in
+    two columns. Folded categories: the state ``pen_fx_closed``."""
+
+    def __init__(self, bar):
+        self.bar = bar
+        self.a = a = bar.actions
+        hint = TextBlock(["Tap: add above the active layer.", "Drag into the Layers list: add it there."],
+                         size=8.5, width=2 * ENTRY_W + 4.0)
+        groups = []
+        for cat, title in layer_fx.CATEGORIES:
+            entries = [FxEntry(self, fx) for fx in layer_fx.CATALOG if fx.category == cat]
+            tint = category_tint(cat)
+            groups.append(FoldoutGroup(title, Grid(entries, columns=2, gap=4.0, align='left'),
+                                       lambda c=cat: self.is_open(c), lambda c=cat: self.toggle(c),
+                                       painter=icon_fx_category(cat), tint=tint, width=2 * ENTRY_W + 24.0,
+                                       key=f"{FOLD_KEY}{cat}"))
+        self.content = Column([hint, *groups], gap=6.0)
+
+    def _closed(self):
+        value = self.a.get_state(CLOSED_STATE)
+        return set(value) if isinstance(value, (list, tuple, set)) else set()
+
+    def is_open(self, cat):
+        return cat not in self._closed()
+
+    def toggle(self, cat):
+        closed = self._closed() ^ {cat}
+        self.a.set_state(CLOSED_STATE, tuple(c for c, _t in layer_fx.CATEGORIES if c in closed))
+        relayout = getattr(self.bar, '_relayout', None)
+        if relayout is not None:
+            relayout()
+
+    def add(self, fx_id):
+        self.a.layer_run(f'FX_{fx_id}')
+
+
+def build_fx_library_window(bar):
+    """The FX window's content (a WindowGroup)."""
+    return WindowGroup("FX", bar.fx_library.content, tint=TINT_FX, painter=icon_fx, title_indent=TITLE_INDENT)
+
+
+def draw_fx_drag(fx_id, x, y, theme):
+    """A filter carried from the FX window: its category's icon on a plate in its color, its
+    name above. Returns ``(cx, cy, r)`` of the plate."""
+    from ..widgets.tool_slots import _PlainDC
+    cat = layer_fx.category(fx_id)
+    r = theme.px(14.0)
+    cx, cy = x, y + r * 1.6      # above the pen tip, so it stays visible
+    tint = category_tint(cat)
+    draw.circle(cx, cy, r, (tint[0] * 0.55, tint[1] * 0.55, tint[2] * 0.55, 0.95), rim=theme.edge_for(theme.surface))
+    icon_fx_category(cat)(_PlainDC(theme), cx, cy, r * 1.5, 1.0)
+    size = theme.px(9.0)
+    draw.text_centered(layer_fx.label(fx_id), cx, cy + r + size, size, with_alpha(theme.text, 0.95), theme.font_id)
+    return cx, cy, r
