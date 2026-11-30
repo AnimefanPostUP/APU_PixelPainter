@@ -229,10 +229,9 @@ MENU_TOP_BUTTONS_GAP = 4.0
 # The Modifiers button: a round bubble right outside the palette band, on its right side.
 MODIFIERS_BUTTON_ANGLE = 30.0
 MODIFIERS_BUTTON_DISTANCE = PALETTE_INNER + PALETTE_DEPTH + DIAL_GAP + HELP_BUTTON_RADIUS
-# The X (collapse the menu): bottom left with the '?', in the corner strip past the bottom-left
-# capsule (between its outer edge and the square's bottom edge).
+# The X (collapse the menu): bottom left with the '?', past the bottom-left capsule -- as far
+# from the capsule's outer edge as the '?' is.
 CLOSE_BUTTON_ANGLE = 241.0
-CLOSE_BUTTON_DISTANCE = (BOTTOM_LEFT_RING[1] + SQUARE_HALF / math.sin(math.radians(CLOSE_BUTTON_ANGLE - 180.0))) * 0.5
 # The Gradient button: a round bubble in the free wedge right above the Windows button (between
 # the color corner ending at 180 degrees and the bottom-left capsule from 192).
 GRADIENT_BUTTON_ANGLE = (COLORS_ARC[1] + BOTTOM_LEFT_ARC[0]) * 0.5
@@ -266,6 +265,7 @@ STAR_COLOR = (1.00, 0.80, 0.25)      # a favorite's star (gold)
 FALLOFF_PREVIEW_SIZE = 56.0          # the falloff disc beside the readout while the field is dragged
 
 CORNER_RADIUS = 6.0     # lock / X in the elements' top corners (drawn); taps hit a larger area
+CLOSE_BUTTON_DISTANCE = HELP_BUTTON_DISTANCE - HELP_BUTTON_RADIUS + CORNER_RADIUS
 CORNER_HIT = 9.0
 CORNER_INSET = 4.0
 PANEL_PADDING = 4.0

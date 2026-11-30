@@ -1,6 +1,6 @@
 """Unit tests for the Gradient window (ui/pen/windows/gradient.py) against a plain target:
-the bar (press to add, drag a marker, drag it off to remove), the chosen stop's settings,
-Flip and the presets (no drawing).
+the bar (drag a stop out of the well, drag a marker, drop it into the trash), the chosen
+stop's settings, Edit (the main color edits a fixed stop), Flip and the presets (no drawing).
 
     python -m unittest discover -s tests -v
 """
@@ -38,8 +38,11 @@ class GradientWindowTest(unittest.TestCase):
         self.ramp = [gr.default_ramp()]
         target = win.GradientTarget('gradient', title="Gradient", ramp=lambda: self.ramp[0],
                                     set_ramp=lambda r: self.ramp.__setitem__(0, r), colors=lambda: COLORS)
-        self.bar = types.SimpleNamespace(actions=types.SimpleNamespace(pen_rgb=lambda: (0.0, 1.0, 0.0)),
-                                         confirm=lambda lines, action, label: action(), _relayout=lambda: None)
+        self.main = [(0.0, 1.0, 0.0)]
+        actions = types.SimpleNamespace(colors=lambda: (self.main[0], (0.0, 0.0, 0.0)),
+                                        set_color=lambda which, rgb: self.main.__setitem__(0, tuple(rgb)))
+        self.bar = types.SimpleNamespace(actions=actions, confirm=lambda lines, action, label: action(),
+                                         _relayout=lambda: None, close_flyout=lambda: None, flyout=None)
         self.window = win.GradientWindow(self.bar, target)
         self.theme = kit.Theme()
         content = self.window.content
@@ -50,38 +53,91 @@ class GradientWindowTest(unittest.TestCase):
     def x_at(self, position):
         return self.ramp_bar._x_of(position)
 
-    def test_press_the_bar_adds_a_stop_and_drag_moves_it(self):
-        bar = self.ramp_bar._bar()
-        self.ramp_bar.drag_begin(self.x_at(0.4), bar.cy)
+    def test_drag_a_stop_out_of_the_well(self):
+        well, bar = self.ramp_bar.well, self.ramp_bar._bar()
+        self.ramp_bar.well_field.drag_begin(well.cx, well.cy)
+        self.assertEqual(len(self.ramp[0].stops), 2)                       # not yet on the bar
+        self.ramp_bar.drag_update(self.x_at(0.4), bar.cy)
         self.assertEqual(len(self.ramp[0].stops), 3)
         self.assertEqual(self.window.selected(), 1)
         self.ramp_bar.drag_update(self.x_at(0.7), bar.cy)
         self.ramp_bar.drag_end(self.x_at(0.7), bar.cy)
         self.assertAlmostEqual(self.ramp[0].stops[1].position, 0.7, places=3)
 
-    def test_drag_a_marker_off_removes_it(self):
+    def test_out_of_the_well_and_back_adds_nothing(self):
+        well, bar = self.ramp_bar.well, self.ramp_bar._bar()
+        self.ramp_bar.well_field.drag_begin(well.cx, well.cy)
+        self.ramp_bar.drag_update(self.x_at(0.4), bar.cy)
+        self.ramp_bar.drag_update(self.x_at(0.4), bar.y1 + 200.0)
+        self.ramp_bar.drag_end(self.x_at(0.4), bar.y1 + 200.0)
+        self.assertEqual(len(self.ramp[0].stops), 2)
+
+    def test_pressing_the_bar_adds_nothing(self):
+        bar = self.ramp_bar._bar()
+        self.ramp_bar.drag_begin(self.x_at(0.4), bar.cy)
+        self.ramp_bar.drag_end(self.x_at(0.4), bar.cy)
+        self.assertEqual(len(self.ramp[0].stops), 2)
+
+    def test_drop_a_marker_into_the_trash(self):
         self.window.add_stop(0.5)
         marker_y = self.ramp_bar._bar().y0 - 4.0
         self.ramp_bar.drag_begin(self.x_at(0.5), marker_y)
         self.assertEqual(len(self.ramp[0].stops), 3)                       # a marker: no new stop
-        far = marker_y - 200.0
-        self.ramp_bar.drag_update(self.x_at(0.5), far)
-        self.ramp_bar.drag_end(self.x_at(0.5), far)
+        trash = self.ramp_bar.trash
+        self.ramp_bar.drag_update(trash.cx, trash.cy)
+        self.ramp_bar.drag_end(trash.cx, trash.cy)
+        self.assertEqual(len(self.ramp[0].stops), 2)
+        self.ramp_bar.drag_begin(self.x_at(0.0), marker_y)                 # two stay at least
+        self.ramp_bar.drag_update(trash.cx, trash.cy)
+        self.ramp_bar.drag_end(trash.cx, trash.cy)
         self.assertEqual(len(self.ramp[0].stops), 2)
 
     def test_stop_settings(self):
         self.window.select(0)
-        self.window.content.find('GRADIENT_SOURCE_TERTIARY').activate()
+        self.window.source_flyout.find('GRADIENT_SOURCE_TERTIARY').activate()
         self.assertEqual(self.ramp[0].stops[0].source, 'TERTIARY')
-        self.window.content.find('GRADIENT_INTERP_CONSTANT').activate()
+        self.window.interp_flyout.find('GRADIENT_INTERP_CONSTANT').activate()
         self.assertEqual(self.ramp[0].stops[0].interp, 'CONSTANT')
-        self.window.content.find('GRADIENT_PEN_COLOR').activate()
-        self.assertEqual((self.ramp[0].stops[0].source, self.ramp[0].stops[0].color), ('FIXED', (0.0, 1.0, 0.0)))
+        self.window.commit_position("25")
+        self.assertAlmostEqual(self.ramp[0].stops[0].position, 0.25, places=3)
         self.window.content.find('GRADIENT_SPACE_HSV').activate()
         self.assertEqual(self.ramp[0].space, 'HSV')
+        self.window.select(1)
+        source = self.ramp[0].stops[1].source
         self.window.content.find('GRADIENT_FLIP').activate()
-        self.assertEqual(self.ramp[0].stops[1].source, 'FIXED')
-        self.assertEqual(self.window.selected(), 1)                         # the chosen stop moved with it
+        self.assertEqual(self.ramp[0].stops[0].source, source)
+        self.assertEqual(self.window.selected(), 0)                         # the chosen stop moved with it
+
+    def test_edit_takes_the_main_color_and_gives_it_back(self):
+        self.window.select(0)
+        self.window.set_source('FIXED')
+        self.window.change(color=(0.2, 0.3, 0.4))
+        self.window.content.find('GRADIENT_EDIT').activate()
+        self.assertTrue(self.window.editing())
+        self.assertEqual(self.main[0], (0.2, 0.3, 0.4))                    # the stop's color on the wheel
+        self.main[0] = (0.9, 0.1, 0.1)                                     # the color wheel changed it
+        self.window.sync()
+        self.assertEqual(self.ramp[0].stops[0].color, (0.9, 0.1, 0.1))
+        self.window.content.find('GRADIENT_EDIT').activate()                # Exit
+        self.assertFalse(self.window.editing())
+        self.assertEqual(self.main[0], (0.0, 1.0, 0.0))                    # the old main color back
+
+    def test_edit_makes_the_stop_fixed(self):
+        self.window.select(1)                                               # the other button's color: blue
+        self.assertNotEqual(self.ramp[0].stops[1].source, 'FIXED')
+        self.window.content.find('GRADIENT_EDIT').activate()
+        self.assertEqual((self.ramp[0].stops[1].source, self.ramp[0].stops[1].color), ('FIXED', (0.0, 0.0, 1.0)))
+        self.assertEqual(self.main[0], (0.0, 0.0, 1.0))
+        self.window.closed()
+        self.assertEqual(self.main[0], (0.0, 1.0, 0.0))
+
+    def test_edit_ends_on_another_stop(self):
+        self.window.select(0)
+        self.window.set_source('FIXED')
+        self.window.begin_edit()
+        self.window.select(1)
+        self.assertFalse(self.window.editing())
+        self.assertEqual(self.main[0], (0.0, 1.0, 0.0))
 
     def test_presets_load_save_delete(self):
         self.window.content.find('GRADIENT_PRESET_2').activate()           # "Three Colors"

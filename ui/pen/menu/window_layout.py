@@ -91,6 +91,8 @@ class WindowLayout:
             self.curve_windows[name].opened()
         if opening and name == 'gradient':
             self.gradient_window.opened()
+        if not opening and name == 'gradient':
+            self.gradient_window.closed()      # Edit ends: the old main color is back
         if not opening:
             self._close_popups_of(name)
         self._relayout()

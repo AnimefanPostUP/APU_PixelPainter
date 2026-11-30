@@ -714,7 +714,13 @@ on for those tools (M is their amount).
   (Linear / Ease / Smooth / Constant) and the midpoint -- mixed in RGB or HSV. `GradientWindow`
   edits any `GradientTarget` (title, ramp getter / setter, the preview's colors); today
   `edge_gradient_target` (the active tool's Edge Color). Presets: `BUILTINS` and the user's in
-  `gradient_presets.json` (`utils/gradient_library.py`, every project). Tests:
+  `gradient_presets.json` (`utils/gradient_library.py`, every project). The window: the source
+  as a dropdown (`GradientWindow.flyouts`, registered with the menu layer in `PenBar`), the bar
+  with a tray like the curve editors' (`RampBar.well` / `.trash`: drag new stops in, drop them
+  out), *Edit* for a fixed stop (`begin_edit` caches the main color and puts the stop's on it,
+  `sync` -- called from the bar's draw -- copies main-color changes into the stop, `end_edit`
+  puts the cached color back: Exit, another stop chosen / added / deleted, a preset loaded,
+  the source changed, the window opened or closed), borderless preset tiles (`PresetButton`). Tests:
   `tests/test_gradient_ramp.py`, `tests/test_gradient_window.py`.
 * UI: the Modifiers window -- the modifiers' icons on the left, two columns by group (Stroke,
   Shape, Color, Random -- `GROUPS`, each in its tint; grayed out while off, a green dot while
@@ -724,7 +730,7 @@ on for those tools (M is their amount).
   (`pen_modifiers_page`) -- and the Gradient window. Their round buttons are the pen menu's
   `extra` with the '?' (`PenBar._build_corner_buttons`, `frame.AnchorCluster`): Modifiers right
   outside the palette band (`MODIFIERS_BUTTON_*`), Gradient right above the Windows button
-  (`GRADIENT_BUTTON_*`), the X (collapse) beside the '?' at the bottom left (`CLOSE_BUTTON_*`); the jitter capsule's button opens the Modifiers window.
+  (`GRADIENT_BUTTON_*`), the X (collapse) beside the '?' at the bottom left, as far from the menu as the '?' (`CLOSE_BUTTON_*`); the jitter capsule's button opens the Modifiers window.
 * Tests: `tests/test_modifiers.py` (model), `tests/test_native.py` (`StrokeModifierTest`:
   a stroke through `StrokeTool.paint`; per-stamp colors with Constant, native = Python).
 

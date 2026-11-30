@@ -150,18 +150,22 @@ WINDOWS = {
                        "(fixed, or the stamp's / the other button's / primary / secondary / tertiary color), "
                        "alpha, and how it blends to the next one.",
                        "Today it is Edge Color's (the active tool's): from a stamp's center to its edge."),
-    'GRADIENT_BAR': ("Gradient", "Press a marker to choose a stop and drag it along; press the bar to add a stop "
-                                 "there; drag a marker down off the bar to remove it."),
-    'GRADIENT_ADD': ("Add", "A new stop in the middle of the chosen stop's part."),
-    'GRADIENT_DELETE': ("Delete", "Removes the chosen stop (two stay at least)."),
+    'GRADIENT_BAR': ("Gradient", "Press a marker to choose a stop and drag it along; drag it into the trash (above "
+                                 "the bar) to remove it."),
+    'GRADIENT_WELL': ("New Stop", "Drag a new stop out of here onto the bar (let go off the bar: none is added)."),
+    'GRADIENT_TRASH': ("Trash", "Drop a stop's marker here to remove it (two stay at least)."),
+    'GRADIENT_INTERP': ("To the Next Point", "Opens the list: how the chosen stop blends on to the next one."),
     'GRADIENT_FLIP': ("Flip", "Mirrors the gradient (left <-> right)."),
     'GRADIENT_SPACE_*': ("Color Space", "RGB mixes red, green and blue; HSV mixes hue (the short way around), "
                                         "saturation and value."),
     'GRADIENT_SOURCE_*': ("Its Color", "Where the chosen stop's color comes from: the stamp's own color, the other "
                                        "button's, the primary, secondary or tertiary color -- or a fixed one."),
-    'GRADIENT_SWATCH': ("Color", "The chosen stop's color now. Tap: the pen's color as a fixed color."),
-    'GRADIENT_PEN_COLOR': ("Use Pen Color", "The pen's color becomes the stop's fixed color."),
-    'GRADIENT_POSITION': ("Position", "Where the chosen stop sits on the gradient."),
+    'GRADIENT_SOURCE': ("Its Color", "Opens the list: where the chosen stop's color comes from."),
+    'GRADIENT_SWATCH': ("Color", "The chosen stop's color now. Tap: Edit."),
+    'GRADIENT_EDIT': ("Edit / Exit", "The stop becomes fixed (in the color it has) and its color goes on the main "
+                                     "color: the color wheel edits the stop. Exit -- or choosing another stop, "
+                                     "closing the window -- puts the old main color back."),
+    'GRADIENT_POSITION': ("Position", "Where the chosen stop sits on the gradient, in percent: type a number."),
     'GRADIENT_ALPHA': ("Alpha", "How opaque the gradient is at the chosen stop."),
     'GRADIENT_INTERP_*': ("Blend", "How the chosen stop goes on to the next: Linear, Ease, Smooth -- or Constant: "
                                    "its color up to the next stop."),

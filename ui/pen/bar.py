@@ -242,7 +242,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         popups = [window.popup for window in self.curve_windows.values()]
         self.root = MenuLayer(self.menu, [self.blend_flyout, self.shape_flyout, *popups,
                                            self.curve_manager.panel, *self.layers_menu.flyouts,
-                                           *self.brushedit_menu.flyouts],
+                                           *self.brushedit_menu.flyouts, *self.gradient_window.flyouts],
                                self.confirm_dialog.panel)
         self.overlay = Overlay(self.root, modal=False, animate=False)
 
