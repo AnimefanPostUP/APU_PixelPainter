@@ -346,6 +346,34 @@ class ColorPickTests(unittest.TestCase):
         self.move(hue.cx, hue.cy)                             # arrived: the paused color is back
         self.assertAlmostEqual(self.ctx.state['sub_color_s'], 0.5)
 
+    def test_past_the_edge_picks_the_edge_color(self):
+        self.open()
+        sq, hue = self.sel.parts['SQUARE'], self.sel.parts['HUE']
+        margin = self.sel._follow_px
+        self.assertGreater(margin, 0.0)
+        self.move(sq.x0 + sq.width * 0.5, sq.y1 + margin * 0.5)    # above the square
+        self.assertAlmostEqual(self.ctx.state['sub_color_v'], 1.0)
+        self.move(sq.x0 - margin * 0.5, sq.cy)                     # left of it
+        self.assertAlmostEqual(self.ctx.state['sub_color_s'], 0.0)
+        self.assertLess(sq.x1 + margin, hue.x0 + 1e-6)              # the margin stops before the bar
+        self.move(sq.x1 + margin * 0.9, sq.cy)                      # right, in the gap: full saturation
+        self.assertAlmostEqual(self.ctx.state['sub_color_s'], 1.0)
+        self.move(sq.x1 + margin * 0.9, sq.cy + 1.0, dt=0.5)        # (a pause there keeps it)
+        self.move(sq.x1 + margin * 1.5, sq.cy)                      # farther: no longer picking
+        self.move(hue.cx, hue.cy)                                   # the bar works as before
+        self.assertAlmostEqual(self.ctx.state['sub_color_s'], 1.0)   # (the paused color)
+        self.assertTrue(self.picker.is_active)
+
+    def test_hue_end_does_not_flip_to_the_start(self):
+        self.open('SHEET')
+        sheet = self.sel.parts['SHEET']
+        self.move(sheet.x1 + self.sel._follow_px * 0.5, sheet.cy)   # past the right (hue) end
+        px, _py = self.sel.main_point()
+        self.assertAlmostEqual(px, sheet.x1, places=3)                # the marker stays there
+        r, g, b = self.ctx.settings.rgb
+        self.assertAlmostEqual(g, 0.0)                                # still red
+        self.assertAlmostEqual(b, 0.0, places=4)
+
     def test_bar_click_and_drag(self):
         self.open()
         hue = self.sel.parts['HUE']
@@ -707,3 +735,27 @@ class DashRunsTests(unittest.TestCase):
     def test_dash_follows_corners(self):
         runs = geometry.dash_runs([(0.0, 0.0), (1.0, 0.0), (1.0, 5.0)], 3.0, 10.0)
         self.assertEqual(runs, [[(0.0, 0.0), (1.0, 0.0), (1.0, 2.0)]])
+
+
+strength = importlib.import_module(f'{_PACKAGE}.tools.subtools.strength')
+
+
+class StrengthArcTests(unittest.TestCase):
+    """Shift+E: an arc's value puts the end of its drawn fill level with the cursor."""
+
+    def test_fill_ends_at_the_cursor_height(self):
+        import math
+        half = strength.ARC_SPAN * 0.5
+        for height in (-50.0, -20.0, 0.0, 10.0, 40.0):
+            value = strength.arc_value(100.0, 100.0 + height)
+            end_angle = -half + strength.ARC_SPAN * value        # the Modifier arc's fill end
+            self.assertAlmostEqual(strength.ARC_RADIUS * math.sin(end_angle), height, places=6)
+
+    def test_linear_steps_and_clamped_ends(self):
+        top = strength.ARC_RADIUS * __import__('math').sin(strength.ARC_SPAN * 0.5)
+        self.assertAlmostEqual(strength.arc_value(0.0, 0.0), 0.5)
+        self.assertEqual(strength.arc_value(0.0, top + 50.0), 1.0)
+        self.assertEqual(strength.arc_value(0.0, -top - 50.0), 0.0)
+        # equal cursor steps near the middle: (almost) equal value steps (no squared curve)
+        a, b, c = (strength.arc_value(0.0, y) for y in (-10.0, 0.0, 10.0))
+        self.assertAlmostEqual(b - a, c - b, places=6)

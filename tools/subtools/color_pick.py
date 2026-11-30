@@ -7,7 +7,9 @@ spot under the cursor.
 
 * Main area (sheet / square / triangle / disc): follows the mouse -- the color
   under the cursor applies instantly; a click applies it and closes.
-  Leaving the main area (e.g. on the way to a bar) restores the color from
+  Moving a little past its edge (``FOLLOW_MARGIN``; the bars sit ``BAR_GAP``
+  away) keeps picking -- the color on the edge --, so the edges are easy to
+  reach. Leaving it further (e.g. on the way to a bar) restores the color from
   where the mouse last paused.
 * Hold Shift: the mouse moves slower (``SLOW_FACTOR``) over the whole selector --
   the cursor itself crawls, for precise picking, bar / slider drags and taps.
@@ -37,6 +39,8 @@ _WHEEL_STEP = 0.05
 _WHEEL_STEP_FINE = 0.01
 SELECTOR_WIDTH = 300.0     # unscaled px
 _GAIN = 0.5
+BAR_GAP = 16.0             # unscaled px between the main area and its bars (the pen bar's: 5) ...
+FOLLOW_MARGIN = 14.0       # ... and the margin around the main area that still picks (its edge)
 
 
 class ColorPickTool(ToolFrame):
@@ -131,7 +135,7 @@ class ColorPickTool(ToolFrame):
             layout=self._setting(ctx, 'layout', 'SHEET'),
             model=self._setting(ctx, 'model', 'HSV'),
             sliders=set(self._setting(ctx, 'sliders', set()) or ()),
-            gain=_GAIN, key='COLOR_SELECTOR')
+            gain=_GAIN, gap=BAR_GAP, follow_margin=FOLLOW_MARGIN, key='COLOR_SELECTOR')
         bubble = ColorBubble(lambda: self._bubble_colors(ctx), True, lambda: True, radius=13.0)
         bubble.interactive = False
         self.panel = Panel(Column([Row([bubble]), self.selector], gap=6.0),
@@ -239,7 +243,7 @@ class ColorPickTool(ToolFrame):
         selector = self.selector
         was_dragging = overlay.dragging is not None
         if (not was_dragging and event.type == 'LEFTMOUSE' and event.value == 'PRESS'
-                and selector.shape.follows(x, y)):
+                and selector.follows(x, y)):
             event.consume()            # a click on the main area: take that color, done
             selector.follow(x, y, self.clock())
             self._confirm(ctx, event)

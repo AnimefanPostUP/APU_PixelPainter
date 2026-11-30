@@ -380,7 +380,9 @@ confirms; ESC/RMB cancel; actions run after the close animation.
   the E-key color pick subtool (`tools/subtools/color_pick.py`) shows the same
   selector at the cursor (a non-modal `Overlay` layer) in hover mode
   (`ColorSelector.follow`): the main area follows the mouse, a click on it applies and
-  closes; leaving it restores the color where the mouse last paused; bars / sliders are
+  closes; a little past its edge (`follow_margin`, the bars sit farther away: `BAR_GAP`) it
+  still picks the color on the edge, so the edges are easy to reach; leaving it further
+  restores the color where the mouse last paused; bars / sliders are
   clicked or swiped; the wheel (`ColorSelector.wheel`) changes the bar under the mouse or
   the channel the main area does not set; Shift slows the mouse (the cursor is warped to
   the slowed point, so picking, drags and taps all get precise); RMB / Esc restore,

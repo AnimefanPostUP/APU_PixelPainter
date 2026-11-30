@@ -6,14 +6,15 @@ from ...core.framework import HoldTool, Shortcut, ToolFrame
 from . import helpers
 
 
-_ARC_RADIUS = 156.0
-_ARC_THICKNESS = 8.0
-_ARC_SPAN_DEG = 50.0
-_SLIDER_HEIGHT = 150.0
+# The HUD (drawn by overlays/sub_modes.py) around the start point: the Strength arc on the
+# left, the Modifier arc on the right, the Alpha disc in the middle.
+ARC_RADIUS = 156.0               # px: the arcs' middle line ...
+ARC_THICKNESS = 8.0              # ... their width ...
+ARC_SPAN = math.radians(50.0)    # ... and their length
+CENTER_RADIUS = 24.0             # the Alpha disc
 _RADIUS_TOLERANCE = 16.0
-_ANGLE_MARGIN_DEG = 12.0
+_ANGLE_MARGIN = math.radians(12.0)
 _SHIFT_SLOW_FACTOR = 10.0
-_CENTER_RADIUS = 24.0
 
 
 def _normalize_signed_angle(rad):
@@ -31,32 +32,29 @@ def _is_near_arc_side(cx, cy, mx, my, side):
     if dist <= 1e-6:
         return False
 
-    mid_radius = _ARC_RADIUS
     # Accept cursor positions on the arc and also farther out from the center
     # past the slider, while still rejecting points too close to the center.
-    min_radius = max(0.0, mid_radius - (_ARC_THICKNESS * 0.5 + _RADIUS_TOLERANCE))
+    min_radius = max(0.0, ARC_RADIUS - (ARC_THICKNESS * 0.5 + _RADIUS_TOLERANCE))
     if dist < min_radius:
         return False
 
     angle = math.atan2(dy, dx)
     side_center = math.pi if side == 'STRENGTH' else 0.0
-    half_span = math.radians(_ARC_SPAN_DEG * 0.5 + _ANGLE_MARGIN_DEG)
+    half_span = ARC_SPAN * 0.5 + _ANGLE_MARGIN
     delta = abs(_normalize_signed_angle(angle - side_center))
     return delta <= half_span
 
 
-def _value_from_mouse_height(cy, my):
-    return max(0.0, min(1.0, 0.5 + ((my - cy) / _SLIDER_HEIGHT)))
+def arc_value(cy, my):
+    """The value of the arc point level with the cursor height ``my`` (0 at the arc's bottom
+    end, 1 at its top; ``cy``: the arcs' center): the drawn fill then ends at the cursor."""
+    half = ARC_SPAN * 0.5
+    rise = max(-math.sin(half), min(math.sin(half), (my - cy) / ARC_RADIUS))
+    return (math.asin(rise) + half) / ARC_SPAN
 
 
 def _is_near_center_circle(cx, cy, mx, my):
-    return math.hypot(mx - cx, my - cy) <= (_CENTER_RADIUS + 12.0)
-
-
-def _strength_value_from_mouse_height(cy, my):
-    # Expand low-end travel so small strength values get more bar distance.
-    linear = _value_from_mouse_height(cy, my)
-    return linear * linear
+    return math.hypot(mx - cx, my - cy) <= (CENTER_RADIUS + 12.0)
 
 
 class StrengthTool(ToolFrame):
@@ -191,11 +189,11 @@ class StrengthTool(ToolFrame):
             btn = state.get('sub_edit_button', 'LMB')
             state['sub_strength_hover_target'] = target
             if target == 'STRENGTH':
-                settings.set_tool_strength(context, mode, _strength_value_from_mouse_height(cy, vy),
-                                           force_global=force_global, button=btn)
+                settings.set_tool_strength(context, mode, arc_value(cy, vy), force_global=force_global,
+                                           button=btn)
             elif target == 'MODIFIER':
-                settings.set_tool_modifier(context, mode, _value_from_mouse_height(cy, vy),
-                                           force_global=force_global, button=btn)
+                settings.set_tool_modifier(context, mode, arc_value(cy, vy), force_global=force_global,
+                                           button=btn)
             # ALPHA is intentionally not changed by mouse movement.
             settings.apply_tool_runtime_settings(context, mode, force_global=force_global)
 

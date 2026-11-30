@@ -10,6 +10,9 @@ from .geometry import Rect
 from .theme import with_alpha
 
 H, S, T = 0, 1, 2          # channel indices: hue, saturation, tone (value / lightness)
+# A tap at the far end of a hue axis: the same red as 0, but the marker stays at that end
+# (0 would put it back at the start).
+HUE_END = 1.0 - 1e-6
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +148,13 @@ class ColorShape:
         """Whether the pointer at ``x``/``y`` is over the main part (hover selection)."""
         return self.part_at(x, y) == self.main and self.parts[self.main].contains(x, y)
 
+    def near_main(self, x, y, margin):
+        """Whether ``x``/``y`` lies within ``margin`` screen px of the main part."""
+        r = self.parts[self.main]
+        dx = max(r.x0 - x, 0.0, x - r.x1)
+        dy = max(r.y0 - y, 0.0, y - r.y1)
+        return math.hypot(dx, dy) <= margin
+
     def main_point(self, color):
         """Screen point of ``color`` on the main part."""
         raise NotImplementedError
@@ -226,7 +236,7 @@ class SheetShape(ColorShape):
         r = self.parts[part]
         fx = clamp01((x - r.x0) / max(1.0, r.width))
         fy = clamp01((y - r.y0) / max(1.0, r.height))
-        hue = fx if fx < 1.0 else 0.0
+        hue = min(fx, HUE_END)
         if part == self.SHEET:
             return hue, s, fy
         if part == self.HUE:
@@ -305,7 +315,7 @@ class SquareShape(ColorShape):
         fx = clamp01((x - r.x0) / max(1.0, r.width))
         fy = clamp01((y - r.y0) / max(1.0, r.height))
         if part == self.HUE:
-            return (fy if fy < 1.0 else 0.0), s, t
+            return min(fy, HUE_END), s, t
         return h, fx, fy
 
     def draw(self, dc, color, grabbed, original):
@@ -340,6 +350,10 @@ class WheelShape(ColorShape):
     def follows(self, x, y):
         cx, cy = self.center
         return math.hypot(x - cx, y - cy) <= self.radius
+
+    def near_main(self, x, y, margin):
+        cx, cy = self.center
+        return math.hypot(x - cx, y - cy) <= self.radius + margin
 
     def main_point(self, color):
         px, py = self._point(color)
@@ -448,6 +462,9 @@ class TriangleShape(ColorShape):
 
     def follows(self, x, y):
         return self.part_at(x, y) == self.TRIANGLE   # the triangle clamps the pointer onto it
+
+    def near_main(self, x, y, margin):
+        return False     # the ring lies around it: everything inside the ring already follows
 
     def main_point(self, color):
         return self._point(color)

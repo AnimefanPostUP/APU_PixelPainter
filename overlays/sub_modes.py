@@ -9,14 +9,12 @@ import blf
 import gpu
 
 from ..core.state import SETTINGS
+from ..tools.subtools.strength import ARC_RADIUS, ARC_SPAN, ARC_THICKNESS, CENTER_RADIUS
 from .gpu_prims import (draw_precision_pixel_guide, draw_sector, draw_uniform, draw_wide_circle_outline,
                         overlay_state)
 
 CURSOR_RADIUS = 38           # the circle at the sub-mode's start (and the Ctrl preview)
-ARC_RADIUS = 156.0           # the Strength (left) / Modifier (right) arcs: their middle ...
-ARC_THICKNESS = 8.0          # ... their width ...
-ARC_SPAN = math.radians(50.0)   # ... and their length
-ALPHA_RADIUS = 24.0          # the Alpha disc in the middle
+ALPHA_RADIUS = CENTER_RADIUS   # the Alpha disc in the middle (the arcs: ARC_*, the tool's)
 ARC_BACK, ARC_BACK_HOT = (0.26, 0.26, 0.26, 0.55), (0.34, 0.34, 0.34, 0.70)
 STRENGTH_FILL = (0.95, 0.84, 0.22, 0.95)
 MODIFIER_FILL = (0.66, 0.44, 0.92, 0.95)

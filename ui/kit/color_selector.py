@@ -100,7 +100,9 @@ class ColorSelector(Widget):
     ``sliders``: iterable of 'RGB' / 'HSV' / 'HSL' -- each a value or a callable.
     ``area``: unscaled size of the sheet (the other layouts derive their size from it);
     ``bar`` / ``gap``: bar thickness and spacing; ``slider_bar``: the channel sliders'
-    thickness; ``fields``: input fields for the slider values; ``gain``: swipe speed.
+    thickness; ``fields``: input fields for the slider values; ``gain``: swipe speed;
+    ``follow_margin``: unscaled px around the main part where the pointer still sets the color
+    (onto the edge) during hover selection -- unless it is over a bar / slider.
     """
 
     interactive = True
@@ -108,7 +110,7 @@ class ColorSelector(Widget):
 
     def __init__(self, get_hsv, set_hsv, *, original=None, live=False, layout='SHEET', model=HSV,
                  sliders=(), area=(150.0, 96.0), bar=14.0, gap=5.0, gain=0.5, slider_bar=10.0,
-                 fields=False, **kwargs):
+                 fields=False, follow_margin=0.0, **kwargs):
         super().__init__(**kwargs)
         self.get_hsv = get_hsv
         self.set_hsv = set_hsv
@@ -125,6 +127,8 @@ class ColorSelector(Widget):
         self.gain = gain
         self.slider_bar = slider_bar
         self.fields = fields
+        self.follow_margin = follow_margin
+        self._follow_px = 0.0         # follow_margin in screen px (set by arrange)
         self.value_fields = {}        # slider part key -> TextField (with ``fields``)
 
         self.model = HSV
@@ -210,6 +214,7 @@ class ColorSelector(Widget):
         self.rect = rect
         f = self.fit_factor = self._fit(theme)
         self._tap_travel = theme.px(TAP_TRAVEL)
+        self._follow_px = theme.px(self.follow_margin) * f
 
         def px(value):
             return theme.px(value) * f
@@ -304,6 +309,21 @@ class ColorSelector(Widget):
 
     # ---- pointer following (mouse hosts, e.g. the E key selector) -------------
 
+    def follows(self, x, y):
+        """Whether the pointer at ``x``/``y`` sets the main part's color (hover selection):
+        over the main part, or within ``follow_margin`` of it and over no other part (the
+        color then comes from the nearest spot on its edge, so the edges are easy to reach)."""
+        if not self.parts:
+            return False
+        if self.shape.follows(x, y):
+            return True
+        margin = self._follow_px
+        if margin <= 0.0 or (self.sliders and y < self.main_rect.y0):
+            return False
+        if any(r.contains(x, y) for key, r in self.parts.items() if key != self.shape.main):
+            return False
+        return self.shape.near_main(x, y, margin)
+
     def follow_begin(self, now):
         """Start hover selection; the pointer is expected on the current color's spot."""
         self._follow = {'rest': self._current(), 'last': now, 'inside': True}
@@ -316,13 +336,13 @@ class ColorSelector(Widget):
         if f is None or self.drag is not None or not self.parts:
             return False
         current = self._current()
-        if self.shape.follows(x, y):
+        if self.follows(x, y):
             if not f['inside'] or now - f['last'] >= REST_TIME:
                 f['rest'] = current       # entered / rested on the previous spot
             f['inside'] = True
             f['last'] = now
             color = tuple(self.shape.tap(self.shape.main, x, y, current))
-            if all(abs(a - b) <= _SAME_EPS for a, b in zip(color, current)):
+            if self._same_color(color, current):
                 return False   # same spot (float noise): keep the color exactly
             self._commit(color)
             return True
@@ -332,6 +352,16 @@ class ColorSelector(Widget):
         if f['rest'] == current:
             return False
         self._commit(f['rest'])
+        return True
+
+    def _same_color(self, a, b):
+        """Equal but for float noise (hue compared around the circle: 0 == 1)."""
+        for index, (p, q) in enumerate(zip(a, b)):
+            d = abs(p - q)
+            if wraps(self.model, index):
+                d = min(d, 1.0 - d)
+            if d > _SAME_EPS:
+                return False
         return True
 
     def main_point(self, color=None):
