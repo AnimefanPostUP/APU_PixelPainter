@@ -10,9 +10,9 @@ Three sections:
   Ease / Smooth / Constant) and the midpoint (where the mix is half way);
 * the chosen point: where its color comes from (a dropdown: the stamp's color, the other
   button's, the primary / secondary / tertiary color, or a fixed one), the color field and
-  *Edit* (the stop becomes fixed, its color goes on the main color and the color wheel then
-  edits the stop; *Exit*, choosing another stop or closing the window puts the old main color
-  back), the color space (RGB / HSV); the position (a number, percent) and the alpha;
+  *Edit* (the stop becomes custom, its color goes on the main color and the color wheel then
+  edits the stop; choosing another custom stop goes on editing that one; *Exit*, choosing a
+  stop that is not custom or closing the window puts the old main color back), the color space (RGB / HSV); the position (a number, percent) and the alpha;
 * presets: the built-ins and the user's, kept in ``gradient_presets.json`` for every
   project (``utils/gradient_library.py``): tap one to use it, *Save as Preset*, *Delete*.
 
@@ -39,7 +39,7 @@ PRESET_SLOTS = 18
 PRESET_COLUMNS = 6
 PRESET_H = 18.0
 SOURCE_NAMES = {'STAMP': "Stamp", 'OTHER': "Other Button", 'PRIMARY': "Primary", 'SECONDARY': "Secondary",
-                'TERTIARY': "Tertiary", 'FIXED': "Fixed"}
+                'TERTIARY': "Tertiary", 'FIXED': "Custom"}
 TINT_GRADIENT = (0.95, 0.75, 0.40)
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 CHECKER = ((0.32, 0.32, 0.32), (0.22, 0.22, 0.22))
@@ -318,10 +318,10 @@ class GradientWindow:
 
         # ---- section 1: Flip, k/n, the well and the trash; the bar; to the next point ------
         self.ramp_bar = RampBar(self, key='GRADIENT_BAR')
-        flip = PenButton("Flip", layout='row', size=(52.0, BUTTON_H), font_size=9.0, key='GRADIENT_FLIP',
+        flip = PenButton("", painter=paint_flip_icon, icon_only=True, size=(TRAY_W, BUTTON_H), key='GRADIENT_FLIP',
                          tint=t.tint, on_click=self.flip)
         count = TextBlock(lambda: [f"{self.selected() + 1}/{len(self.ramp().stops)}"], size=10.0,
-                          width=W - 52.0 - 2 * TRAY_W - 3 * GAP, color=TEXT_COLOR)
+                          width=W - 3 * TRAY_W - 3 * GAP, color=TEXT_COLOR)
         head = Row([flip, count, self.ramp_bar.well_field, self.ramp_bar.trash_field], gap=GAP)
 
         self.interp_flyout, interp = self._dropdown(
@@ -380,12 +380,13 @@ class GradientWindow:
                          key='GRADIENT_DELETE_PRESET', on_click=self.delete_preset, enabled=self._user_preset),
         ], gap=GAP)
 
+        title = lambda text: TextBlock([text], size=9.5, width=W, color=TEXT_COLOR)
         body = Column([
-            head, self.ramp_bar, next_row,
-            Divider(space=5.0),
-            color_row, place_row,
-            Divider(space=9.0),
-            TextBlock(["Presets (kept for every project)"], size=8.5, width=W), presets, manage,
+            title("Blending"), head, self.ramp_bar, next_row,
+            Divider(space=4.0),
+            title("Color"), color_row, place_row,
+            Divider(space=7.0),
+            title("Presets"), presets, manage,
         ], gap=GAP + 1.0)
         self.flyouts = (self.source_flyout, self.interp_flyout)
         for flyout in self.flyouts:      # popups: hidden until their button opens them
@@ -422,9 +423,20 @@ class GradientWindow:
         return max(0, min(n - 1, self._selected))
 
     def select(self, index):
-        if int(index) != self.selected():
-            self.end_edit()
+        changed = int(index) != self.selected()
         self._selected = int(index)
+        if changed:
+            self._follow()
+
+    def _follow(self):
+        """Another stop chosen while editing: a custom one goes on editing (its color on the
+        main color), any other ends Edit."""
+        if self._edit is None:
+            return
+        if self.stop().source == 'FIXED':
+            self._set_main_color(self.stop().color)
+        else:
+            self.end_edit()
 
     def stop(self):
         return self.ramp().stops[self.selected()]
@@ -439,6 +451,7 @@ class GradientWindow:
     def restore(self, ramp):
         """Back to ``ramp`` (a drag given up)."""
         self._store(ramp, self.selected())
+        self._follow()
 
     def change(self, **changes):
         ramp, index = self.ramp().with_stop(self.selected(), **changes)
@@ -469,15 +482,15 @@ class GradientWindow:
         ramp, index = self.ramp().added(position, self.target.colors())
         if index is None:
             return None
-        self.end_edit()
         self._store(ramp, index)
+        self._follow()                     # a new stop is custom: Edit goes on with it
         return index
 
     def delete_stop(self, index):
         ramp = self.ramp()
         if len(ramp.stops) > 2:
-            self.end_edit()
             self._store(ramp.removed(index), max(0, index - 1))
+            self._follow()
 
     def flip(self):
         n = len(self.ramp().stops)
@@ -602,6 +615,18 @@ def edge_gradient_target(bar):
             return "Gradient: Edge Color"
     return GradientTarget('gradient', title=title, ramp=a.edge_ramp, set_ramp=a.set_edge_ramp,
                           colors=a.gradient_colors)
+
+
+def paint_flip_icon(dc, x, y, size, alpha):
+    """Flip: two arrows, one to each side."""
+    s = min(size * 0.32, dc.theme.px(8.0))
+    ink = with_alpha(dc.theme.text, 0.92 * alpha)
+    width = max(1.0, s * 0.22)
+    for dy, d in ((s * 0.45, 1.0), (-s * 0.45, -1.0)):
+        tip = x + d * s
+        draw.polyline([(x - d * s, y + dy), (tip - d * s * 0.3, y + dy)], ink, width)
+        draw.triangle((tip, y + dy), (tip - d * s * 0.5, y + dy + s * 0.35), (tip - d * s * 0.5, y + dy - s * 0.35),
+                      ink)
 
 
 def paint_gradient_icon(dc, x, y, size, alpha):

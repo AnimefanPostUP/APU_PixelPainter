@@ -139,6 +139,19 @@ class GradientWindowTest(unittest.TestCase):
         self.assertFalse(self.window.editing())
         self.assertEqual(self.main[0], (0.0, 1.0, 0.0))
 
+    def test_edit_goes_on_with_another_custom_stop(self):
+        self.window.select(0)
+        self.window.begin_edit()                                            # stop 0 becomes custom
+        self.window.add_stop(0.5)                                           # new stops are custom
+        self.assertTrue(self.window.editing())
+        self.assertEqual(self.main[0], self.ramp[0].stops[1].color)         # its color on the wheel
+        self.main[0] = (0.3, 0.3, 0.3)
+        self.window.sync()
+        self.assertEqual(self.ramp[0].stops[1].color, (0.3, 0.3, 0.3))
+        self.window.select(2)                                               # not custom: Edit ends
+        self.assertFalse(self.window.editing())
+        self.assertEqual(self.main[0], (0.0, 1.0, 0.0))
+
     def test_presets_load_save_delete(self):
         self.window.content.find('GRADIENT_PRESET_2').activate()           # "Three Colors"
         self.assertEqual(len(self.ramp[0].stops), 3)

@@ -25,7 +25,7 @@ SOURCES = (
     ('PRIMARY', "Primary", "The primary color"),
     ('SECONDARY', "Second.", "The secondary color"),
     ('TERTIARY', "Tert.", "The tertiary color (the point on the pen menu's gradient)"),
-    ('FIXED', "Fixed", "A color of its own"),
+    ('FIXED', "Custom", "A color of its own"),
 )
 SOURCE_IDS = tuple(s for s, _l, _d in SOURCES)
 INTERPS = (

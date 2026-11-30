@@ -714,13 +714,16 @@ on for those tools (M is their amount).
   (Linear / Ease / Smooth / Constant) and the midpoint -- mixed in RGB or HSV. `GradientWindow`
   edits any `GradientTarget` (title, ramp getter / setter, the preview's colors); today
   `edge_gradient_target` (the active tool's Edge Color). Presets: `BUILTINS` and the user's in
-  `gradient_presets.json` (`utils/gradient_library.py`, every project). The window: the source
-  as a dropdown (`GradientWindow.flyouts`, registered with the menu layer in `PenBar`), the bar
-  with a tray like the curve editors' (`RampBar.well` / `.trash`: drag new stops in, drop them
-  out), *Edit* for a fixed stop (`begin_edit` caches the main color and puts the stop's on it,
-  `sync` -- called from the bar's draw -- copies main-color changes into the stop, `end_edit`
-  puts the cached color back: Exit, another stop chosen / added / deleted, a preset loaded,
-  the source changed, the window opened or closed), borderless preset tiles (`PresetButton`). Tests:
+  `gradient_presets.json` (`utils/gradient_library.py`, every project). The window, in three sections split by
+  `Divider`s: Flip, "k/n", the well and the trash above the bar (`TrayField`s -- a drag begun
+  in the well is the bar's, `RampBar.begin_new`; markers drop into the trash), the bar, the
+  blend dropdown and Midpoint; the source dropdown, color field, *Edit* and RGB / HSV, then the
+  position field and Alpha (dropdowns: `GradientWindow._dropdown`, their panels in `.flyouts`,
+  registered with the menu layer in `PenBar`). *Edit* makes the stop fixed (`begin_edit`
+  caches the main color and puts the stop's on it, `sync` -- called from the bar's draw --
+  copies main-color changes into the stop, `end_edit` puts the cached color back: Exit,
+  a stop that is not custom chosen (a custom one goes on being edited), a preset loaded, the source changed, the window
+  opened or closed); then the borderless preset tiles (`PresetButton`). Tests:
   `tests/test_gradient_ramp.py`, `tests/test_gradient_window.py`.
 * UI: the Modifiers window -- the modifiers' icons on the left, two columns by group (Stroke,
   Shape, Color, Random -- `GROUPS`, each in its tint; grayed out while off, a green dot while

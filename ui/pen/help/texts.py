@@ -147,7 +147,7 @@ WINDOWS = {
        for t in ('SIZE', 'STRENGTH', 'ALPHA', 'MODIFIER')},
     'GRADIENT_PANEL': ("Gradient",
                        "A gradient editor like a color ramp: color stops along the bar, each with its color "
-                       "(fixed, or the stamp's / the other button's / primary / secondary / tertiary color), "
+                       "(custom, or the stamp's / the other button's / primary / secondary / tertiary color), "
                        "alpha, and how it blends to the next one.",
                        "Today it is Edge Color's (the active tool's): from a stamp's center to its edge."),
     'GRADIENT_BAR': ("Gradient", "Press a marker to choose a stop and drag it along; drag it into the trash (above "
@@ -159,12 +159,13 @@ WINDOWS = {
     'GRADIENT_SPACE_*': ("Color Space", "RGB mixes red, green and blue; HSV mixes hue (the short way around), "
                                         "saturation and value."),
     'GRADIENT_SOURCE_*': ("Its Color", "Where the chosen stop's color comes from: the stamp's own color, the other "
-                                       "button's, the primary, secondary or tertiary color -- or a fixed one."),
+                                       "button's, the primary, secondary or tertiary color -- or a custom one."),
     'GRADIENT_SOURCE': ("Its Color", "Opens the list: where the chosen stop's color comes from."),
     'GRADIENT_SWATCH': ("Color", "The chosen stop's color now. Tap: Edit."),
-    'GRADIENT_EDIT': ("Edit / Exit", "The stop becomes fixed (in the color it has) and its color goes on the main "
-                                     "color: the color wheel edits the stop. Exit -- or choosing another stop, "
-                                     "closing the window -- puts the old main color back."),
+    'GRADIENT_EDIT': ("Edit / Exit", "The stop becomes custom (in the color it has) and its color goes on the main "
+                                     "color: the color wheel edits the stop. Choosing another custom stop edits "
+                                     "that one; Exit -- or choosing a stop that is not custom, closing the window -- "
+                                     "puts the old main color back."),
     'GRADIENT_POSITION': ("Position", "Where the chosen stop sits on the gradient, in percent: type a number."),
     'GRADIENT_ALPHA': ("Alpha", "How opaque the gradient is at the chosen stop."),
     'GRADIENT_INTERP_*': ("Blend", "How the chosen stop goes on to the next: Linear, Ease, Smooth -- or Constant: "
