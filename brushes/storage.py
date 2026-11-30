@@ -3,11 +3,9 @@ project, like the palette library). Read when first used, written after every ch
 (through a temporary file, so it is never half written).
 """
 
-import os
-import traceback
-
 from ..model import custom_brushes
 from ..paths import CUSTOM_BRUSHES_FILE
+from ..utils import file_io
 
 _library = None
 
@@ -19,31 +17,14 @@ def library_path():
 def load():
     """Read the file into the shared library (an empty library when missing / broken)."""
     global _library
-    path = library_path()
-    text = ""
-    if os.path.exists(path):
-        try:
-            with open(path, 'r', encoding='utf-8') as handle:
-                text = handle.read()
-        except Exception:
-            traceback.print_exc()
-    _library = custom_brushes.decode(text)
+    _library = custom_brushes.decode(file_io.read_text(library_path()))
     return _library
 
 
 def library():
-    """The shared :class:`model.custom_brushes.Library` (loaded on first use)."""
+    """The shared library (loaded on first use)."""
     return _library if _library is not None else load()
 
 
 def save():
-    path = library_path()
-    try:
-        tmp = path + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as handle:
-            handle.write(custom_brushes.encode(library()))
-        os.replace(tmp, path)
-        return True
-    except Exception:
-        traceback.print_exc()
-        return False
+    return file_io.write_text(library_path(), custom_brushes.encode(library()))

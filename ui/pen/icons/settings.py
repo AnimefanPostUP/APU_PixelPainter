@@ -7,18 +7,15 @@ import math
 from ...kit import Rect
 from ...kit import draw
 from ...kit.theme import with_alpha
+from .common import ink_color
 from .menu import paint_curve, thick_line
 
 
 # ---- icons: painter(dc, x, y, size, alpha) ------------------------------------------------
 
-def _ink(dc, alpha, amount=0.92):
-    return with_alpha(dc.theme.text, amount * alpha)
-
-
 def icon_brush(dc, x, y, size, alpha):
     s = size * 0.6
-    color = _ink(dc, alpha)
+    color = ink_color(dc, alpha)
     thick_line((x + s * 0.45, y + s * 0.45), (x - s * 0.05, y - s * 0.05), s * 0.13, color)
     draw.circle(x - s * 0.22, y - s * 0.22, s * 0.24, color, segments=16)
 
@@ -27,7 +24,7 @@ def icon_blend(dc, x, y, size, alpha):
     r = size * 0.24
     draw.circle(x - r * 0.45, y, r, (0.15, 0.15, 0.15, alpha), segments=20)
     draw.circle(x + r * 0.45, y, r, (1.0, 1.0, 1.0, 0.7 * alpha), segments=20)
-    draw.circle_outline(x - r * 0.45, y, r, _ink(dc, alpha, 0.6), width=1.0, segments=20)
+    draw.circle_outline(x - r * 0.45, y, r, ink_color(dc, alpha, 0.6), width=1.0, segments=20)
 
 
 def icon_falloff(dc, x, y, size, alpha):
@@ -36,7 +33,7 @@ def icon_falloff(dc, x, y, size, alpha):
 
 def icon_pen(dc, x, y, size, alpha):
     s = size * 0.6
-    color = _ink(dc, alpha)
+    color = ink_color(dc, alpha)
     ux = uy = math.sqrt(0.5)
     tip = (x - ux * s * 0.5, y - uy * s * 0.5)
     base = (x - ux * s * 0.2, y - uy * s * 0.2)
@@ -47,7 +44,7 @@ def icon_pen(dc, x, y, size, alpha):
 
 def icon_eye(dc, x, y, size, alpha):
     w, h = size * 0.34, size * 0.2
-    color = _ink(dc, alpha)
+    color = ink_color(dc, alpha)
     top = [(x - w + 2 * w * i / 16, y + h * math.sin(math.pi * i / 16)) for i in range(17)]
     bottom = [(px, y - (py - y)) for px, py in top]
     draw.polyline(top, color, 1.5)
@@ -57,7 +54,7 @@ def icon_eye(dc, x, y, size, alpha):
 
 def icon_keyboard(dc, x, y, size, alpha):
     w, h = size * 0.36, size * 0.22
-    color = _ink(dc, alpha)
+    color = ink_color(dc, alpha)
     draw.rect_outline(Rect(x - w, y - h, x + w, y + h), color, width=1.5)
     k = w * 0.22
     for row, keys in ((0.35, 5), (-0.15, 5)):
@@ -69,7 +66,7 @@ def icon_keyboard(dc, x, y, size, alpha):
 
 def icon_reset(dc, x, y, size, alpha):
     r = size * 0.28
-    color = _ink(dc, alpha)
+    color = ink_color(dc, alpha)
     draw.arc(x, y, r, math.radians(60), math.radians(360), color, width=max(1.0, size * 0.07), segments=24)
     hx, hy = x + math.cos(math.radians(60)) * r, y + math.sin(math.radians(60)) * r
     head = r * 0.5
@@ -78,7 +75,7 @@ def icon_reset(dc, x, y, size, alpha):
 
 
 def icon_pressure(dc, x, y, size, alpha):
-    color = _ink(dc, alpha)
+    color = ink_color(dc, alpha)
     w = size * 0.1
     for i, h in enumerate((0.25, 0.45, 0.65)):
         bx = x + (i - 1) * w * 1.7
@@ -87,14 +84,14 @@ def icon_pressure(dc, x, y, size, alpha):
 
 def icon_bolt(dc, x, y, size, alpha):
     s = size * 0.3
-    color = _ink(dc, alpha)
+    color = ink_color(dc, alpha)
     draw.triangle((x + s * 0.35, y + s * 1.05), (x - s * 0.55, y - s * 0.1), (x + s * 0.05, y - s * 0.1), color)
     draw.triangle((x - s * 0.35, y - s * 1.05), (x + s * 0.55, y + s * 0.1), (x - s * 0.05, y + s * 0.1), color)
 
 
 def icon_grid(dc, x, y, size, alpha):
     w = size * 0.3
-    color = _ink(dc, alpha, 0.8)
+    color = ink_color(dc, alpha, 0.8)
     for i in range(4):
         t = -w + 2.0 * w * i / 3.0
         draw.polyline([(x + t, y - w), (x + t, y + w)], color, 1.0)

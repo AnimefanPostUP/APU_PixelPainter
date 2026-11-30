@@ -40,15 +40,6 @@ def source_options(source):
     return len(order), order.index(source) if source in order else 0
 
 
-def paint_source_band(source):
-    """The source arc: 'UV Islands' / 'Mesh Parts' / 'Sharp Areas' written on it."""
-    def paint(dc, x, y, size, alpha):
-        theme = dc.theme
-        text = SOURCE_NAMES.get(_resolve(source, 'UV_ISLAND'), "UV Islands")
-        draw.text_centered(text, x, y, theme.px(FONT * 0.9), with_alpha(theme.text, alpha), theme.font_id)
-    return paint
-
-
 def icon_compact(compact):
     """Compact View window: two dials, the right one dashed while it is hidden."""
     def paint(dc, x, y, size, alpha):

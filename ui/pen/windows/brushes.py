@@ -20,7 +20,7 @@ from ..icons.windows import paint_tool_settings
 from ..metrics import TINT_BRUSHES, TINT_EXTRAS_TOOLS, TINT_TOOL_SETTINGS, TINT_TOOLS
 from ..style import PenButton
 from ..widgets.tool_slots import DragButton
-from .parts import HELP_SIZE, TITLE_INDENT, WindowGroup, _Shown
+from .parts import HELP_SIZE, TITLE_INDENT, WindowGroup
 from ....tools.pen.actions.brushes import FILLING_TOOLS as EXTRAS_TOOLS, SPECIAL_TOOLS
 
 CELL = 38.0              # a tool button, unscaled px
@@ -37,10 +37,6 @@ HINTS = {
     'PULL': "Drag pixels along, pinch them in or push them out.",
     'REPAIR': "Paint over flaws. Right button: set a source.",
 }
-
-
-class ShownText(_Shown, TextBlock):
-    pass
 
 
 def build_brushes_window(bar):
@@ -84,8 +80,8 @@ def build_brushes_window(bar):
             return ["Right click on the canvas: set the source."]
         return [HINTS.get(tool_id, "Choose a brush, or arm Fill / Edges / AO.")]
 
-    status = ShownText(status_lines, size=HELP_SIZE, width=STATUS_WIDTH, key='BRUSHES_STATUS',
-                       shown=lambda: bar.log_shown('brushes'))   # only with the log button on
+    status = TextBlock(status_lines, size=HELP_SIZE, width=STATUS_WIDTH, key='BRUSHES_STATUS',
+                       visible=lambda: bar.log_shown('brushes'))   # only with the log button on
     content = Column([body, status], gap=ROW_GAP)
     return WindowGroup("Special", content, tint=TINT_BRUSHES, painter=paint_brushes_title(colors),
                        title_indent=TITLE_INDENT)

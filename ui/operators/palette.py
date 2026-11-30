@@ -17,13 +17,7 @@ from bpy.types import Operator
 from ...core.state import STATE
 from ...model import color_palette
 from ...utils import palette_image, palette_library
-
-
-def _redraw(context):
-    for window in context.window_manager.windows:
-        for area in window.screen.areas:
-            if area.type in {'IMAGE_EDITOR', 'VIEW_3D'}:
-                area.tag_redraw()
+from ...utils.blender_utils import redraw_editors
 
 
 class PixelPainterPaletteFromImageOperator(Operator):
@@ -43,7 +37,7 @@ class PixelPainterPaletteFromImageOperator(Operator):
     def _status(self, context, level, text):
         STATE['pen_palette_status'] = text
         self.report({level}, text)
-        _redraw(context)
+        redraw_editors(context)
 
     def execute(self, context):
         path = bpy.path.abspath(self.filepath)

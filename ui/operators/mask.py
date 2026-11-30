@@ -10,6 +10,7 @@ from bpy.types import Operator
 from ...core.state import STATE
 from ...tools.mask import data as mask_data
 from ...tools.mask import tool as mask_tool
+from ...utils.blender_utils import redraw_editors
 
 
 class PixelPainterMaskPickOperator(Operator):
@@ -31,7 +32,7 @@ class PixelPainterMaskClearOperator(Operator):
 
     def execute(self, context):
         mask_data.clear(context)
-        mask_tool.redraw_editors(context)
+        redraw_editors(context)
         return {'FINISHED'}
 
 

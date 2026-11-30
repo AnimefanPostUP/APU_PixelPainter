@@ -17,7 +17,8 @@ def with_alpha(color, alpha):
 
 
 def mix(a, b, t):
-    return tuple(a[i] + (b[i] - a[i]) * t for i in range(4))
+    """``a`` -> ``b`` by ``t``, channel by channel (RGB or RGBA)."""
+    return tuple(p + (q - p) * t for p, q in zip(a, b))
 
 
 @dataclass(frozen=True)

@@ -124,9 +124,9 @@ class LogWindowTest(unittest.TestCase):
     def test_pages_newest_first(self):
         for i in range(logwin.ROWS + 3):
             self.log.add(ml.INFO, f"message {i}", now=float(i * 10))
-        self.assertEqual(self.menu.pages(), 2)
+        self.assertEqual(self.menu.pager.pages(), 2)
         self.assertEqual(self.menu._entry(0).text, f"message {logwin.ROWS + 2}")
-        self.menu.turn(1)
+        self.menu.pager.turn(1)
         self.assertEqual(self.menu._entry(0).text, "message 2")
         self.assertIsNone(self.menu._entry(3))
         self.assertIn("11 infos", self.menu._summary())

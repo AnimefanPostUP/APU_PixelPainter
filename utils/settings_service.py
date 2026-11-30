@@ -19,6 +19,10 @@ def set_if_changed(owner, attr, value):
     return True
 
 
+# Fallbacks of the per-tool values (properties.CHANNEL_VALUE_DEFAULTS).
+CHANNEL_DEFAULTS = {'size': 1, 'modifier': 0.5, 'strength': 1.0, 'alpha': 1.0}
+
+
 def _persist_window_manager_settings(context):
     """Best-effort JSON persistence flush after runtime setting writes."""
     try:
@@ -179,158 +183,88 @@ class PixelPainterSettingsService:
 
     # ---- Per-tool settings with global/per-tool toggle logic ----
 
-    def get_tool_size(self, context, tool_mode, force_global=False):
-        """Get brush size for the tool, respecting global vs per-tool toggle."""
+    # ---- size / modifier / strength / alpha: the global value or the tool's own ----------
+    # Global properties: size -> ``pixel_painter_radius``; the others ->
+    # ``pixel_painter_global_<channel>[_rmb]``. The tool's own: ``pixel_painter_<TOOL>_<channel>[_rmb]``,
+    # used unless ``pixel_painter_<TOOL>_use_global_<channel>[_rmb]`` (and never while forced global).
+
+    def _uses_global(self, wm, context, tool_mode, channel, suffix, force_global):
+        return (force_global or self._is_shift_smooth_global(context, tool_mode)
+                or getattr(wm, f'pixel_painter_{tool_mode}_use_global_{channel}{suffix}', True))
+
+    def _global_value(self, wm, context, channel, suffix):
+        if channel == 'size':
+            return wm.pixel_painter_radius
+        key = f'pixel_painter_global_{channel}{suffix}'
+        if hasattr(wm, key):
+            return getattr(wm, key)
+        if channel == 'modifier':
+            return wm.pixel_painter_modifier
+        if channel == 'strength':
+            return self.get_brush_strength(context)
+        return CHANNEL_DEFAULTS[channel]
+
+    def _set_global_value(self, wm, context, channel, suffix, value):
+        """Write the global value (LMB modifier / strength: also the runtime value / brush)."""
+        if channel == 'size':
+            wm.pixel_painter_radius = value
+            return
+        key = f'pixel_painter_global_{channel}{suffix}'
+        if hasattr(wm, key):
+            setattr(wm, key, value)
+        if suffix == '' and channel == 'modifier':
+            wm.pixel_painter_modifier = value
+        elif suffix == '' and channel == 'strength':
+            self.set_brush_strength(context, value)
+
+    def get_tool_value(self, context, tool_mode, channel, force_global=False, button='LMB'):
+        """The value of ``channel`` in effect for ``tool_mode`` (size is shared by both buttons)."""
+        suffix = '_rmb' if button == 'RMB' and channel != 'size' else ''
         try:
             wm = context.window_manager
-            if force_global or self._is_shift_smooth_global(context, tool_mode):
-                return wm.pixel_painter_radius
-            use_global = getattr(wm, f'pixel_painter_{tool_mode}_use_global_size', True)
-            if use_global:
-                return wm.pixel_painter_radius
-            return getattr(wm, f'pixel_painter_{tool_mode}_size', 1)
+            if self._uses_global(wm, context, tool_mode, channel, suffix, force_global):
+                return self._global_value(wm, context, channel, suffix)
+            return getattr(wm, f'pixel_painter_{tool_mode}_{channel}{suffix}', CHANNEL_DEFAULTS[channel])
         except Exception:
-            return 1
+            return CHANNEL_DEFAULTS[channel]
+
+    def set_tool_value(self, context, tool_mode, channel, value, force_global=False, button='LMB'):
+        """Set ``channel`` where it is in effect for ``tool_mode`` (the global or the tool's own)."""
+        suffix = '_rmb' if button == 'RMB' and channel != 'size' else ''
+        value = max(0, min(64, int(value))) if channel == 'size' else max(0.0, min(1.0, float(value)))
+        try:
+            wm = context.window_manager
+            if self._uses_global(wm, context, tool_mode, channel, suffix, force_global):
+                self._set_global_value(wm, context, channel, suffix, value)
+            else:
+                setattr(wm, f'pixel_painter_{tool_mode}_{channel}{suffix}', value)
+            _persist_window_manager_settings(context)
+        except Exception:
+            pass
+
+    def get_tool_size(self, context, tool_mode, force_global=False):
+        return self.get_tool_value(context, tool_mode, 'size', force_global)
 
     def set_tool_size(self, context, tool_mode, value, force_global=False):
-        """Set brush size for the tool (updates the active per-tool or global value)."""
-        value = max(0, min(64, int(value)))
-        try:
-            wm = context.window_manager
-            if force_global or self._is_shift_smooth_global(context, tool_mode):
-                wm.pixel_painter_radius = value
-                return
-            use_global = getattr(wm, f'pixel_painter_{tool_mode}_use_global_size', True)
-            if use_global:
-                wm.pixel_painter_radius = value
-            else:
-                setattr(wm, f'pixel_painter_{tool_mode}_size', value)
-            _persist_window_manager_settings(context)
-        except Exception:
-            pass
+        self.set_tool_value(context, tool_mode, 'size', value, force_global)
 
     def get_tool_modifier(self, context, tool_mode, force_global=False, button='LMB'):
-        """Get modifier value for the tool, respecting global vs per-tool toggle."""
-        suffix = '_rmb' if button == 'RMB' else ''
-        try:
-            wm = context.window_manager
-            global_key = f'pixel_painter_global_modifier{suffix}'
-            if not hasattr(wm, global_key):
-                base_global = wm.pixel_painter_modifier
-            else:
-                base_global = getattr(wm, global_key)
-            if force_global or self._is_shift_smooth_global(context, tool_mode):
-                return base_global
-            use_global_key = f'pixel_painter_{tool_mode}_use_global_modifier{suffix}'
-            use_global = getattr(wm, use_global_key, True)
-            if use_global:
-                return base_global
-            return getattr(wm, f'pixel_painter_{tool_mode}_modifier{suffix}', 0.5)
-        except Exception:
-            return 0.5
+        return self.get_tool_value(context, tool_mode, 'modifier', force_global, button)
 
     def set_tool_modifier(self, context, tool_mode, value, force_global=False, button='LMB'):
-        """Set modifier value for the tool (updates the active per-tool or global value)."""
-        suffix = '_rmb' if button == 'RMB' else ''
-        value = max(0.0, min(1.0, float(value)))
-        try:
-            wm = context.window_manager
-            global_key = f'pixel_painter_global_modifier{suffix}'
-            if force_global or self._is_shift_smooth_global(context, tool_mode):
-                if hasattr(wm, global_key):
-                    setattr(wm, global_key, value)
-                if suffix == '':
-                    wm.pixel_painter_modifier = value
-                return
-            use_global_key = f'pixel_painter_{tool_mode}_use_global_modifier{suffix}'
-            use_global = getattr(wm, use_global_key, True)
-            if use_global:
-                if hasattr(wm, global_key):
-                    setattr(wm, global_key, value)
-                if suffix == '':
-                    wm.pixel_painter_modifier = value
-            else:
-                setattr(wm, f'pixel_painter_{tool_mode}_modifier{suffix}', value)
-            _persist_window_manager_settings(context)
-        except Exception:
-            pass
+        self.set_tool_value(context, tool_mode, 'modifier', value, force_global, button)
 
     def get_tool_strength(self, context, tool_mode, force_global=False, button='LMB'):
-        """Get strength (brush strength) for the tool, respecting global vs per-tool toggle."""
-        suffix = '_rmb' if button == 'RMB' else ''
-        try:
-            wm = context.window_manager
-            base_global = getattr(wm, f'pixel_painter_global_strength{suffix}',
-                                   self.get_brush_strength(context))
-            if force_global or self._is_shift_smooth_global(context, tool_mode):
-                return base_global
-            use_global = getattr(wm, f'pixel_painter_{tool_mode}_use_global_strength{suffix}', True)
-            if use_global:
-                return base_global
-            return getattr(wm, f'pixel_painter_{tool_mode}_strength{suffix}', 1.0)
-        except Exception:
-            return 1.0
+        return self.get_tool_value(context, tool_mode, 'strength', force_global, button)
 
     def set_tool_strength(self, context, tool_mode, value, force_global=False, button='LMB'):
-        """Set strength (brush strength) for the tool (updates the active per-tool or global value)."""
-        suffix = '_rmb' if button == 'RMB' else ''
-        value = max(0.0, min(1.0, float(value)))
-        try:
-            wm = context.window_manager
-            global_key = f'pixel_painter_global_strength{suffix}'
-            if force_global or self._is_shift_smooth_global(context, tool_mode):
-                if hasattr(wm, global_key):
-                    setattr(wm, global_key, value)
-                if suffix == '':
-                    self.set_brush_strength(context, value)
-                return
-            use_global = getattr(wm, f'pixel_painter_{tool_mode}_use_global_strength{suffix}', True)
-            if use_global:
-                if hasattr(wm, global_key):
-                    setattr(wm, global_key, value)
-                if suffix == '':
-                    self.set_brush_strength(context, value)
-            else:
-                setattr(wm, f'pixel_painter_{tool_mode}_strength{suffix}', value)
-            _persist_window_manager_settings(context)
-        except Exception:
-            pass
+        self.set_tool_value(context, tool_mode, 'strength', value, force_global, button)
 
     def get_tool_alpha(self, context, tool_mode, force_global=False, button='LMB'):
-        """Get canvas alpha for the tool (global/per-tool aware)."""
-        suffix = '_rmb' if button == 'RMB' else ''
-        try:
-            wm = context.window_manager
-            base_global = getattr(wm, f'pixel_painter_global_alpha{suffix}', 1.0)
-            if force_global or self._is_shift_smooth_global(context, tool_mode):
-                return base_global
-            use_global = getattr(wm, f'pixel_painter_{tool_mode}_use_global_alpha{suffix}', True)
-            if use_global:
-                return base_global
-            return getattr(wm, f'pixel_painter_{tool_mode}_alpha{suffix}', 1.0)
-        except Exception:
-            return 1.0
+        return self.get_tool_value(context, tool_mode, 'alpha', force_global, button)
 
     def set_tool_alpha(self, context, tool_mode, value, force_global=False, button='LMB'):
-        """Set canvas alpha for the tool (global/per-tool aware)."""
-        suffix = '_rmb' if button == 'RMB' else ''
-        value = max(0.0, min(1.0, float(value)))
-        try:
-            wm = context.window_manager
-            global_key = f'pixel_painter_global_alpha{suffix}'
-            if force_global or self._is_shift_smooth_global(context, tool_mode):
-                if hasattr(wm, global_key):
-                    setattr(wm, global_key, value)
-                return
-            use_global = getattr(wm, f'pixel_painter_{tool_mode}_use_global_alpha{suffix}', True)
-            if use_global:
-                if hasattr(wm, global_key):
-                    setattr(wm, global_key, value)
-            else:
-                setattr(wm, f'pixel_painter_{tool_mode}_alpha{suffix}', value)
-            _persist_window_manager_settings(context)
-        except Exception:
-            pass
+        self.set_tool_value(context, tool_mode, 'alpha', value, force_global, button)
 
     # ---- spacing (model/spacing.py): per tool unless pixel_painter_spacing_per_tool is off ----
 

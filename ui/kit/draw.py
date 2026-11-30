@@ -253,6 +253,24 @@ def rect(r, color):
         _emit_lists([(x0, y0), (x1, y0), (x1, y1), (x0, y0), (x1, y1), (x0, y1)], _rgba(color))
 
 
+def checker(r, colors, cell_w, cell_h=None, alpha=1.0):
+    """A checkerboard filling ``r`` (shows transparency): ``cell_w`` x ``cell_h`` tiles
+    (``cell_h`` None: square) from the bottom-left corner in the two ``colors`` (RGB or
+    RGBA), the last row / column clipped to ``r``."""
+    cell_h = cell_h or cell_w
+    if cell_w <= 0 or cell_h <= 0:
+        return
+    columns = max(1, math.ceil(r.width / cell_w - 1e-6))
+    rows = max(1, math.ceil(r.height / cell_h - 1e-6))
+    for j in range(rows):
+        y0 = r.y0 + j * cell_h
+        for i in range(columns):
+            x0 = r.x0 + i * cell_w
+            c = colors[(i + j) % 2]
+            rect(geometry.Rect(x0, y0, min(r.x1, x0 + cell_w), min(r.y1, y0 + cell_h)),
+                 (*c[:3], (c[3] if len(c) > 3 else 1.0) * alpha))
+
+
 def rect_outline(r, color, width=1.5):
     """Outline along the rect's edges; 1 px lines sit on pixel centers (crisp)."""
     x0, y0, x1, y1 = _snap(r)

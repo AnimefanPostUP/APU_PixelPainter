@@ -19,6 +19,8 @@ import json
 from dataclasses import dataclass, field, replace
 from typing import List, Tuple
 
+from .numeric import clamp01
+
 SOURCES = (
     ('STAMP', "Stamp", "The stamp's own color (the brush color, after the other modifiers)"),
     ('OTHER', "Other", "The other mouse button's color (left: the secondary, right: the primary)"),
@@ -43,13 +45,6 @@ MAX_STOPS = 16
 VERSION = 1
 
 
-def _clamp01(v):
-    try:
-        return max(0.0, min(1.0, float(v)))
-    except (TypeError, ValueError):
-        return 0.0
-
-
 @dataclass(frozen=True)
 class Stop:
     position: float
@@ -64,7 +59,7 @@ class Stop:
         if not isinstance(data, dict):
             return None
         try:
-            color = tuple(_clamp01(c) for c in (data.get('color') or (1.0, 1.0, 1.0))[:3])
+            color = tuple(clamp01(c) for c in (data.get('color') or (1.0, 1.0, 1.0))[:3])
             if len(color) != 3:
                 color = (1.0, 1.0, 1.0)
         except TypeError:
@@ -72,9 +67,9 @@ class Stop:
         source = data.get('source', 'FIXED')
         interp = data.get('interp', 'LINEAR')
         lo, hi = MID_RANGE
-        return cls(position=_clamp01(data.get('position', 0.0)),
+        return cls(position=clamp01(data.get('position', 0.0)),
                    source=source if source in SOURCE_IDS else 'FIXED', color=color,
-                   alpha=_clamp01(data.get('alpha', 1.0)),
+                   alpha=clamp01(data.get('alpha', 1.0)),
                    interp=interp if interp in INTERP_IDS else 'LINEAR',
                    mid=max(lo, min(hi, float(data.get('mid', 0.5) or 0.5))))
 
@@ -110,7 +105,7 @@ class Ramp:
         if len(self.stops) >= MAX_STOPS:
             return self, None
         rgb, alpha = sample(self, position, colors or {})
-        stop = Stop(_clamp01(position), 'FIXED', tuple(rgb), alpha)
+        stop = Stop(clamp01(position), 'FIXED', tuple(rgb), alpha)
         ramp = Ramp(self.stops + (stop,), self.space)
         return ramp, _index_of(ramp, stop)
 
@@ -153,7 +148,7 @@ def stop_rgb(stop, colors):
 
 def _shape(u, interp, mid):
     """The mix 0 .. 1 at ``u`` of a segment (its midpoint ``mid``, its blend)."""
-    u = _clamp01(u)
+    u = clamp01(u)
     if interp == 'CONSTANT':
         return 0.0
     m = max(MID_RANGE[0], min(MID_RANGE[1], mid))
@@ -183,7 +178,7 @@ def sample(ramp, x, colors):
     stops = ramp.stops
     if not stops:
         return (0.0, 0.0, 0.0), 0.0
-    x = _clamp01(x)
+    x = clamp01(x)
     if x <= stops[0].position:
         return stop_rgb(stops[0], colors), stops[0].alpha
     for a, b in zip(stops, stops[1:]):
@@ -191,7 +186,7 @@ def sample(ramp, x, colors):
             span = b.position - a.position
             f = 1.0 if span <= 1e-9 else _shape((x - a.position) / span, a.interp, a.mid)
             rgb = _mix(stop_rgb(a, colors), stop_rgb(b, colors), f, ramp.space)
-            return tuple(_clamp01(c) for c in rgb), a.alpha + (b.alpha - a.alpha) * f
+            return tuple(clamp01(c) for c in rgb), a.alpha + (b.alpha - a.alpha) * f
     return stop_rgb(stops[-1], colors), stops[-1].alpha
 
 

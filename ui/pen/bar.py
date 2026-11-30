@@ -162,7 +162,8 @@ from .windows.dialog import ConfirmDialog
 from .windows.brushes import build_brushes_window
 from .windows.tool_settings import build_tool_settings_window
 from .windows.animation import build_animation_window
-from .windows.modifiers import build_modifiers_window, paint_modifiers
+from .icons.modifiers import paint_modifiers
+from .windows.modifiers import build_modifiers_window
 from .windows.gradient import GradientWindow, edge_gradient_target, paint_gradient_icon
 from .windows.backup import BackupMenu
 from .windows.layers import LayersMenu
@@ -177,7 +178,7 @@ from .icons.palettes import paint_library
 from .windows.palettes import PaletteLibrary
 from .windows.settings import SettingsMenu
 from .windows.shapes import dial_star
-from .windows.parts import DialCenter, ShownDialCenter, body_shapes, build_body_window, window_shapes
+from .windows.parts import DialCenter, body_shapes, build_body_window, window_shapes
 from .windows.frame import AnchorCluster, CornerSwitch
 from .windows.view import build_view_window
 from .windows.curve import CurvePresetManager, CurveWindow, pen_curve_targets
@@ -192,7 +193,6 @@ def _is_inside(widget, ancestor):
             return True
         widget = widget.parent
     return False
-
 
 
 class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
@@ -349,10 +349,10 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         place, while a crash left backups the user has not looked at yet, the red '!'
         (:meth:`open_crash_backups`)."""
         alert = lambda: bool(self.crash_notice())
-        help_button = ShownDialCenter(lambda: not alert(), painter=paint_help_mark, tint=TINT_HELP,
+        help_button = DialCenter(visible=lambda: not alert(), painter=paint_help_mark, tint=TINT_HELP,
                                       radius=HELP_BUTTON_RADIUS, key='HELP_MODE',
                                       selected=self.help.enabled, on_click=self.help.toggle)
-        crash_button = ShownDialCenter(alert, painter=paint_alert_mark, tint=TINT_ALERT,
+        crash_button = DialCenter(visible=alert, painter=paint_alert_mark, tint=TINT_ALERT,
                                        radius=HELP_BUTTON_RADIUS, key='CRASH_NOTICE', selected=True,
                                        on_click=self.open_crash_backups)
         return CornerSwitch([help_button, crash_button])

@@ -4,7 +4,7 @@ primary / secondary colors. ``colors()`` returns ``(primary, secondary)`` RGB.
 
 from ...kit import Rect
 from ...kit import draw
-from ...kit.theme import with_alpha
+from ...kit.theme import mix, with_alpha
 from ...kit.widget import _resolve
 from .menu import draw_caption
 
@@ -15,10 +15,6 @@ def _pair(colors):
         return tuple(a)[:3], tuple(b)[:3]
     except Exception:
         return (0.9, 0.9, 0.9), (0.2, 0.2, 0.2)
-
-
-def _mix(a, b, t):
-    return tuple(a[k] + (b[k] - a[k]) * t for k in range(3))
 
 
 def _size(dc, size, caption):
@@ -51,7 +47,7 @@ def paint_edges(colors, caption=True):
         steps = 4
         for i in range(steps):
             k = s * (1.0 - i / steps * 0.75)
-            color = _mix(primary, secondary, i / (steps - 1))
+            color = mix(primary, secondary, i / (steps - 1))
             box = Rect.from_center(x, cy, k, k)
             if i == 0:
                 draw.rounded_rect(box, s * 0.12, (*color, alpha), rim=theme.edge_for(color, alpha))
@@ -71,7 +67,7 @@ def paint_ao(colors, caption=True):
         cy = y + (s * 0.45 if caption else 0.0)
         draw.circle(x, cy, s, (*primary, alpha), rim=theme.edge_for(primary, alpha), segments=32)
         for i, (k, off) in enumerate(((0.75, 0.15), (0.5, 0.3), (0.28, 0.42))):
-            color = _mix(primary, secondary, (i + 1) / 3.0)
+            color = mix(primary, secondary, (i + 1) / 3.0)
             draw.circle(x + s * off * 0.7, cy + s * off * 0.7, s * k, (*color, alpha), segments=28)
         if caption:
             draw_caption(dc, x, y - size * 0.36, "AO", alpha)
@@ -86,12 +82,6 @@ def paint_all(dc, x, y, size, alpha):
     for dx, dy in ((-1, 1), (1, 1), (-1, -1), (1, -1)):
         draw.rect(Rect.from_center(x + dx * s * 0.62, y + s * 0.55 + dy * s * 0.62, s, s), color)
     draw_caption(dc, x, y - size * 0.3, "All", alpha)
-
-
-def paint_extras_title(colors):
-    def paint(dc, x, y, size, alpha):
-        paint_edges(colors, caption=False)(dc, x, y, size * 1.4, alpha)
-    return paint
 
 
 # ---- setting buttons (icon + caption, like Undo / Redo) ------------------------------------

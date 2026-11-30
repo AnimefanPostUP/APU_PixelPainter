@@ -3,11 +3,9 @@
 edits from other Blender instances show up), written on every change.
 """
 
-import os
-import traceback
-
 from ..model import color_palette
 from ..paths import PALETTE_LIBRARY_FILE
+from . import file_io
 
 
 def library_path():
@@ -15,25 +13,9 @@ def library_path():
 
 
 def load():
-    path = library_path()
-    if not os.path.exists(path):
-        return []
-    try:
-        with open(path, 'r', encoding='utf-8') as handle:
-            return color_palette.decode_library(handle.read())
-    except Exception:
-        traceback.print_exc()
-        return []
+    """The library's palettes ([] when the file is missing / broken)."""
+    return color_palette.decode_library(file_io.read_text(library_path()))
 
 
 def save(palettes):
-    path = library_path()
-    try:
-        tmp = path + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as handle:
-            handle.write(color_palette.encode_library(palettes))
-        os.replace(tmp, path)    # never leave a half-written file
-        return True
-    except Exception:
-        traceback.print_exc()
-        return False
+    return file_io.write_text(library_path(), color_palette.encode_library(palettes))

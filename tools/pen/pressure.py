@@ -10,18 +10,17 @@ from dataclasses import dataclass, field
 from typing import FrozenSet
 
 
+from ...model.numeric import clamp01
+
+
 CHANNELS = ('size', 'strength', 'alpha', 'modifier')
 PROPERTY_PREFIX = 'pixel_painter_pen_pressure_'
 
 
-def _clamp01(value):
-    return max(0.0, min(1.0, float(value)))
-
-
 def factor(pressure, minimum=0.0):
     """Multiplier for ``pressure`` (0..1): ``minimum`` at no pressure, 1 at full pressure."""
-    m = _clamp01(minimum)
-    return m + (1.0 - m) * _clamp01(pressure)
+    m = clamp01(minimum)
+    return m + (1.0 - m) * clamp01(pressure)
 
 
 def scale_radius(radius, multiplier):

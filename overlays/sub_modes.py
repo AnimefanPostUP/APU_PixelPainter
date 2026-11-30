@@ -60,39 +60,6 @@ def _draw_filled_circle(cx, cy, radius, rgba):
     batch.draw(shader)
 
 
-def _draw_modifier_arc_ring(cx, cy, inner_r, outer_r, modifier):
-    """Draw a clockwise-filling annulus arc from 12 o'clock based on modifier [0, 1]."""
-    if modifier <= 0.0:
-        return
-    steps = max(2, int(64 * min(modifier, 1.0)))
-    sweep = -2.0 * math.pi * min(modifier, 1.0)  # negative = clockwise (Y-up region coords)
-    start = math.pi / 2.0  # 12 o'clock
-
-    tris = []
-    for i in range(steps):
-        a0 = start + sweep * (i / steps)
-        a1 = start + sweep * ((i + 1) / steps)
-        xi0 = cx + inner_r * math.cos(a0)
-        yi0 = cy + inner_r * math.sin(a0)
-        xo0 = cx + outer_r * math.cos(a0)
-        yo0 = cy + outer_r * math.sin(a0)
-        xi1 = cx + inner_r * math.cos(a1)
-        yi1 = cy + inner_r * math.sin(a1)
-        xo1 = cx + outer_r * math.cos(a1)
-        yo1 = cy + outer_r * math.sin(a1)
-        tris += [(xi0, yi0), (xo0, yo0), (xo1, yo1),
-                 (xi0, yi0), (xo1, yo1), (xi1, yi1)]
-
-    gpu.state.blend_set('ALPHA')
-    gpu.state.depth_test_set('NONE')
-    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-    batch  = gpu_extras.batch.batch_for_shader(shader, 'TRIS', {"pos": tris})
-    shader.uniform_float("color", (1.0, 1.0, 1.0, 0.85))
-    batch.draw(shader)
-    gpu.state.blend_set('NONE')
-    gpu.state.depth_test_set('LESS_EQUAL')
-
-
 def _draw_ring_sector(cx, cy, inner_r, outer_r, a0, a1, rgba, steps=28):
     """Draw an annulus sector between angles a0..a1 (radians)."""
     if a1 < a0:
@@ -162,48 +129,6 @@ def _draw_rounded_arc_bar(cx, cy, mid_r, thickness, center_a, span_a, value, bg_
         sx = cx + mid_r * math.cos(start_a)
         sy = cy + mid_r * math.sin(start_a)
         _draw_filled_circle(sx, sy, cap_r, fill_rgba)
-
-
-def _draw_checker_circle(cx, cy, radius, cell=5):
-    """Draw an opaque checkerboard pattern clipped to a circle."""
-    light = (0.78, 0.78, 0.78, 1.0)
-    dark  = (0.48, 0.48, 0.48, 1.0)
-
-    x0 = int(cx - radius)
-    y0 = int(cy - radius)
-    r2 = radius * radius
-
-    light_tris = []
-    dark_tris  = []
-
-    xi = 0
-    x  = x0
-    while x < cx + radius:
-        yi = 0
-        y  = y0
-        while y < cy + radius:
-            # Test the farthest corner of the cell from the circle centre so
-            # no cell extends outside the circle boundary.
-            fcx = x if abs(x - cx) > abs(x + cell - cx) else x + cell
-            fcy = y if abs(y - cy) > abs(y + cell - cy) else y + cell
-            if (fcx - cx) ** 2 + (fcy - cy) ** 2 <= r2:
-                q = [(x, y), (x + cell, y), (x + cell, y + cell), (x, y + cell)]
-                tris = [q[0], q[1], q[2], q[0], q[2], q[3]]
-                if (xi + yi) % 2 == 0:
-                    light_tris.extend(tris)
-                else:
-                    dark_tris.extend(tris)
-            y  += cell
-            yi += 1
-        x  += cell
-        xi += 1
-
-    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-    for tris, rgba in ((light_tris, light), (dark_tris, dark)):
-        if tris:
-            batch = gpu_extras.batch.batch_for_shader(shader, 'TRIS', {"pos": tris})
-            shader.uniform_float("color", rgba)
-            batch.draw(shader)
 
 
 def _draw_sub_mode_cursor_dot(context, state):
@@ -339,7 +264,6 @@ def _draw_fake_color_pick_cursor(state):
     if x is None or y is None:
         return
 
-    su = gpu.shader.from_builtin('UNIFORM_COLOR')
     gpu.state.blend_set('ALPHA')
     gpu.state.depth_test_set('NONE')
 

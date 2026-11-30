@@ -14,6 +14,8 @@ default); the curve is shared (``pixel_painter_jitter_curve``, text: "x,y;x,y;..
 import math
 import random
 
+from .numeric import clamp01
+
 MAX_RADIUS = 64
 SLIDER_MAX = 32               # the sliders' range (soft limit); typed values go up to MAX_RADIUS
 DEFAULT_CURVE = ((0.0, 1.0), (1.0, 1.0))
@@ -26,13 +28,9 @@ PRESETS = (
 _TRIES = 32                   # rejection sampling: tries before a stamp stays on the path
 
 
-def _clamp01(v):
-    return max(0.0, min(1.0, float(v)))
-
-
 def clean(points):
     """Anchors sorted by x, clamped to 0..1, spanning x = 0 .. 1 (at least two)."""
-    pts = sorted((_clamp01(p[0]), _clamp01(p[1])) for p in points)
+    pts = sorted((clamp01(p[0]), clamp01(p[1])) for p in points)
     if len(pts) < 2:
         return list(DEFAULT_CURVE)
     pts[0] = (0.0, pts[0][1])
@@ -60,7 +58,7 @@ DEFAULT_TEXT = format_points(DEFAULT_CURVE)
 
 def evaluate(points, x):
     """The curve's y at ``x`` (linear between anchors)."""
-    x = _clamp01(x)
+    x = clamp01(x)
     pts = points
     for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
         if x <= x1:

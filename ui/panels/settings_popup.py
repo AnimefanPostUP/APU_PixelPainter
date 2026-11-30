@@ -14,6 +14,7 @@ from bpy.types import Operator, Panel
 
 from ...model import blend_modes
 from ...tools.catalog import TOOLS, falloff_property_for
+from ...utils.blender_utils import redraw_editors
 from .tool_settings import draw_falloff_section
 
 SETTINGS_PANEL_ID = "IMAGE_PT_pixel_painter_settings"
@@ -446,10 +447,7 @@ class PixelPainterResetPenUIOperator(Operator):
         from ...core.state import STATE
         from ..pen.metrics import LAYOUT_STATE
         STATE.update(LAYOUT_STATE)
-        for window in context.window_manager.windows:
-            for area in window.screen.areas:
-                if area.type in {'IMAGE_EDITOR', 'VIEW_3D'}:
-                    area.tag_redraw()
+        redraw_editors(context)
         return {'FINISHED'}
 
 

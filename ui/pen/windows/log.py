@@ -21,8 +21,10 @@ from ...kit import anim, draw
 from ...kit.form import text_left
 from ...kit.theme import with_alpha
 from ....model import message_log
+from ....model.text import plural
 from ..style import DangerButton, PenButton, PlainGroup
 from .frame import CornerButton
+from .parts import Pager
 
 PAGE_WIDTH = 300.0
 INNER = PAGE_WIDTH - 20.0
@@ -146,14 +148,16 @@ class LogMenu:
 
     def __init__(self, bar):
         self.bar = bar
-        self.a = a = bar.actions
+        self.a = bar.actions
+        self.pager = Pager(self.a, 'pen_log_page', ROWS, lambda: len(self.log().entries))
         rows = [_EntryRow(lambda k=k: self._entry(k), key='LOG_ENTRY') for k in range(ROWS)]
         half = (INNER - 2 * 6.0 - 90.0) * 0.5
         pager = Row([
             PenButton("Newer", layout='row', size=(half, 26.0), key='LOG_PREV',
-                      enabled=lambda: self._page() > 0, on_click=lambda: self.turn(-1)),
+                      enabled=lambda: self.pager.page() > 0, on_click=lambda: self.pager.turn(-1)),
             PenButton("Older", layout='row', size=(half, 26.0), key='LOG_NEXT',
-                      enabled=lambda: self._page() < self.pages() - 1, on_click=lambda: self.turn(1)),
+                      enabled=lambda: self.pager.page() < self.pager.pages() - 1,
+                      on_click=lambda: self.pager.turn(1)),
             DangerButton("Clear", layout='row', size=(90.0, 26.0), key='LOG_CLEAR', on_click=self.clear),
         ], gap=6.0)
         messages = PlainGroup(self._title, Column([
@@ -177,24 +181,13 @@ class LogMenu:
         if not log.entries:
             return "No messages yet."
         counts = log.counts()
-        parts = [f"{counts[level]} {LEVEL_NAMES[level].lower()}{'s' if counts[level] != 1 else ''}"
+        parts = [plural(counts[level], LEVEL_NAMES[level].lower())
                  for level in (message_log.ERROR, message_log.WARNING, message_log.INFO) if counts[level]]
-        return f"Newest first -- " + ", ".join(parts)
-
-    # ---- pages ---------------------------------------------------------------------
-
-    def pages(self):
-        return max(1, (len(self.log().entries) + ROWS - 1) // ROWS)
-
-    def _page(self):
-        return max(0, min(self.pages() - 1, int(self.a.get_state('pen_log_page') or 0)))
-
-    def turn(self, step):
-        self.a.set_state('pen_log_page', max(0, min(self.pages() - 1, self._page() + step)))
+        return "Newest first -- " + ", ".join(parts)
 
     def _entry(self, k):
         entries = self.log().newest_first()
-        i = self._page() * ROWS + k
+        i = self.pager.index(k)
         return entries[i] if i < len(entries) else None
 
     # ---- actions -------------------------------------------------------------------
@@ -207,4 +200,4 @@ class LogMenu:
 
     def _clear(self):
         self.log().clear()
-        self.a.set_state('pen_log_page', 0)
+        self.pager.reset()

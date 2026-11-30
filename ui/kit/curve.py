@@ -23,17 +23,13 @@ restores the anchors from before the press.
 import math
 
 from . import draw
-from .geometry import Rect
+from .geometry import Rect, clamp01
 from .theme import mix, with_alpha
 from .widget import Widget, _resolve
 
 
 MIN_GAP = 0.01        # minimum x distance between anchors
 DANGER = (0.85, 0.22, 0.22, 1.0)   # the trash
-
-
-def _clamp01(v):
-    return 0.0 if v < 0.0 else 1.0 if v > 1.0 else v
 
 
 def simplify(points, tolerance):
@@ -61,7 +57,7 @@ def stroke_to_curve(stroke, bins=48, tolerance=0.02, max_points=12):
     x = 0 .. 1. None when the stroke spans too little x."""
     if len(stroke) < 2:
         return None
-    pts = [(_clamp01(x), _clamp01(y)) for x, y in stroke]
+    pts = [(clamp01(x), clamp01(y)) for x, y in stroke]
     if max(p[0] for p in pts) - min(p[0] for p in pts) < 0.05:
         return None
     # Densify so fast strokes still hit every bin.
@@ -98,7 +94,7 @@ def insert_anchor(points, x, y):
     """``(points, index)`` with an anchor added at ``(x, y)`` between the ends
     (x kept ``MIN_GAP`` from its neighbours); index None when there is no room."""
     pts = sorted(points)
-    x, y = _clamp01(x), _clamp01(y)
+    x, y = clamp01(x), clamp01(y)
     for i in range(1, len(pts)):
         lo, hi = pts[i - 1][0] + MIN_GAP, pts[i][0] - MIN_GAP
         if pts[i - 1][0] <= x <= pts[i][0]:
@@ -112,7 +108,7 @@ def insert_anchor(points, x, y):
 def move_anchor(points, index, x, y):
     """Anchor ``index`` moved to ``(x, y)``: ends keep their x, inner ones stay between neighbours."""
     pts = list(points)
-    y = _clamp01(y)
+    y = clamp01(y)
     if index == 0 or index == len(pts) - 1:
         x = pts[index][0]
     else:
@@ -352,7 +348,7 @@ class CurveEditor(Widget):
         if sampler is not None:
             steps = 48
             try:
-                line = [self.to_screen(i / steps, _clamp01(float(sampler(i / steps)))) for i in range(steps + 1)]
+                line = [self.to_screen(i / steps, clamp01(float(sampler(i / steps)))) for i in range(steps + 1)]
             except Exception:
                 line = None
         if line is None:
@@ -361,7 +357,7 @@ class CurveEditor(Widget):
         draw.polyline(line, color, max(1.0, theme.px(2.0)))
 
         if self._stroke:
-            draw.polyline([self.to_screen(_clamp01(u), _clamp01(v)) for u, v in self._stroke],
+            draw.polyline([self.to_screen(clamp01(u), clamp01(v)) for u, v in self._stroke],
                           with_alpha(theme.accent, alpha), max(1.0, theme.px(2.5)))
             return
         dot = theme.px(4.0)

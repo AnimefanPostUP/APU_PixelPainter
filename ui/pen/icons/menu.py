@@ -191,20 +191,6 @@ def paint_view(dc, x, y, size, alpha):
         draw_caption(dc, x, body.y0 - theme.px(6.0), "View", alpha)
 
 
-def paint_mask_source(source, caption=True):
-    """UV Islands / Mesh Parts / Sharp Areas: the source in big letters."""
-    names = {'UV_ISLAND': ("UV", "Islands"), 'MESH_PART': ("Mesh", "Parts"), 'SHARP': ("Sharp", "Areas")}
-
-    def paint(dc, x, y, size, alpha):
-        theme = dc.theme
-        big, small = names.get(_resolve(source, 'UV_ISLAND'), names['UV_ISLAND'])
-        draw.text_centered(big, x, y + (size * 0.1 if caption else 0.0),
-                           theme.px(11.0 if len(big) <= 2 else 9.0), with_alpha(theme.text, alpha), theme.font_id)
-        if caption:
-            draw_caption(dc, x, y - size * 0.25, small, alpha)
-    return paint
-
-
 def paint_mask_invert(dc, x, y, size, alpha, caption=True):
     """Invert: a disc, half light and half dark."""
     theme = dc.theme

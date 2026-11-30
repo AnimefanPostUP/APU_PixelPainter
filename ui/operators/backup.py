@@ -8,22 +8,13 @@ from bpy.types import Operator
 
 from ...backup.service import SERVICE
 from ...core.state import STATE
-
-
-def _redraw(context):
-    try:
-        for window in context.window_manager.windows:
-            for area in window.screen.areas:
-                if area.type in {'IMAGE_EDITOR', 'VIEW_3D'}:
-                    area.tag_redraw()
-    except Exception:
-        pass
+from ...utils.blender_utils import redraw_editors
 
 
 def _status(op, context, level, text):
     STATE['pen_backup_status'] = text
     op.report({level}, text)
-    _redraw(context)
+    redraw_editors(context)
 
 
 class PixelPainterBackupRestoreOperator(Operator):

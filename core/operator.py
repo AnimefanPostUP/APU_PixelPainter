@@ -25,14 +25,13 @@ from ..tools.mask import overlay as mask_overlay
 from ..tools import pickers
 from ..brushes import service as brush_service
 from ..brushes import icon_mode
-from ..tools.catalog import TOOLS, falloff_property_for, global_tools
+from ..tools.catalog import TOOLS, global_tools
 from . import history
 from .view3d import mesh as v3d_mesh, raycast
 from ..overlays import view3d_outline as overlays_view3d
 from .context import ToolContext, is_shift_smooth_global
 from .framework import InputEvent, ToolManager
 from .state import SETTINGS, STATE, declare as declare_state, reset_session
-from .variables import build_default_variable_store
 
 
 # Session state owned by the core (tools declare their own keys, see
@@ -54,13 +53,6 @@ declare_state({
     'pen_pressure':   1.0,    # tablet pressure of the last pointer event (1.0 for a mouse)
     'pen_is_tablet':  False,
 }, persistent=('outline_timer',))
-
-
-# Kept under the old names for modules that reach into the core
-# (properties.py, paint_selected_faces_uv.py, __init__.py).
-_state = STATE
-_settings = SETTINGS
-_variable_store = build_default_variable_store()
 
 # Workspace tool ids that run this operator (Image Editor and 3D Viewport).
 TOOL_IDNAMES = frozenset({"image.pixel_painter_tool", "view3d.pixel_painter_tool"})
@@ -94,18 +86,17 @@ MANAGER.select_listeners.append(lambda ctx, tool_id: brush_service.service().on_
 def apply_active_tool_settings(context):
     """Load active tool settings (global/local aware) into runtime values."""
     mode = context.window_manager.pixel_painter_mode
-    _settings.apply_tool_runtime_settings(context, mode, force_global=is_shift_smooth_global(context))
-    _sync_variable_store(context)
+    SETTINGS.apply_tool_runtime_settings(context, mode, force_global=is_shift_smooth_global(context))
 
 
 def _sync_external_brush_size_into_tool_setting(context):
     """Capture external brush-size edits (e.g. F key) into the active tool setting."""
     raw_radius = blender_utils.get_raw_brush_image_radius(context)
-    prev = _state.get('last_observed_raw_radius')
+    prev = STATE.get('last_observed_raw_radius')
     if prev is not None and raw_radius != prev:
         mode = context.window_manager.pixel_painter_mode
-        _settings.set_tool_size(context, mode, raw_radius, force_global=is_shift_smooth_global(context))
-    _state['last_observed_raw_radius'] = raw_radius
+        SETTINGS.set_tool_size(context, mode, raw_radius, force_global=is_shift_smooth_global(context))
+    STATE['last_observed_raw_radius'] = raw_radius
 
 
 def _sync_brush_size_3d(context):
@@ -116,63 +107,34 @@ def _sync_brush_size_3d(context):
     brush on the mesh: an outside change (F drag) sets the texel radius,
     and the size is kept at the brush's on-screen radius so F starts from it.
     """
-    texel_px = _state.get('view3d_texel_px')
+    texel_px = STATE.get('view3d_texel_px')
     if not texel_px:
         return
     mode = context.window_manager.pixel_painter_mode
     force_global = is_shift_smooth_global(context)
     size = blender_utils.get_raw_brush_size(context)
-    written = _state.get('view3d_written_size')
+    written = STATE.get('view3d_written_size')
     if written is not None and size != written:
         radius = max(0, min(64, int(round(size / texel_px - 0.5))))
-        _settings.set_tool_size(context, mode, radius, force_global=force_global)
-    radius = _settings.get_tool_size(context, mode, force_global=force_global)
+        SETTINGS.set_tool_size(context, mode, radius, force_global=force_global)
+    radius = SETTINGS.get_tool_size(context, mode, force_global=force_global)
     desired = max(1, min(blender_utils.BRUSH_SIZE_MAX, int(round((radius + 0.5) * texel_px))))
     if desired != size:
         blender_utils.set_raw_brush_size(context, desired)
-    _state['view3d_written_size'] = blender_utils.get_raw_brush_size(context)
-    _state['last_observed_raw_radius'] = blender_utils.get_raw_brush_image_radius(context)
+    STATE['view3d_written_size'] = blender_utils.get_raw_brush_size(context)
+    STATE['last_observed_raw_radius'] = blender_utils.get_raw_brush_image_radius(context)
 
 
 def _restore_brush_size_2d(context):
     """After a 3D session: back to the Image Editor convention (size = radius + 1)."""
-    if _state.get('view3d_written_size') is None:
+    if STATE.get('view3d_written_size') is None:
         return
     try:
         mode = context.window_manager.pixel_painter_mode
-        radius = _settings.get_tool_size(context, mode, force_global=is_shift_smooth_global(context))
+        radius = SETTINGS.get_tool_size(context, mode, force_global=is_shift_smooth_global(context))
         blender_utils.set_raw_brush_size(context, radius + 1)
     except Exception:
         pass
-
-
-def _sync_variable_store(context):
-    mode = context.window_manager.pixel_painter_mode
-    force_global = is_shift_smooth_global(context)
-    values = {
-        'size': _settings.get_tool_size(context, mode, force_global=force_global),
-        'modifier': _settings.get_tool_modifier(context, mode, force_global=force_global),
-        'falloff': getattr(context.window_manager, falloff_property_for(mode)),
-    }
-    for name, value in values.items():
-        _variable_store.set_global(name, value)
-        _variable_store.set_tool_value(mode, name, value)
-
-
-# ---------------------------------------------------------------------------
-# Undo (kept for external callers; see core/history.py)
-# ---------------------------------------------------------------------------
-
-def _undo_push(img):
-    history.begin(img)
-
-
-def _undo_commit(img, message="Pixel Paint"):
-    return history.commit(img, message)
-
-
-def _undo_clear():
-    history.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +144,7 @@ def _undo_clear():
 def _in_session_area(ctx):
     """Draw handlers are per editor *type*: only draw in the editor the session runs in."""
     area = getattr(ctx, 'area', None)
-    return area is not None and area.as_pointer() == _state.get('session_area')
+    return area is not None and area.as_pointer() == STATE.get('session_area')
 
 
 def _register_draw_handler(space, context):
@@ -196,17 +158,17 @@ def _register_draw_handler(space, context):
             main_cursor = MANAGER.secondary_tool(tctx) is None
             if raycast.is_view3d(ctx):
                 if main_cursor:
-                    cursor_overlays.draw_view3d_offmesh_cursor(ctx, _state)
+                    cursor_overlays.draw_view3d_offmesh_cursor(ctx, STATE)
             else:
                 mask_overlay.draw_2d(ctx, tctx.v2d, tctx.image)
                 icon_mode.tick(ctx)                         # a brush icon being drawn: copy it back
                 icon_mode.draw_frame(ctx, tctx.image)       # ... and the yellow frame
-                element_outline.draw_2d(ctx, tctx.v2d, tctx.image, _state)
+                element_outline.draw_2d(ctx, tctx.v2d, tctx.image, STATE)
                 wm = ctx.window_manager
                 if wm.pixel_painter_grid_show:
                     draw_gridoverlay.draw_pixel_grid_overlay(ctx, wm.pixel_painter_grid_opacity)
                 if main_cursor:
-                    brush_outline.draw_brush_outline(ctx, _state)
+                    brush_outline.draw_brush_outline(ctx, STATE)
             MANAGER.draw(tctx)
         except Exception:
             traceback.print_exc()
@@ -218,14 +180,14 @@ def _register_draw_handler(space, context):
                 if wm.pixel_painter_grid_show:
                     draw_gridoverlay.draw_pixel_grid_overlay_3d(ctx, image, wm.pixel_painter_grid_opacity)
                 mask_overlay.draw_3d(ctx, image)
-                element_outline.draw_3d(ctx, _state)
+                element_outline.draw_3d(ctx, STATE)
                 if MANAGER.secondary_tool(ToolContext(ctx, MANAGER)) is None:
-                    overlays_view3d.draw_brush_outline_3d(ctx, _state)
+                    overlays_view3d.draw_brush_outline_3d(ctx, STATE)
         except Exception:
             traceback.print_exc()
 
     draw_handler.register_draw_handler(
-        _state, space, context, _callback,
+        STATE, space, context, _callback,
         view_callback=_view_callback if space.type == 'VIEW_3D' else None)
 
 
@@ -280,14 +242,14 @@ def _end_session():
         pass
     _restore_builtin_brush_overlay()
     _restore_brush_size_2d(bpy.context)
-    timer = _state.get('outline_timer')
+    timer = STATE.get('outline_timer')
     if timer is not None:
         try:
             bpy.context.window_manager.event_timer_remove(timer)
         except Exception:
             pass
-        _state['outline_timer'] = None
-    draw_handler.remove_draw_handler(_state)
+        STATE['outline_timer'] = None
+    draw_handler.remove_draw_handler(STATE)
     reset_session()
 
 
@@ -337,7 +299,7 @@ def set_active_tool(context, tool_id):
     """
     context.window_manager.pixel_painter_mode = tool_id
     if TOOLS.get(tool_id).usable_as_line_tip:
-        _state['last_shape'] = tool_id
+        STATE['last_shape'] = tool_id
     apply_active_tool_settings(context)
 
 
@@ -432,7 +394,7 @@ class PixelPainterOperator(Operator):
     def _set_modal_cursor(self, context):
         # State 'cursor_hidden': a UI element drawing its own pointer (e.g. the pen menu's
         # falloff field while dragged) hides the OS cursor.
-        kind = 'NONE' if _state.get('cursor_hidden') else 'CROSSHAIR'
+        kind = 'NONE' if STATE.get('cursor_hidden') else 'CROSSHAIR'
         if getattr(self, '_cursor_is_custom', False) and getattr(self, '_cursor_kind', None) == kind:
             return
         try:
@@ -463,13 +425,13 @@ class PixelPainterOperator(Operator):
             _end_session()
 
     def _owns_session(self):
-        return bool(_state.get('running')) and getattr(self, '_token', None) == _state.get('session_token')
+        return bool(STATE.get('running')) and getattr(self, '_token', None) == STATE.get('session_token')
 
     def _cursor_lost(self, ctx):
         """Cursor left the window/image: abort strokes and forget the hovered pixel."""
         MANAGER.interrupt(ctx)
-        _state['current_cx'] = None
-        _state['current_cy'] = None
+        STATE['current_cx'] = None
+        STATE['current_cy'] = None
         ctx.redraw()
         return {'PASS_THROUGH'}
 
@@ -490,7 +452,7 @@ class PixelPainterOperator(Operator):
             if ev.type == 'MOUSEMOVE':
                 if not self._cursor_over_image(ctx, ev):
                     return self._cursor_lost(ctx)
-            elif _state['current_cx'] is None and not self._cursor_over_image(ctx, ev):
+            elif STATE['current_cx'] is None and not self._cursor_over_image(ctx, ev):
                 return {'PASS_THROUGH'}  # no commands while the cursor is off the image
             ctx.update_cursor(ev)
 
@@ -514,7 +476,7 @@ class PixelPainterOperator(Operator):
         globals are the old load's -- end that old session (its draw handler,
         tool manager, timer) before leaving.
         """
-        same_state = getattr(self, '_state_ref', None) is _state
+        same_state = getattr(self, '_state_ref', None) is STATE
         if same_state and getattr(self, '_generation', None) == current_generation():
             return False
         if same_state and self._owns_session():
@@ -575,8 +537,8 @@ class PixelPainterOperator(Operator):
 
         # The tool keymap fires on every LMB press; a second modal instance
         # in the same editor would reset the state mid-stroke.
-        if _state['running']:
-            if _state.get('session_area') == context.area.as_pointer():
+        if STATE['running']:
+            if STATE.get('session_area') == context.area.as_pointer():
                 return {'CANCELLED'}
             _end_session()  # started in another editor: take the session over
 
@@ -590,14 +552,14 @@ class PixelPainterOperator(Operator):
         reset_session()
         _session_counter += 1
         self._token = _session_counter
-        self._state_ref = _state
+        self._state_ref = STATE
         self._generation = current_generation()
-        _state['session_token'] = self._token
-        _state['session_area'] = context.area.as_pointer()
-        _state['running'] = True
-        _state['cursor_hidden'] = False
-        _state['outline_anim_start'] = time.perf_counter()
-        _state['last_observed_raw_radius'] = blender_utils.get_raw_brush_image_radius(context)
+        STATE['session_token'] = self._token
+        STATE['session_area'] = context.area.as_pointer()
+        STATE['running'] = True
+        STATE['cursor_hidden'] = False
+        STATE['outline_anim_start'] = time.perf_counter()
+        STATE['last_observed_raw_radius'] = blender_utils.get_raw_brush_image_radius(context)
         self._set_modal_cursor(context)
         _disable_builtin_brush_overlay(context)
 
@@ -614,7 +576,7 @@ class PixelPainterOperator(Operator):
             MANAGER.dispatch(ctx, ev)
 
         _register_draw_handler(context.space_data, context)
-        _state['outline_timer'] = context.window_manager.event_timer_add(1.0 / 60.0, window=context.window)
+        STATE['outline_timer'] = context.window_manager.event_timer_add(1.0 / 60.0, window=context.window)
         context.window_manager.modal_handler_add(self)
         return {'RUNNING_MODAL'}
 

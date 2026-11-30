@@ -315,38 +315,55 @@ class StrokeTool(ToolBase):
         return stroke_path.pixel_path(ctx.context, start, end, img) or [(cx, cy)]
 
     def paint(self, ctx):
-        """Build the :class:`DrawEnvironment` and run one :meth:`on_draw` step."""
+        """Build the :class:`DrawEnvironment` and run one :meth:`on_draw` step: the spacing,
+        the stroke modifiers and the jitter decide where (and how) it stamps."""
+        if not self._can_paint(ctx):
+            return
         state = ctx.state
-        cx, cy = ctx.cursor
-        if cx is None:
+        env, spacing_value = self._build_env(ctx)
+        if state['last_paint_cx'] is None:          # a stroke's first step: the tool prepares its caches
+            self._stroke_region = None
+            self.on_stroke_begin(env)
+        if self.respects_pixel_spacing and not self._apply_spacing(ctx, env, spacing_value):
             return
-        img = ctx.image
-        if img is None:
-            return
-        w, h = img.size
-        if w == 0 or h == 0:
-            return
-        if not layers.check_paintable(img):   # a locked / hidden layer
-            return
+        mods, distances = self._stroke_modifiers(ctx, env)
+        if self.respects_pixel_spacing:
+            distances = self._apply_jitter(ctx, env, distances)
+        self._draw_step(ctx, env, mods, distances)
 
-        context, settings, wm = ctx.context, ctx.settings, ctx.wm
-        mode = self.tool_id
-        force_global = ctx.force_global
-        button = 'RMB' if state.get('use_secondary') else 'LMB'
-        strength = settings.get_tool_strength(context, mode, force_global=force_global, button=button)
-        modifier = settings.get_tool_modifier(context, mode, force_global=force_global, button=button)
-        alpha_opacity = settings.get_tool_alpha(context, mode, force_global=force_global, button=button)
+    @staticmethod
+    def _can_paint(ctx):
+        """A pixel under the cursor, on an image with pixels that is not locked / hidden."""
+        img = ctx.image
+        if ctx.cursor[0] is None or img is None:
+            return False
+        w, h = img.size
+        return w != 0 and h != 0 and layers.check_paintable(img)
+
+    def _brush_values(self, ctx):
+        """``(radius, strength, alpha, modifier)`` of the button painting, pen pressure applied."""
+        context, settings, mode, force_global = ctx.context, ctx.settings, self.tool_id, ctx.force_global
+        button = 'RMB' if ctx.state.get('use_secondary') else 'LMB'
         radius = settings.get_tool_size(context, mode, force_global=force_global)
+        strength = settings.get_tool_strength(context, mode, force_global=force_global, button=button)
+        alpha = settings.get_tool_alpha(context, mode, force_global=force_global, button=button)
+        modifier = settings.get_tool_modifier(context, mode, force_global=force_global, button=button)
+        # Apply the button-specific modifier so tools reading wm.pixel_painter_modifier see it.
+        set_if_changed(ctx.wm, 'pixel_painter_modifier', float(modifier))
+        if self.uses_pen_pressure:
+            radius, strength, alpha, modifier = pen_pressure.from_settings(
+                settings.pressure_settings(context, mode), ctx.state).apply(radius, strength, alpha, modifier)
+        return radius, strength, alpha, modifier
+
+    def _build_env(self, ctx):
+        """The step's :class:`DrawEnvironment` and the spacing value of its mode."""
+        state, context, settings, wm, img = ctx.state, ctx.context, ctx.settings, ctx.wm, ctx.image
+        cx, cy = ctx.cursor
+        mode = self.tool_id
+        radius, strength, alpha, modifier = self._brush_values(ctx)
         spacing, spacing_value = settings.get_tool_spacing(context, mode)
-        constant = settings.get_tool_spacing_constant(context, mode)
         if not self.respects_pixel_spacing and spacing == 'TIME':
             spacing = 'FREE'     # tools that stamp on release (Line) ignore the timing
-        # Apply the button-specific modifier so tools reading wm.pixel_painter_modifier see it.
-        set_if_changed(wm, 'pixel_painter_modifier', float(modifier))
-        if self.uses_pen_pressure:
-            radius, strength, alpha_opacity, modifier = pen_pressure.from_settings(
-                settings.pressure_settings(context, mode), state).apply(
-                radius, strength, alpha_opacity, modifier)
         env = DrawEnvironment(
             context=context,
             state=state,
@@ -355,11 +372,11 @@ class StrokeTool(ToolBase):
             color=self._brush_color(ctx),
             blend=blender_utils.get_brush_blend_mode(context),
             opacity=strength,
-            alpha_opacity=alpha_opacity,
+            alpha_opacity=alpha,
             protect_transparent=getattr(wm, 'pixel_painter_protect_transparent', False),
             radius=radius,
             spacing=spacing,
-            constant=constant,
+            constant=settings.get_tool_spacing_constant(context, mode),
             wm=wm,
             cursor_x=cx,
             cursor_y=cy,
@@ -369,108 +386,121 @@ class StrokeTool(ToolBase):
             curve_sampler_factory=settings.get_falloff_curve_sampler,
             modifier=modifier,
         )
-        if ctx.is_3d and not ctx.edge_mode:
+        if ctx.edge_mode:
+            self._attach_edge_mode(ctx, env)
+        elif ctx.is_3d:
             islands = v3d_islands.island_map(context, img)
             if islands is not None:
                 env.islands = v3d_islands.IslandClip(islands, (cx, cy), state.get('view3d_hit_tri'))
-        if ctx.edge_mode:
-            env.edge_mode = True
-            tile = state.get('view3d_uv_tile') or (0, 0)
-            hit_tri = state.get('view3d_hit_tri')
-            env.expand_stamp = lambda x, y, pixels, weights: footprint.edge_expand(
-                context, img, x, y, pixels, weights, tile,
-                prefer_tri=hit_tri if (x, y) == (cx, cy) else None)
-            env.edge_patch = lambda x, y, pixels, pad: patch.edge_patch(
-                context, img, x, y, pixels, pad, tile,
-                prefer_tri=hit_tri if (x, y) == (cx, cy) else None)
+        return env, spacing_value
 
-        # First draw call of a stroke: let the tool prepare its caches.
-        if state['last_paint_cx'] is None:
-            self._stroke_region = None
-            self.on_stroke_begin(env)
+    @staticmethod
+    def _attach_edge_mode(ctx, env):
+        """3D Edge mode: stamps continue over mesh edges onto the connected faces."""
+        context, img, state = ctx.context, ctx.image, ctx.state
+        cursor = tuple(ctx.cursor)
+        tile = state.get('view3d_uv_tile') or (0, 0)
+        hit_tri = state.get('view3d_hit_tri')
+        prefer = lambda x, y: hit_tri if (x, y) == cursor else None
+        env.edge_mode = True
+        env.expand_stamp = lambda x, y, pixels, weights: footprint.edge_expand(
+            context, img, x, y, pixels, weights, tile, prefer_tri=prefer(x, y))
+        env.edge_patch = lambda x, y, pixels, pad: patch.edge_patch(
+            context, img, x, y, pixels, pad, tile, prefer_tri=prefer(x, y))
 
-        # Constant Distance spacing: skip if the cursor hasn't moved to a new pixel.
-        if (constant and spacing == 'FREE'
-                and self.respects_pixel_spacing
-                and cx == state['last_paint_cx']
-                and cy == state['last_paint_cy']):
-            return
+    @staticmethod
+    def _apply_spacing(ctx, env, spacing_value):
+        """Where this step stamps by the spacing (model/spacing.py). False: nothing is due."""
+        state = ctx.state
+        cx, cy = ctx.cursor
+        last = None if state['last_paint_cx'] is None else (state['last_paint_cx'], state['last_paint_cy'])
+        if env.constant and env.spacing == 'FREE' and last == (cx, cy):
+            return False         # Constant Distance: the cursor has not reached a new pixel
+        if env.spacing == 'TIME':
+            # The stamps due (on_tick), along the way from the last stamp to the cursor;
+            # the press stamps once and starts the clock.
+            count = state.pop('spacing_due', None)
+            if count is None:
+                count = 1
+                state['spacing_last_time'] = time.perf_counter()
+            path = spacing_model.time_path(None if ctx.is_3d else last, (cx, cy), count)
+            env.interpolation_steps = lambda: list(path)
+        elif spacing_value > 1:
+            # Distance > 1: only every N px along the path stamps (Constant: path pixels walked).
+            stamps, state['spacing_carry'] = spacing_model.thin(
+                spacing_model.thin_metric(env.constant), env.interpolation_steps(), last,
+                state.get('spacing_carry', 0.0), spacing_value)
+            if not stamps:
+                env.mark_painted()      # nothing due yet: the path goes on from here
+                return False
+            env.interpolation_steps = lambda: list(stamps)
+        return True
 
-        if self.respects_pixel_spacing:
-            if spacing == 'TIME':
-                # The stamps due (on_tick), along the way from the last stamp to the cursor;
-                # the press stamps once and starts the clock.
-                count = state.pop('spacing_due', None)
-                if count is None:
-                    count = 1
-                    state['spacing_last_time'] = time.perf_counter()
-                start = None if state['last_paint_cx'] is None or ctx.is_3d \
-                    else (state['last_paint_cx'], state['last_paint_cy'])
-                path = spacing_model.time_path(start, (cx, cy), count)
-                env.interpolation_steps = lambda: list(path)
-            elif spacing_value > 1:
-                # Distance > 1: only every N px along the path stamps (Constant: path pixels walked).
-                start = None if state['last_paint_cx'] is None else (state['last_paint_cx'], state['last_paint_cy'])
-                stamps, state['spacing_carry'] = spacing_model.thin(
-                    spacing_model.thin_metric(constant), env.interpolation_steps(), start, state.get('spacing_carry', 0.0), spacing_value)
-                if not stamps:
-                    env.mark_painted()      # nothing due yet: the path goes on from here
-                    return
-                env.interpolation_steps = lambda: list(stamps)
-        # Modifiers (model/modifiers.py): scaled by the tool's Modifier value (the general
-        # spacing above is not). The stroke distance of every stamp, before jitter moves it.
-        mods = None
-        if self.supports_modifiers and self.respects_pixel_spacing:
-            try:
-                mods = settings.get_modifiers(context, modifier, settings.get_brush_rgb(context),
-                                              settings.get_brush_secondary_rgb(context), state, mode)
-            except Exception:
-                mods = None
-            if mods is not None and not mods.active:
-                mods = None
-        distances = None
-        if mods is not None:
-            planned = list(env.interpolation_steps())      # computed once (3D: a screen-space walk)
-            env.interpolation_steps = lambda: list(planned)
-            before = state.get('modifier_distance', 0.0)
-            distances, state['modifier_distance'] = modifier_model.stamp_distances(
-                planned, state.get('modifier_last'), before)
-            if planned:
-                state['modifier_last'] = planned[-1]
-            # By Speed: the running speed from the distance painted since the last step.
-            now = time.perf_counter()
-            last = state.get('mod_speed_time')
-            if last is not None:
-                state['mod_speed'] = modifier_model.measure_speed(state.get('mod_speed'),
-                                                                  state['modifier_distance'] - before, now - last)
-            state['mod_speed_time'] = now
-            mods.speed_value = state.get('mod_speed') or 0.0
-        if self.respects_pixel_spacing:
-            # Jitter: every stamp lands at random near its place on the path (model/jitter.py);
-            # its radius scaled by the Modifier value like every modifier.
-            jitter = settings.get_tool_jitter(context, mode)
-            if self.supports_modifiers and not settings.get_tool_mod_value(context, mode, 'mod_jit_place'):
+    def _stroke_modifiers(self, ctx, env):
+        """The stroke modifiers of this step (model/modifiers.py; scaled by the tool's Modifier
+        value, the general spacing is not) and the stroke distance of every stamp, before
+        jitter moves it -- ``(None, None)`` while none is on."""
+        if not (self.supports_modifiers and self.respects_pixel_spacing):
+            return None, None
+        state, context, settings = ctx.state, ctx.context, ctx.settings
+        try:
+            mods = settings.get_modifiers(context, env.modifier, settings.get_brush_rgb(context),
+                                          settings.get_brush_secondary_rgb(context), state, self.tool_id)
+        except Exception:
+            mods = None
+        if mods is None or not mods.active:
+            return None, None
+        planned = list(env.interpolation_steps())      # computed once (3D: a screen-space walk)
+        env.interpolation_steps = lambda: list(planned)
+        before = state.get('modifier_distance', 0.0)
+        distances, state['modifier_distance'] = modifier_model.stamp_distances(
+            planned, state.get('modifier_last'), before)
+        if planned:
+            state['modifier_last'] = planned[-1]
+        # By Speed: the running speed from the distance painted since the last step.
+        now = time.perf_counter()
+        last = state.get('mod_speed_time')
+        if last is not None:
+            state['mod_speed'] = modifier_model.measure_speed(state.get('mod_speed'),
+                                                              state['modifier_distance'] - before, now - last)
+        state['mod_speed_time'] = now
+        mods.speed_value = state.get('mod_speed') or 0.0
+        return mods, distances
+
+    def _apply_jitter(self, ctx, env, distances):
+        """Jitter: every stamp lands at random near its place on the path (model/jitter.py),
+        the radius scaled by the Modifier value like every modifier; Scatter repeats each stamp.
+        Returns ``distances`` (repeated with the stamps)."""
+        context, settings, mode = ctx.context, ctx.settings, self.tool_id
+        jitter = settings.get_tool_jitter(context, mode)
+        scatter = 1
+        if self.supports_modifiers:
+            if not settings.get_tool_mod_value(context, mode, 'mod_jit_place'):
                 jitter = 0                  # the place jitter switched off (Modifiers > Jitter)
-            if jitter > 0 and self.supports_modifiers:
-                jitter = int(round(jitter * max(0.0, min(1.0, modifier))))
-            scatter = int(settings.get_tool_mod_value(context, mode, 'mod_scatter') or 1) \
-                if self.supports_modifiers else 1
-            if jitter > 0 and scatter > 1:
-                # Scatter: every stamp several times, each jittered on its own.
-                many = [p for p in env.interpolation_steps() for _k in range(scatter)]
-                env.interpolation_steps = lambda: list(many)
-                if distances is not None:
-                    distances = [d for d in distances for _k in range(scatter)]
-            if jitter > 0:
-                jittered = jitter_model.jitter_steps(env.interpolation_steps(), jitter,
-                                                     settings.get_jitter_curve(context), w, h)
-                env.interpolation_steps = lambda: list(jittered)
+            elif jitter > 0:
+                jitter = int(round(jitter * max(0.0, min(1.0, env.modifier))))
+            scatter = int(settings.get_tool_mod_value(context, mode, 'mod_scatter') or 1)
+        if jitter <= 0:
+            return distances
+        if scatter > 1:
+            many = [p for p in env.interpolation_steps() for _k in range(scatter)]
+            env.interpolation_steps = lambda: list(many)
+            if distances is not None:
+                distances = [d for d in distances for _k in range(scatter)]
+        w, h = ctx.image.size
+        jittered = jitter_model.jitter_steps(env.interpolation_steps(), jitter, settings.get_jitter_curve(context),
+                                             w, h)
+        env.interpolation_steps = lambda: list(jittered)
+        return distances
 
-        # Paint mask: protected pixels are put back after the draw step (every tool alike),
-        # only inside the region the step can have written (tools/mask/guard.py).
-        # The step's writes are uploaded once, after the mask (utils/pixel_io.py).
+    def _draw_step(self, ctx, env, mods, distances):
+        """Run :meth:`on_draw`: once, once per timed stamp, or (modifiers) once per stamp with
+        its own look. The paint mask puts protected pixels back after the step (every tool
+        alike), only inside the region the step can have written (tools/mask/guard.py); the
+        writes are uploaded once, after the mask (utils/pixel_io.py)."""
+        state, img = ctx.state, ctx.image
         with pixel_io.deferred(img):
-            allowed = mask_data.allowed(context, img)
+            allowed = mask_data.allowed(ctx.context, img)
             steps = _memoize_steps(env)
             if allowed is not None:
                 mask_guard.GUARD.before_step(img)
@@ -490,7 +520,7 @@ class StrokeTool(ToolBase):
                         pixel_color=_edge_colors(look.edge, stamp, radius), pixel_keep=keep))
                 state['mod_painted'] = True
                 env.mark_painted()
-            elif spacing == 'TIME' and self.respects_pixel_spacing:
+            elif env.spacing == 'TIME' and self.respects_pixel_spacing:
                 # Each timed stamp builds up on the ones before (a draw step keeps only the
                 # strongest weight per pixel): one on_draw per stamp, one upload for all.
                 for stamp in steps():

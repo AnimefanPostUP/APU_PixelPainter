@@ -13,7 +13,7 @@ from ..widgets.color import ColorCorner, GradientSlider, PaletteSlot, Swatch, Te
 from ..widgets.falloff_field import FalloffField
 from ..widgets.grid_corner import GridCorner
 from ..icons.menu import captioned, paint_alpha_lock, paint_arrow, paint_color_wheel, paint_curve, paint_gear, paint_mask_menu, paint_save, paint_swap, paint_target_picker, paint_view, paint_windows
-from ..metrics import BOTTOM_LEFT_ARC, BOTTOM_LEFT_RING, ALPHA_LOCK_ARC, ALPHA_LOCK_RING, CONSTANT_ARC, CONSTANT_RING, BRUSH_MODE_RING, HISTORY_RING, PALETTE_DIVIDER, PALETTE_INNER, SLIDER_OUTER, JITTER_ARC, JITTER_WEIGHTS, TINT_JITTER, SPACING_ARC, SPACING_RING, SPACING_WEIGHTS, FALLOFF_FIELD_GAIN, CAPSULE_ROUND, COLORS_ARC, COLORS_WEIGHTS, COLOR_CORNER_INNER, COLOR_ROUND, COLOR_WHEEL_ARC, CORNER_INNER, BLEND_DROP_ANGLE, BLEND_DROP_RADIUS, DROP_FILLET, DROP_TOP, PALETTES_DROP_ANGLE, PALETTES_DROP_RADIUS, PALETTES_DROP_TOP, CUSTOM_TINT_AMOUNT, DIAL_GAP, FALLOFF_FIELD_ARC, FALLOFF_SPLIT, FAVORITES_ARC, FAVORITE_FONT, GROUP_GAP, HISTORY_ARC, HISTORY_BAND_ARC, HISTORY_DEPTH, INNER_RING, MAX_SIZE, OUTER_RING, PALETTE_ROWS, SIZE_RADIUS, SIZE_STEP_PX, SLIDERS, SLIDER_ARC, SQUARE_HALF, SWAP_DEPTH, TINT_CUSTOM, TINT_EXTRAS, TINT_FALLOFF, TINT_GRID, TINT_HISTORY, TINT_MASK, TINT_SPACING, TINT_ALPHA_LOCK, TINT_SAVE, TINT_TOOLS, TINT_VIEW, TINT_WINDOWS, TOOL_ARC, WINDOW_RING, WINDOW_RING_COVER, WINDOW_RING_START, INNER_FILL, TINT_BRUSHES, TINT_BACKUP, WINDOW_OUTER_RING, WINDOW_OUTER_START, WINDOW_OUTER_STEP, TINT_LAYERS, WINDOW_LAYERS_START, WINDOW_BRUSHLIB_START
+from ..metrics import BOTTOM_LEFT_ARC, BOTTOM_LEFT_RING, ALPHA_LOCK_ARC, ALPHA_LOCK_RING, CONSTANT_ARC, CONSTANT_RING, BRUSH_MODE_RING, HISTORY_RING, PALETTE_DIVIDER, PALETTE_INNER, SLIDER_OUTER, JITTER_ARC, JITTER_WEIGHTS, TINT_JITTER, SPACING_ARC, SPACING_RING, SPACING_WEIGHTS, FALLOFF_FIELD_GAIN, CAPSULE_ROUND, COLORS_ARC, COLORS_WEIGHTS, COLOR_CORNER_INNER, COLOR_ROUND, COLOR_WHEEL_ARC, CORNER_INNER, BLEND_DROP_ANGLE, BLEND_DROP_RADIUS, DROP_FILLET, DROP_TOP, PALETTES_DROP_ANGLE, PALETTES_DROP_RADIUS, PALETTES_DROP_TOP, CUSTOM_TINT_AMOUNT, DIAL_GAP, FALLOFF_FIELD_ARC, FALLOFF_SPLIT, FAVORITES_ARC, FAVORITE_FONT, GROUP_GAP, HISTORY_ARC, HISTORY_BAND_ARC, HISTORY_DEPTH, INNER_RING, MAX_SIZE, OUTER_RING, PALETTE_ROWS, SIZE_RADIUS, SIZE_STEP_PX, SLIDERS, SLIDER_ARC, SQUARE_HALF, SWAP_DEPTH, TINT_CUSTOM, TINT_FALLOFF, TINT_GRID, TINT_HISTORY, TINT_MASK, TINT_SPACING, TINT_ALPHA_LOCK, TINT_SAVE, TINT_TOOLS, TINT_VIEW, TINT_WINDOWS, TOOL_ARC, WINDOW_RING, WINDOW_RING_COVER, WINDOW_RING_START, INNER_FILL, TINT_BRUSHES, TINT_BACKUP, WINDOW_OUTER_RING, WINDOW_OUTER_START, WINDOW_OUTER_STEP, TINT_LAYERS, WINDOW_LAYERS_START, WINDOW_BRUSHLIB_START
 from ..widgets.window_ring import WindowRing
 from ..widgets.tool_slots import ToolSlot
 from ..widgets.spacing import JitterSlider, SpacingConstantButton, SpacingModeButton, SpacingSlider, paint_jitter
@@ -189,8 +189,6 @@ class DialControls:
         self.spacing_mode_button = spacing_mode
         _add_capsule(dial, [spacing_mode, self.spacing_slider], *SPACING_RING, *SPACING_ARC,
                      round=CAPSULE_ROUND, weights=SPACING_WEIGHTS, tint=TINT_SPACING)
-        for seg in (spacing_mode, self.spacing_slider):
-            seg.half = BRUSH_MODE_RING[1]   # the dial's measure: no larger than before
         # Bottom right, below the spacing: the jitter -- on the left the button opening the
         # Modifiers window (Jitter, its distribution, color jitter ...), the radius on the right.
         self.jitter_slider = JitterSlider(a, key='JITTER_VALUE', fill_color=(*TINT_JITTER, 1.0),
@@ -200,7 +198,7 @@ class DialControls:
                                    on_click=lambda: self.toggle_window('modifiers'))   # the Jitter lives there
         _add_capsule(dial, [jitter_curve, self.jitter_slider], *SPACING_RING, *JITTER_ARC, round=CAPSULE_ROUND,
                      weights=JITTER_WEIGHTS, tint=TINT_JITTER)
-        for seg in (jitter_curve, self.jitter_slider):
+        for seg in (spacing_mode, self.spacing_slider, jitter_curve, self.jitter_slider):
             seg.half = BRUSH_MODE_RING[1]   # the dial's measure: no larger than before
         # Top left along the circle: the gradient primary (left) -> secondary (top).
         self.gradient_slider = GradientSlider("Tertiary", key='GRADIENT', colors=a.colors, value=a.tertiary_t,
@@ -268,55 +266,46 @@ class DialControls:
         self.windows_button = windows
         self.save_button = save          # the save report pops up beside it (Readouts)
 
-        # The Windows popup ring (added last: over everything else of the dial).
+        self._add_window_ring(dial)   # added last: over everything else of the dial
+
+    def _add_window_ring(self, dial):
+        """The Windows popup ring: an entry per window (a tap opens / closes it)."""
+        a = self.actions
+
+        def entry(label, key, painter, tint, window):
+            return RingSegment(label, key=key, painter=painter, tint=tint,
+                               selected=lambda: a.panel_open(window),
+                               on_click=self._flyout_action(lambda: self.toggle_window(window)))
+
         self.window_ring = dial.add(WindowRing(*WINDOW_RING, cover=WINDOW_RING_COVER, key='WINDOW_RING'))
         self.window_ring.add_entries(dial, [
-            RingSegment("Settings", key='RING_SETTINGS', painter=captioned(paint_gear, "Settings"),
-                        tint=TINT_WINDOWS, selected=lambda: a.panel_open('settings'),
-                        on_click=self._flyout_action(lambda: self.toggle_window('settings'))),
-            RingSegment("Mask", key='RING_MASK', painter=paint_mask_menu(a.mask_enabled), tint=TINT_MASK,
-                        selected=lambda: a.panel_open('mask'),
-                        on_click=self._flyout_action(lambda: self.toggle_window('mask'))),
-            RingSegment("View", key='RING_VIEW', painter=paint_view, tint=TINT_VIEW,
-                        selected=lambda: a.panel_open('view'),
-                        on_click=self._flyout_action(lambda: self.toggle_window('view'))),
+            entry("Settings", 'RING_SETTINGS', captioned(paint_gear, "Settings"), TINT_WINDOWS, 'settings'),
+            entry("Mask", 'RING_MASK', paint_mask_menu(a.mask_enabled), TINT_MASK, 'mask'),
+            entry("View", 'RING_VIEW', paint_view, TINT_VIEW, 'view'),
             RingSegment("Color", key='RING_COLOR', painter=captioned(paint_color_wheel(a.pen_rgb), "Color"),
                         tint=TINT_WINDOWS, selected=a.color_panel_open,
                         on_click=self._flyout_action(a.toggle_color_panel)),
-            RingSegment("Palettes", key='RING_PALETTES', painter=captioned(paint_library, "Palettes"),
-                        tint=TINT_WINDOWS, selected=lambda: a.panel_open('library'),
-                        on_click=self._flyout_action(lambda: self.toggle_window('library'))),
-            RingSegment("Special", key='RING_BRUSHES', painter=paint_brushes_menu(a.colors), tint=TINT_BRUSHES,
-                        selected=lambda: a.panel_open('brushes'),
-                        on_click=self._flyout_action(lambda: self.toggle_window('brushes'))),
+            entry("Palettes", 'RING_PALETTES', captioned(paint_library, "Palettes"), TINT_WINDOWS, 'library'),
+            entry("Special", 'RING_BRUSHES', paint_brushes_menu(a.colors), TINT_BRUSHES, 'brushes'),
         ], WINDOW_RING_START)
-        # Its outer ring: Tool Settings outside Special, Backup outside Settings.
-        self.window_ring.add_outer_entries(dial, [
-            RingSegment("Tool Settings", key='RING_TOOLSETTINGS', painter=captioned(paint_tool_settings, "Tool"),
-                        tint=TINT_TOOL_SETTINGS, selected=lambda: a.panel_open('toolsettings'),
-                        on_click=self._flyout_action(lambda: self.toggle_window('toolsettings'))),
-            RingSegment("Backup", key='RING_BACKUP', painter=captioned(paint_backup, "Backup"), tint=TINT_BACKUP,
-                        selected=lambda: a.panel_open('backup'),
-                        on_click=self._flyout_action(lambda: self.toggle_window('backup'))),
-        ], *WINDOW_OUTER_RING, WINDOW_OUTER_START, WINDOW_OUTER_STEP)
-        # ... and Layers outside Palettes.
-        self.window_ring.add_outer_entries(dial, [
-            RingSegment("Layers", key='RING_LAYERS', painter=captioned(paint_layers, "Layers"), tint=TINT_LAYERS,
-                        selected=lambda: a.panel_open('layers'),
-                        on_click=self._flyout_action(lambda: self.toggle_window('layers'))),
-        ], *WINDOW_OUTER_RING, WINDOW_LAYERS_START, WINDOW_OUTER_STEP)
-        # ... Animation outside Mask ...
-        self.window_ring.add_outer_entries(dial, [
-            RingSegment("Animation", key='RING_ANIMATION', painter=captioned(paint_animation, "Animation"),
-                        tint=TINT_ANIMATION, selected=lambda: a.panel_open('animation'),
-                        on_click=self._flyout_action(lambda: self.toggle_window('animation'))),
-        ], *WINDOW_OUTER_RING, WINDOW_ANIMATION_START, WINDOW_OUTER_STEP)
-        # ... and Brushes (the custom brushes) outside Color.
-        self.window_ring.add_outer_entries(dial, [
-            RingSegment("Brushes", key='RING_BRUSHLIB', painter=captioned(icon_brush, "Brushes"), tint=TINT_TOOLS,
-                        selected=lambda: a.panel_open('brushlib'),
-                        on_click=self._flyout_action(lambda: self.toggle_window('brushlib'))),
-        ], *WINDOW_OUTER_RING, WINDOW_BRUSHLIB_START, WINDOW_OUTER_STEP)
+        # Its outer ring, each run starting outside an inner entry: Tool Settings outside Special,
+        # Backup outside Settings; Layers outside Palettes; Animation outside Mask; Brushes (the
+        # custom brushes) outside Color.
+        outer = (
+            (WINDOW_OUTER_START, [
+                entry("Tool Settings", 'RING_TOOLSETTINGS', captioned(paint_tool_settings, "Tool"),
+                      TINT_TOOL_SETTINGS, 'toolsettings'),
+                entry("Backup", 'RING_BACKUP', captioned(paint_backup, "Backup"), TINT_BACKUP, 'backup')]),
+            (WINDOW_LAYERS_START, [
+                entry("Layers", 'RING_LAYERS', captioned(paint_layers, "Layers"), TINT_LAYERS, 'layers')]),
+            (WINDOW_ANIMATION_START, [
+                entry("Animation", 'RING_ANIMATION', captioned(paint_animation, "Animation"), TINT_ANIMATION,
+                      'animation')]),
+            (WINDOW_BRUSHLIB_START, [
+                entry("Brushes", 'RING_BRUSHLIB', captioned(icon_brush, "Brushes"), TINT_TOOLS, 'brushlib')]),
+        )
+        for start, entries in outer:
+            self.window_ring.add_outer_entries(dial, entries, *WINDOW_OUTER_RING, start, WINDOW_OUTER_STEP)
 
     def _history(self, index):
         colors = self.actions.color_history()

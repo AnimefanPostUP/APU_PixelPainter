@@ -3,9 +3,7 @@
 No Blender dependency.
 """
 
-
-def clamp01(t):
-    return 0.0 if t < 0.0 else 1.0 if t > 1.0 else t
+from .geometry import clamp01
 
 
 def ease_in_out(t):

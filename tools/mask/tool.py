@@ -8,6 +8,7 @@ from ...core.framework import Shortcut, ToolFrame
 from ...core.view3d import elements
 from ...overlays import element_outline
 from ...overlays.cursor import draw_pick_cursor
+from ...utils.blender_utils import redraw_editors
 from .. import pickers
 from .data import active, element_at, is_chosen, refresh, selection, set_chosen
 from .overlay import draw_edit_frame, draw_hint
@@ -16,16 +17,6 @@ from .overlay import draw_edit_frame, draw_hint
 # ---------------------------------------------------------------------------
 # Picking tool
 # ---------------------------------------------------------------------------
-
-def redraw_editors(context):
-    try:
-        for window in context.window_manager.windows:
-            for area in window.screen.areas:
-                if area.type in {'IMAGE_EDITOR', 'VIEW_3D'}:
-                    area.tag_redraw()
-    except Exception:
-        pass
-
 
 HOVER_COLOR = (1.0, 0.55, 0.15, 1.0)   # the edit frame's orange (ui/viewport_frame.MASK_EDIT_COLOR)
 

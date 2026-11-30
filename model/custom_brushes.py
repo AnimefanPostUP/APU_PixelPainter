@@ -26,6 +26,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from . import text as text_util
+
 VERSION = 1
 NAME_LENGTH = 24
 ICON_SIZE = 64                    # pixel icons are ICON_SIZE x ICON_SIZE RGBA
@@ -366,10 +368,6 @@ class PixelIcon:
             return cls(None, size)
 
 
-def to_byte(c):
-    return max(0, min(255, int(round(float(c) * 255.0))))
-
-
 # ---------------------------------------------------------------------------
 # Brush records and the library
 # ---------------------------------------------------------------------------
@@ -444,7 +442,8 @@ class BuiltinRecord:
 
 
 def clean_name(text):
-    return " ".join(str(text or "").split())[:NAME_LENGTH]
+    """A brush name (:func:`model.text.clean_name`, at most ``NAME_LENGTH`` characters)."""
+    return text_util.clean_name(text, NAME_LENGTH)
 
 
 class Library:

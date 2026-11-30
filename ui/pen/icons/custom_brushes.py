@@ -3,20 +3,18 @@ tool's icon, its pixel icon or one of Blender's tool icons, the last two with th
 saturation / brightness adjustment -- and the windows' small icons.
 """
 
-import math
-
 import numpy as np
 
 from ...kit import Rect
 from ...kit import draw
 from ...kit.theme import mix, with_alpha
+from .common import ink_color
 from ....model import custom_brushes as cb
 from ....utils import blender_icons
 from .brushes import BRUSH_PAINTERS
 from .menu import thick_line
 from .settings import icon_brush, icon_reset
 
-CHECKER = ((0.30, 0.30, 0.30, 1.0), (0.22, 0.22, 0.22, 1.0))
 
 _RUNS = {}          # ((brush id, revision), shift) -> (quads (N, 4) in cells, colors (N, 4)) of a pixel icon
 _SHIFTED = {}       # (Blender icon name, shift) -> its vertex colors shifted
@@ -48,10 +46,6 @@ def shift_colors(colors, shift):
         m = i == k
         out[m, 0], out[m, 1], out[m, 2] = cr[m], cg[m], cb_[m]
     return out
-
-
-def _ink(dc, alpha, amount=0.92):
-    return with_alpha(dc.theme.text, amount * alpha)
 
 
 # ---- pixel icons ---------------------------------------------------------------------------
@@ -92,15 +86,6 @@ def _runs_for(key, pixels, shift=(0.0, 0.0, 0.0)):
                 _RUNS.clear()
             _RUNS[key] = runs
     return runs
-
-
-def draw_checker(rect, cells=8, alpha=1.0):
-    cw, ch = rect.width / cells, rect.height / cells
-    for j in range(cells):
-        for i in range(cells):
-            c = CHECKER[(i + j) % 2]
-            draw.rect(Rect(rect.x0 + i * cw, rect.y0 + j * ch, rect.x0 + (i + 1) * cw, rect.y0 + (j + 1) * ch),
-                      (*c[:3], c[3] * alpha))
 
 
 def draw_pixels(pixels, rect, alpha=1.0, key=None, shift=(0.0, 0.0, 0.0)):
@@ -201,7 +186,7 @@ def paint_brush(bar, brush_id_fn):
 def icon_edit(dc, x, y, size, alpha):
     """A pencil (edit the brush)."""
     s = size * 0.3
-    color = _ink(dc, alpha)
+    color = ink_color(dc, alpha)
     thick_line((x - s * 0.7, y - s * 0.7), (x + s * 0.8, y + s * 0.8), max(1.5, size * 0.11), color)
     draw.triangle((x - s * 1.05, y - s * 1.05), (x - s * 0.55, y - s * 0.85), (x - s * 0.85, y - s * 0.55), color)
 
@@ -231,18 +216,6 @@ def icon_reset_mark(ignored, changed):
     return paint
 
 
-def icon_globe(dc, x, y, size, alpha):
-    """Shared (global) value: a globe."""
-    r = size * 0.28
-    color = _ink(dc, alpha, 0.85)
-    lw = max(1.0, size * 0.055)
-    draw.circle_outline(x, y, r, color, width=lw, segments=28)
-    draw.polyline([(x - r, y), (x + r, y)], color, lw)
-    pts = [(x + r * 0.45 * math.sin(t), y + r * math.cos(t)) for t in [i * math.pi / 12 for i in range(13)]]
-    draw.polyline(pts, color, lw)
-    draw.polyline([(2 * x - px, py) for px, py in pts], color, lw)
-
-
 def icon_draw_tools(dc, x, y, size, alpha):
     """Draw with Tools: a brush over a pixel grid."""
     s = size * 0.09
@@ -255,7 +228,7 @@ def icon_draw_tools(dc, x, y, size, alpha):
 def icon_pixel_clear(dc, x, y, size, alpha):
     """Clear: an empty frame with a cross."""
     s = size * 0.26
-    color = _ink(dc, alpha)
+    color = ink_color(dc, alpha)
     lw = max(1.2, size * 0.06)
     draw.rect_outline(Rect(x - s, y - s, x + s, y + s), color, width=lw)
     draw.polyline([(x - s * 0.5, y - s * 0.5), (x + s * 0.5, y + s * 0.5)], color, lw)
@@ -266,7 +239,7 @@ def icon_arrow_side(direction):
     """An arrow left (``direction`` < 0) or right."""
     def paint(dc, x, y, size, alpha):
         s = size * 0.24 * (1 if direction > 0 else -1)
-        color = _ink(dc, alpha)
+        color = ink_color(dc, alpha)
         lw = max(1.5, size * 0.08)
         draw.polyline([(x - s, y), (x + s, y)], color, lw)
         draw.polyline([(x + s * 0.2, y + abs(s) * 0.8), (x + s, y), (x + s * 0.2, y - abs(s) * 0.8)], color, lw)

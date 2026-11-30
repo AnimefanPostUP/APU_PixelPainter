@@ -7,8 +7,8 @@ import math
 
 from ...kit import Rect
 from ...kit import draw
-from ...kit.theme import with_alpha
-from .extras import _icon, _line_color, _mix, _pair, _size
+from ...kit.theme import mix, with_alpha
+from .extras import _icon, _line_color, _pair, _size
 from .menu import draw_caption
 
 # Fixed spots (unit square, -1 .. 1) so the icons do not flicker.
@@ -39,7 +39,7 @@ def paint_rust(colors, caption=True):
         draw.rounded_rect(Rect.from_center(x, cy, s * 2.0, s * 2.0), s * 0.3, (*plate, alpha),
                           rim=theme.edge_for(plate, alpha))
         for ox, oy, r, t in _RUST_SPOTS:
-            color = _mix(primary, secondary, t)
+            color = mix(primary, secondary, t)
             draw.circle(x + ox * s * 0.8, cy + oy * s * 0.8, r * s, (*color, alpha), segments=14)
         _caption(dc, x, y, size, alpha, caption, "Rust")
     return paint

@@ -64,9 +64,6 @@ class BrushesActions:
     def repair_mode(self):
         return self.wm_get('repair_mode', 'AUTO')
 
-    def toggle_repair_mode(self):
-        self.wm_set('repair_mode', 'AUTO' if self.repair_mode() == 'SOURCE' else 'SOURCE')
-
     def repair_has_source(self):
         return self._c().state.get('repair_source') is not None
 

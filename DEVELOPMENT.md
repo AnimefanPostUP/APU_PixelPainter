@@ -18,14 +18,14 @@ core/                  manages tools, knows nothing about what they do
   context.py           ToolContext -- the `ctx` every tool callback receives
   state.py             STATE (shared blackboard read by overlays), SETTINGS service
   history.py           pixel undo integrated with Blender's undo
-  variables.py         ToolVariableStore
   view3d/              3D Viewport: mesh (cache), raycast (mouse -> pixel), islands (UV island
                        clipping), elements (texel -> island / part map, hover, outlines),
                        stroke_path, frames, surface_path, footprint, patch (Edge mode)
 model/                 pure domain data (no bpy): falloff, blend_modes, color_history,
                        color_palette, tertiary_color, value_curve (AO curve + presets),
                        curve_presets (every curve window's presets, JSON library),
-                       custom_brushes (brush settings, records, library, pixel icons, icon color)
+                       custom_brushes (brush settings, records, library, pixel icons, icon color),
+                       numeric (clamp01), text (plural, fit, clean_name)
 paint/                 pixel kernels, no tool logic: pixels (write / alpha), blending, smooth, special
                        (the special brushes: rust noise, noise blur, pull warp, heal, particle dents),
                        native_paths (C# fast paths of whole draw steps), region_paint (per-texel
@@ -66,12 +66,13 @@ ui/
                        slider of the windows)
     help/              help mode: mode (HelpMode: hovered control, callout), window (the Help window's
                        options), texts
-    windows/           frame (Window: move / lock / resize / extra corner button), parts, mask, view, settings,
+    windows/           frame (Window: move / lock / resize / extra corner button), parts (shared pieces, Pager),
+                       mask, view, settings,
                        palettes, brushes (the Special window), tool_settings (the tool's options),
                        animation (animated layers), curve (the curve windows), dialog (ConfirmDialog),
                        shapes (window backgrounds), custom_brushes (Brushes + Brush Edit)
     icons/             icon painters: menu, settings, palettes, windows, extras, brushes, custom_brushes,
-                       animation
+                       animation, modifiers; common (ink_color, glyph_size)
   panels/              tool_settings (header / N-panel), settings_popup (tabbed settings popup)
   menus/               pie_menu (ToolPie / FalloffPie / FalloffPicker), native_menus (blend / mode
                        pies), selection_actions (buttons under the selection box)
@@ -79,9 +80,10 @@ ui/
   icons/               tool_icons (ICONS), falloff_icons (procedural)
   workspace_tool.py    the WorkSpaceTools (Image Editor, 3D Viewport) and their keymaps
   viewport_frame.py    the "special mode" frame around the editor
-utils/                 blender_utils, math_utils, native (C# loader), pixel_io, settings_service,
-                       persistence_settings, palette_library, palette_image, blender_icons (Blender's
-                       tool icons, .dat triangles)
+utils/                 blender_utils (incl. redraw_editors, is_view3d), math_utils, native (C# loader),
+                       pixel_io, settings_service, persistence_settings, file_io (library files: read,
+                       atomic write), palette_library / curve_library / gradient_library, palette_image,
+                       blender_icons (Blender's tool icons, .dat triangles)
 native/                the C# backend (see below)
 backup/                texture backup: helper (separate process), protocol, store (stdlib only),
                        service (Blender side), restore -- see below
@@ -210,7 +212,7 @@ layout, hit-testing, hover/press/click, keyboard, animation, DPI scaling and dra
 
 | Module | Contents |
 |---|---|
-| `widget.py` | `Widget` base, `Row`, `Column`, `Grid`, `DrawContext`. **Culling**: `DrawContext.clip` (a screen `Rect`; `Overlay.clip`, the pen UI sets the editor region) -- a leaf widget wholly outside it is not drawn (long lists); a container with `clips_children = True` narrows the clip to its own rect for its children (a scrolled list) |
+| `widget.py` | `Widget` base, `Row`, `Column`, `Grid`, `DrawContext`. **Bindings**: `selected=`, `enabled=` and `visible=` take a value or a zero-arg callable read on every use (`visible=lambda: page() == 'COLOR'`: shown only on that page; assigning `widget.visible` replaces the binding). **Culling**: `DrawContext.clip` (a screen `Rect`; `Overlay.clip`, the pen UI sets the editor region) -- a leaf widget wholly outside it is not drawn (long lists); a container with `clips_children = True` narrows the clip to its own rect for its children (a scrolled list) |
 | `widgets.py` | `Label`, `Button`, `BubbleButton`, `RoundButton`, `DragBubble`, `ColorBubble` (old / new), `Panel` |
 | `radial.py` | `RadialMenu` (arc or explicit directions, `attach_below`, number keys) |
 | `form.py` | `Group` (titled, tinted block of controls), `Slider` (tap: value where it lands; drag: the radial slider), `IconButton` (painted icon + label), `TextBlock`, `Spacer` |
@@ -222,7 +224,7 @@ layout, hit-testing, hover/press/click, keyboard, animation, DPI scaling and dra
 | `color_pad.py` | `ColorPad` (the selector with the Sheet layout), `hsv_for_rgb` |
 | `overlay.py` | `Overlay` — interaction controller (pure Python, unit-tested) |
 | `modal.py` | `OverlayOperator` mixin — draw handler, timer, modal wiring |
-| `draw.py`, `icons.py`, `theme.py` | GPU primitives, image icons, colors/metrics/timings. Every shape becomes `SMOOTH_COLOR` triangle arrays, cached at their position and relative to an integer origin (a moved shape is a cache hit); inside `draw.batched()` (`Overlay.draw`) they are drawn as one batch per run. Text and icons call `draw.flush()` first -- anything else drawing with raw `gpu` / `blf` inside an overlay must too, or it lands under shapes issued before it |
+| `draw.py`, `icons.py`, `theme.py` | GPU primitives (also `checker`: a checkerboard behind transparent colors), image icons, colors/metrics/timings. Every shape becomes `SMOOTH_COLOR` triangle arrays, cached at their position and relative to an integer origin (a moved shape is a cache hit); inside `draw.batched()` (`Overlay.draw`) they are drawn as one batch per run. Text and icons call `draw.flush()` first -- anything else drawing with raw `gpu` / `blf` inside an overlay must too, or it lands under shapes issued before it |
 | `anim.py` | easing helpers; `request_frame()`: an animation that has not reached its end asks for another frame. The Pixel Painter session redraws on its timer only while one is requested (no idle redraws), so every time-based animation must call it |
 | `aa.py` | geometric anti-aliasing for `draw.py` (no MSAA in overlays): a coverage ramp centered on every fill edge (0.5 px in / out, the solid part shrunk to meet it: sloped edges smooth, grid-aligned ones crisp; rects snap to whole pixels), lines as soft-edged triangle strips (any width, any GPU backend), vertex counts by on-screen size; meshes are memoized. `ring_segment` / `circle` / `sector` / `triangle` take `rim=` (a 1 px line: `theme.edge_for(fill)`, a darker shade of the fill -- never plain black). Draw through `draw.py`, not raw `gpu` lines, to keep it |
 

@@ -22,6 +22,7 @@ from dataclasses import asdict, dataclass, field
 from typing import List
 
 from . import blend_modes
+from .numeric import clamp01
 
 STACK_KEY = "pixel_painter_layers"      # on the composite image: the stack as JSON
 UID_KEY = "pixel_painter_layer_uid"     # on every layer / mask image (and the composite)
@@ -65,13 +66,6 @@ def tile_count(tiles):
     return tiles * tiles
 
 
-def _clamp01(value, default=1.0):
-    try:
-        return max(0.0, min(1.0, float(value)))
-    except (TypeError, ValueError):
-        return default
-
-
 @dataclass
 class Layer:
     uid: str
@@ -89,7 +83,7 @@ class Layer:
     def from_dict(cls, data):
         blend = str(data.get('blend', 'MIX'))
         return cls(uid=str(data.get('uid') or new_uid()), name=str(data.get('name') or "Layer"),
-                   opacity=_clamp01(data.get('opacity', 1.0)),
+                   opacity=clamp01(data.get('opacity', 1.0), 1.0),
                    blend=blend if blend in _BLENDS else 'MIX',
                    visible=bool(data.get('visible', True)), locked=bool(data.get('locked', False)),
                    mask=str(data.get('mask') or ""), mask_enabled=bool(data.get('mask_enabled', True)),

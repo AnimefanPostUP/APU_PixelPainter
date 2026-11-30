@@ -5,11 +5,6 @@ import random
 import numpy as np
 
 
-def convert_uv_coord(u, v, w, h):
-    """Convert UV [0-1] coordinates to integer image pixel coordinates."""
-    return int(u * w), int(v * h)
-
-
 def get_pixels_in_shape(cx, cy, radius, mode):
     """Return set of (px, py) image pixels covered by the brush shape.
 

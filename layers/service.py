@@ -55,10 +55,11 @@ from bpy.app.handlers import persistent
 
 from ..model import layer_stack as ls
 from ..model import message_log
-from ..model.layer_stack import (ANIM_KEY, FRAME_KEY, FRAME_OF_KEY, OWNER_KEY, STACK_KEY, UID_KEY, Layer,
+from ..model.layer_stack import (ANIM_KEY, FRAME_KEY, FRAME_OF_KEY, OWNER_KEY, UID_KEY, Layer,
                                  LayerStack)
 from ..paint import layer_composite as lc
 from ..utils import pixel_io
+from ..utils.blender_utils import redraw_editors
 from . import storage
 
 FILE_STAMP_KEY = "pixel_painter_file_stamp"   # on a composite: its file when the .blend was saved
@@ -86,13 +87,6 @@ def set_warning(text):
 def set_error(text):
     """Something went wrong: pixels missing / not saved, an image that cannot be read."""
     set_status(text, message_log.ERROR)
-
-
-def _key(img):
-    try:
-        return img.session_uid
-    except Exception:
-        return id(img)
 
 
 # ---------------------------------------------------------------------------
@@ -203,7 +197,7 @@ def peek(img):
     sig = storage.signature(img)
     if sig is None:
         return None
-    key = _key(img)
+    key = pixel_io.image_key(img)
     hit = _peek.get(key)
     if hit is None or hit[0] != sig:
         hit = (sig, storage.read(img))
@@ -220,8 +214,8 @@ def load(img):
 
 def _store(img, stack):
     storage.write(img, stack, find_image)
-    _peek.pop(_key(img), None)
-    _known.add(_key(img))
+    _peek.pop(pixel_io.image_key(img), None)
+    _known.add(pixel_io.image_key(img))
     layer = stack.active_layer
     if layer is not None:
         _selection[stack.uid] = (layer.uid, stack.edit_mask)
@@ -360,7 +354,7 @@ def _merge(stack, cache, box=None):
 def _cache_for(target, stack):
     """``(cache, built)`` for ``target`` (rebuilt when it was another texture / size)."""
     global _cache
-    key, size = _key(target), tuple(target.size)
+    key, size = pixel_io.image_key(target), tuple(target.size)
     if _cache is not None and _cache.key == key and _cache.size == size:
         return _cache, False
     cache = _Cache(key, size)
@@ -473,7 +467,7 @@ def refresh(target, only_if_changed=False):
     if only_if_changed and _matches(target, cache):
         return
     _upload(target, cache)
-    pixel_io._tag_redraw()
+    redraw_editors()
 
 
 def remerge(target):
@@ -485,13 +479,13 @@ def remerge(target):
     if not built:
         cache.result = _merge(stack, cache)
     _upload(target, cache)
-    pixel_io._tag_redraw()
+    redraw_editors()
 
 
 def refresh_all(only_if_changed=True, skip=()):
     """Merge every texture with layers (``skip``: keys of textures to leave as they are)."""
     for img in list(bpy.data.images):
-        if _raw(img) and _key(img) not in skip:
+        if _raw(img) and pixel_io.image_key(img) not in skip:
             try:
                 refresh(img, only_if_changed)
             except Exception:
@@ -886,10 +880,10 @@ def image_choices(target, opened=None):
             continue
         out.append(img)
     opened = open_images() if opened is None else opened
-    first = {_key(img): i for i, img in enumerate(opened)}
+    first = {pixel_io.image_key(img): i for i, img in enumerate(opened)}
 
     def order(img):
-        rank = first.get(_key(img))
+        rank = first.get(pixel_io.image_key(img))
         return (tuple(img.size) != size, rank is None, rank or 0, img.name.lower())
     return sorted(out, key=order)
 
@@ -1256,7 +1250,7 @@ def apply_layers(target):
             _orphan(uid)
         _selection.pop(stack.uid, None)
         storage.clear(target)
-        _peek.pop(_key(target), None)
+        _peek.pop(pixel_io.image_key(target), None)
         invalidate()
         _push_now("Apply Layers")
     set_status("Layers applied: the texture holds the merged result")
@@ -1376,7 +1370,7 @@ def set_fps(target, fps):
         return
     fps = max(1, min(ls.MAX_FPS, int(round(fps))))
     storage.set_frame(target, stack.frame, fps)
-    _peek.pop(_key(target), None)
+    _peek.pop(pixel_io.image_key(target), None)
 
 
 def _frame_label(stack, layer):
@@ -1557,7 +1551,7 @@ def _remember_composites():
     _known.clear()
     for img in list(bpy.data.images):
         if _raw(img):
-            _known.add(_key(img))
+            _known.add(pixel_io.image_key(img))
 
 
 def _file_stamp(img):
@@ -1624,7 +1618,7 @@ def _recover_drifted():
             target[FILE_STAMP_KEY] = current
             continue
         if not stack.can_add():
-            held.add(_key(target))
+            held.add(pixel_io.image_key(target))
             set_warning(f"'{target.name}': its file is newer than its layers and there is no room for "
                        f"another layer: the texture keeps its pixels (Refresh merges the layers)")
             continue
@@ -1666,7 +1660,7 @@ def _load_refresh():
 def check_new_composites():
     """Textures with layers that came in since the last look (appended / linked from
     another file -- Blender has no handler for that): repair their IDs, merge them."""
-    fresh = [img for img in list(bpy.data.images) if _raw(img) and _key(img) not in _known]
+    fresh = [img for img in list(bpy.data.images) if _raw(img) and pixel_io.image_key(img) not in _known]
     if fresh:
         try:
             repair()
@@ -1871,18 +1865,41 @@ def run(target, action, index=None):
             pass
 
 
+# Actions on the texture itself (it needs no layers yet).
+_TEXTURE_ACTIONS = {'LOCAL_COPY': make_local_copy, 'ENABLE': enable, 'ADD': add_layer}
+
+# Actions on one layer: ``fn(target, index)``.
+_LAYER_ACTIONS = {
+    'DUPLICATE': duplicate_layer,
+    'DUPLICATE_FRAME': lambda target, index: duplicate_layer(target, index, frames=False),
+    'COPY_FRAME': copy_frame,
+    'EXPORT': export_layer,
+    'ANIM_STILL': lambda target, index: set_animation(target, index, 0),
+    'DELETE': delete_layer,
+    'UP': lambda target, index: move_layer(target, index, index + 1),
+    'DOWN': lambda target, index: move_layer(target, index, index - 1),
+    'SELECT': select_layer,
+    'VISIBLE': lambda target, index: toggle_property(target, index, 'visible'),
+    'LOCK': lambda target, index: toggle_property(target, index, 'locked'),
+    'MERGE_DOWN': merge_down,
+    'MERGE_VISIBLE': lambda target, index: merge_visible(target),
+    'FLATTEN': lambda target, index: merge_visible(target, discard_hidden=True),
+    'APPLY': lambda target, index: apply_layers(target),
+    'ADD_MASK': add_mask,
+    'MASK_ENABLED': lambda target, index: toggle_property(target, index, 'mask_enabled'),
+    'INVERT_MASK': invert_mask,
+    'APPLY_MASK': apply_mask,
+    'DELETE_MASK': delete_mask,
+    'FOCUS': lambda target, index: focus_layer(target, index),    # (defined further down)
+}
+
+
 def _run(target, action, index=None):
     if target is None:
         set_warning("No texture")
         return
-    if action == 'LOCAL_COPY':
-        make_local_copy(target)
-        return
-    if action == 'ENABLE':
-        enable(target)
-        return
-    if action == 'ADD':
-        add_layer(target)
+    if action in _TEXTURE_ACTIONS:
+        _TEXTURE_ACTIONS[action](target)
         return
     stack = peek(target)
     if stack is None:
@@ -1890,69 +1907,36 @@ def _run(target, action, index=None):
         return
     if index is None or index < 0 or index >= len(stack):
         index = stack.active
-    if action == 'DUPLICATE':
-        duplicate_layer(target, index)
-    elif action == 'DUPLICATE_FRAME':
-        duplicate_layer(target, index, frames=False)
-    elif action == 'COPY_FRAME':
-        copy_frame(target, index)
-    elif action == 'EXPORT':
-        export_layer(target, index)
-    elif action == 'ANIM_STILL':
-        set_animation(target, index, 0)
+    if action in _LAYER_ACTIONS:
+        _LAYER_ACTIONS[action](target, index)
     elif action.startswith('ANIM_') and action[5:].isdigit():
         set_animation(target, index, int(action[5:]))
     elif action in ('NEXT_FRAME', 'PREV_FRAME'):
         set_frame(target, stack.frame + (1 if action == 'NEXT_FRAME' else -1))
-    elif action == 'DELETE':
-        delete_layer(target, index)
-    elif action in ('UP', 'DOWN'):
-        move_layer(target, index, index + (1 if action == 'UP' else -1))
-    elif action == 'SELECT':
-        select_layer(target, index)
-    elif action == 'VISIBLE':
-        toggle_property(target, index, 'visible')
-    elif action == 'LOCK':
-        toggle_property(target, index, 'locked')
-    elif action == 'MERGE_DOWN':
-        merge_down(target, index)
-    elif action == 'MERGE_VISIBLE':
-        merge_visible(target)
-    elif action == 'FLATTEN':
-        merge_visible(target, discard_hidden=True)
-    elif action == 'APPLY':
-        apply_layers(target)
-    elif action == 'ADD_MASK':
-        add_mask(target, index)
     elif action == 'EDIT_MASK':
         if index != stack.active:
             select_layer(target, index, edit_mask=True)
         else:
             set_edit_mask(target, not stack.edit_mask)
-    elif action == 'MASK_ENABLED':
-        toggle_property(target, index, 'mask_enabled')
-    elif action == 'INVERT_MASK':
-        invert_mask(target, index)
-    elif action == 'APPLY_MASK':
-        apply_mask(target, index)
-    elif action == 'DELETE_MASK':
-        delete_mask(target, index)
-    elif action == 'FOCUS':
-        focus_layer(target, index)
     elif action == 'REFRESH':
-        notes = repair()
-        stack = peek(target)
-        if stack is None:
-            set_warning("The texture has no layers")
-            return
-        stack_uids = set(stack.image_uids())
-        _suspect.difference_update(stack_uids)     # the user accepts the layers as they are
-        missing = missing_layers(target)
-        if missing:
-            set_property_free_missing(target, missing)
-        refresh(target)
-        if not missing_layers(target):
-            set_status("Merged again" + (f" ({'; '.join(notes)})" if notes else ""))
+        _refresh_action(target)
+
+
+def _refresh_action(target):
+    """Refresh: repair IDs and references, accept the layers as they are, merge again (layers
+    whose image is missing are hidden first)."""
+    notes = repair()
+    stack = peek(target)
+    if stack is None:
+        set_warning("The texture has no layers")
+        return
+    _suspect.difference_update(set(stack.image_uids()))     # the user accepts the layers as they are
+    missing = missing_layers(target)
+    if missing:
+        set_property_free_missing(target, missing)
+    refresh(target)
+    if not missing_layers(target):
+        set_status("Merged again" + (f" ({'; '.join(notes)})" if notes else ""))
 
 
 def set_property_free_missing(target, names):
@@ -2059,7 +2043,7 @@ def install_stack(target, stack_json, stack_uid):
         for layer in new.layers:          # the restored frame images say what they are again
             if layer.animated:
                 _mark_frames(layer)
-    _peek.pop(_key(target), None)
+    _peek.pop(pixel_io.image_key(target), None)
     _selection.pop(stack_uid, None)
     _frames.pop(stack_uid, None)
     refresh(target)
@@ -2116,7 +2100,7 @@ def repair():
                     member = find_image(uid)
                     taken.setdefault(uid, member if member is not None else target)
                     if member is not None and member is not target:
-                        claimed.add(_key(member))
+                        claimed.add(pixel_io.image_key(member))
             continue
         changed = False
         if not stack.uid or taken.get(stack.uid, target) is not target:
@@ -2141,7 +2125,7 @@ def repair():
                 img = pointer if pointer is not None else (find_image(uid) if uid else None)
                 if img is None:
                     continue                               # missing: the merge reports it
-                if img is target or _key(img) in claimed:  # shared with another layer / texture
+                if img is target or pixel_io.image_key(img) in claimed:  # shared with another layer / texture
                     name = f"{layer.name}.f{k}" if kind == 'frame' else layer.name
                     img = _copy_member(target, stack, img, name, is_mask)
                     new_uid = uid_of(img)
@@ -2157,7 +2141,7 @@ def repair():
                 if not img.use_fake_user:
                     img.use_fake_user = True
                 taken[new_uid] = img
-                claimed.add(_key(img))
+                claimed.add(pixel_io.image_key(img))
                 resolved[new_uid] = img
                 if new_uid != uid:
                     if is_mask:
@@ -2181,7 +2165,7 @@ def repair():
         owner = taken.get(uid)
         if owner is None:
             taken[uid] = img
-        elif owner is not img and _key(img) not in claimed and not is_protected(img):
+        elif owner is not img and pixel_io.image_key(img) not in claimed and not is_protected(img):
             img[UID_KEY] = ls.new_uid()
             renamed += 1
     if copied:
@@ -2200,7 +2184,7 @@ def repair():
 # ---------------------------------------------------------------------------
 
 def _user_changed(target):
-    _peek.pop(_key(target), None)
+    _peek.pop(pixel_io.image_key(target), None)
     storage.touch(target)
     raw = storage.read(target)            # the group as the user left it (its own selection)
     if raw is not None and raw.active_layer is not None:

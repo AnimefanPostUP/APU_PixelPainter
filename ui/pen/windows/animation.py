@@ -17,9 +17,9 @@ from ...kit.geometry import Rect
 from ...kit.theme import mix, with_alpha
 from ..icons.animation import icon_play, icon_step, paint_animation
 from ..metrics import TINT_ANIMATION
-from ..style import PenButton, pen_fill
+from ..style import PenButton
 from ..widgets.knob import Knob
-from .parts import TITLE_INDENT, WindowGroup, _Shown
+from .parts import TITLE_INDENT, WindowGroup
 
 CELL = 38.0
 GAP = 4.0
@@ -103,14 +103,6 @@ class FrameGrid(Widget):
             size = min(theme.px(9.0), r.height * 0.45)
             draw.text_centered(str(k + 1), r.cx, r.cy, size,
                                with_alpha(theme.text if k == current else theme.text_muted, dc.alpha), theme.font_id)
-
-
-class ShownText(_Shown, TextBlock):
-    pass
-
-
-class ShownRow(_Shown, Row):
-    pass
 
 
 def build_animation_window(bar):

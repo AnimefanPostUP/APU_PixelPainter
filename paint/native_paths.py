@@ -109,6 +109,18 @@ def stroke_grid(env):
     return grid
 
 
+def _stamp_steps(env, kernel, grid=None):
+    """``kernel`` stamped at the centers of the step's stamps: ``(xy, weights)``, None on failure."""
+    w, h = env.img.size
+    steps = centers(env.interpolation_steps())
+    return native.stamp(steps, env.radius, kernel, w, h, grid, islands=env.island_labels(steps))
+
+
+def _finish(env, buf):
+    pixel_io.write(env.img, buf)
+    return True
+
+
 def _paint(env, xy, weights, base=None):
     if len(xy) == 0:
         return True
@@ -129,11 +141,8 @@ def _paint(env, xy, weights, base=None):
 
 def paint_shape(env, shape, stroke_unique):
     """Uniform brush (Square). ``stroke_unique``: every pixel once per stroke ('Pixel' spacing)."""
-    w, h = env.img.size
     grid = stroke_grid(env) if stroke_unique else None
-    steps = centers(env.interpolation_steps())
-    result = native.stamp(steps, env.radius, shape_kernel(env.radius, shape), w, h, grid,
-                          islands=env.island_labels(steps))
+    result = _stamp_steps(env, shape_kernel(env.radius, shape), grid)
     if result is None:
         return False
     return _paint(env, result[0], None)
@@ -203,39 +212,33 @@ def line_footprint(env, line, tip):
 
 
 def erase(env):
-    w, h = env.img.size
-    steps = centers(env.interpolation_steps())
-    result = native.stamp(steps, env.radius, shape_kernel(env.radius, 'CIRCLE'), w, h,
-                          islands=env.island_labels(steps))
+    result = _stamp_steps(env, shape_kernel(env.radius, 'CIRCLE'))
     if result is None:
         return False
     xy = result[0]
     if len(xy) == 0:
         return True
+    w, h = env.img.size
     buf = pixel_io.buffer(env.img)
     if native.erase(buf, w, h, xy, env.opacity) is None:
         return False
-    pixel_io.write(env.img, buf)
-    return True
+    return _finish(env, buf)
 
 
 def smooth(env, smooth_radius, falloff, curve_sampler):
-    w, h = env.img.size
-    steps = centers(env.interpolation_steps())
-    result = native.stamp(steps, env.radius, falloff_kernel(env.radius, falloff, curve_sampler), w, h,
-                          islands=env.island_labels(steps))
+    result = _stamp_steps(env, falloff_kernel(env.radius, falloff, curve_sampler))
     if result is None:
         return False
     xy, weights = result
     if len(xy) == 0:
         return True
+    w, h = env.img.size
     buf = pixel_io.buffer(env.img)
     protect = env.protect_transparent
     if native.smooth(buf, w, h, xy, weights, smooth_radius, env.opacity, protect) is None:
         return False
     native.set_alpha(buf, w, h, xy, weights, env.alpha_opacity, env.opacity, protect)
-    pixel_io.write(env.img, buf)
-    return True
+    return _finish(env, buf)
 
 
 def smear(env, steps, smear_reach, falloff, curve_sampler, prev_x, prev_y):
@@ -260,8 +263,3 @@ def smear(env, steps, smear_reach, falloff, curve_sampler, prev_x, prev_y):
         native.set_alpha(buf, w, h, xy, weights, env.alpha_opacity, env.opacity, protect)
         changed = True
     return _finish(env, buf) if changed else True
-
-
-def _finish(env, buf):
-    pixel_io.write(env.img, buf)
-    return True

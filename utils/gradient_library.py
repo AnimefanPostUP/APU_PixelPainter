@@ -4,11 +4,9 @@ used and again whenever the Gradient window opens (edits from other Blender inst
 up), written on every change.
 """
 
-import os
-import traceback
-
 from ..model import gradient_ramp
 from ..paths import GRADIENT_PRESETS_FILE
+from . import file_io
 
 _library = None
 
@@ -20,30 +18,14 @@ def library_path():
 def load():
     """Read the file into the shared library (only the built-ins when missing / broken)."""
     global _library
-    path = library_path()
-    text = ""
-    if os.path.exists(path):
-        try:
-            with open(path, 'r', encoding='utf-8') as handle:
-                text = handle.read()
-        except Exception:
-            traceback.print_exc()
-    _library = gradient_ramp.decode_library(text)
+    _library = gradient_ramp.decode_library(file_io.read_text(library_path()))
     return _library
 
 
 def library():
+    """The shared library (loaded on first use)."""
     return _library if _library is not None else load()
 
 
 def save():
-    path = library_path()
-    try:
-        tmp = path + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as handle:
-            handle.write(gradient_ramp.encode_library(library()))
-        os.replace(tmp, path)    # never leave a half-written file
-        return True
-    except Exception:
-        traceback.print_exc()
-        return False
+    return file_io.write_text(library_path(), gradient_ramp.encode_library(library()))

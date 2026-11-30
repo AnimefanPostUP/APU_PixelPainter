@@ -68,15 +68,15 @@ def _cleanup_runtime():
         pass
     try:
         core = _module('core.operator')
-        _module('overlays.handler').remove_draw_handler(core._state)
-        core._undo_clear()
+        _module('overlays.handler').remove_draw_handler(core.STATE)
+        _module('core.history').clear()
         _module('utils.pixel_io').invalidate()
         _module('core.history').unregister()
         if f"{__package__}.layers.service" in sys.modules:
             _module('layers.service').unregister()
-        core._state['running'] = False
-        core._state['current_cx'] = None
-        core._state['current_cy'] = None
+        core.STATE['running'] = False
+        core.STATE['current_cx'] = None
+        core.STATE['current_cy'] = None
     except Exception:
         pass
 
@@ -102,10 +102,7 @@ def register():
     _reload_modules()
     _module('core.operator').new_generation()   # sessions from before this load shut down
 
-    import bmesh
-    faces_uv = _module('ui.operators.paint_selected_faces_uv')
-    faces_uv.set_bmesh_module(bmesh)
-    faces_uv.register()
+    _module('ui.operators.paint_selected_faces_uv').register()
 
     _module('properties').register()
     _module('layers.properties').register()   # Image.pixel_painter_stack (before files load)

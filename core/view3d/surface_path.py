@@ -159,7 +159,6 @@ def surface_path(cache, start, end):
     placed = {first: cache.tri_uv[first].copy()}
     identity = {first: True}
     order = [first]
-    chain = [placed[first]]
     portals = []
     for (prev, _, _), (t, va, vb) in zip(corridor, corridor[1:]):
         if t in placed:

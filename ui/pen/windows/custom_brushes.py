@@ -26,7 +26,8 @@ from ...kit.widget import _resolve
 from ....model import blend_modes, falloff as falloff_model
 from ....model import custom_brushes as cb
 from ....utils import blender_icons
-from ..icons.custom_brushes import (blender_icon_painter, draw_checker, draw_pixels, icon_arrow_side,
+from ....model.text import fit
+from ..icons.custom_brushes import (blender_icon_painter, draw_pixels, icon_arrow_side,
                                     icon_draw_tools, icon_edit, icon_pixel_clear, icon_preset, icon_reset_mark,
                                     icon_warning, paint_brush, paint_tool_icon)
 from ..icons.layers import icon_check, icon_move
@@ -34,10 +35,10 @@ from ..icons.layers import icon_trash
 from ..icons.menu import paint_curve, paint_save
 from ..icons.settings import icon_blend, icon_brush, icon_falloff, icon_reset
 from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
-from ..style import PenButton, PenFlyoutButton, PenPanel, PlainGroup
-from .layers import ShownFlyoutButton, ShownRow, _Shown
+from ..style import CHECKER, PenButton, PenFlyoutButton, PenPanel, PlainGroup
 from .settings import _Pages
 from ..widgets.tool_slots import DragButton
+from .parts import Pager
 
 PAGE_WIDTH = 300.0
 INNER = PAGE_WIDTH - 20.0
@@ -57,31 +58,6 @@ TAB_LABELS = {'MODIFIERS': "Mods"}   # the tabs' short names (the page keeps the
 PAGE_PAINTERS = {'VALUES': icon_brush, 'STROKE': icon_falloff, 'COLOR': icon_blend, 'TOOL': icon_edit,
                  'MODIFIERS': None, 'ICON': None}
 ICON_KINDS = (('tool', "Tool"), ('pixels', "Pixels"), ('blender', "Blender"))
-
-
-def _fit(text, chars):
-    text = str(text)
-    return text if len(text) <= chars else text[:chars - 1] + "…"
-
-
-class _ShownDragButton(_Shown, DragButton):
-    pass
-
-
-class _ShownButton(_Shown, PenButton):
-    pass
-
-
-class _ShownText(_Shown, TextBlock):
-    pass
-
-
-class _ShownField(_Shown, TextField):
-    pass
-
-
-class _ShownSlider(_Shown, Slider):
-    pass
 
 
 class FoldoutGroup(PlainGroup):
@@ -167,7 +143,7 @@ class PixelPreview(Widget):
             return
         theme = dc.theme
         r = self.rect
-        draw_checker(r, cells=8, alpha=dc.alpha)
+        draw.checker(r, CHECKER, r.width / 8, r.height / 8, alpha=dc.alpha)
         pixels = a.cb_pixels()
         if pixels is not None:
             draw_pixels(pixels, r, dc.alpha, key=(brush.id, brush.revision), shift=cb.icon_adjustment(brush.icon))
@@ -183,11 +159,11 @@ def icon_mode_banner(bar, key):
     """While an icon is drawn with the tools: which brush, and *Done*."""
     a = bar.actions
     drawing = lambda: a.cb_icon_mode() is not None
-    text = TextBlock(lambda: [f"Drawing the icon of '{_fit(getattr(a.cb_icon_mode(), 'name', ''), 18)}'",
+    text = TextBlock(lambda: [f"Drawing the icon of '{fit(getattr(a.cb_icon_mode(), 'name', ''), 18)}'",
                               "with the tools (yellow frame)."], size=8.5, width=INNER - 88.0, color=TEXT_COLOR)
     done = PenButton("Done", painter=icon_check, layout='row', size=(80.0, 30.0), font_size=9.5, key=key,
                      on_click=a.cb_toggle_icon_mode, tint=(1.0, 0.85, 0.1), tint_amount=0.35)
-    return ShownRow([text, done], gap=8.0, shown=drawing)
+    return Row([text, done], gap=8.0, visible=drawing)
 
 
 # ---------------------------------------------------------------------------
@@ -200,6 +176,7 @@ class BrushLibraryMenu:
     def __init__(self, bar):
         self.bar = bar
         self.a = a = bar.actions
+        self.pager = Pager(a, 'pen_brushlib_page', SLOTS, lambda: len(a.cb_brushes()))
         edit = PenButton("Edit", painter=icon_edit, layout='row', size=(INNER * 0.5 - 3.0, 30.0), font_size=9.5,
                          key='CBLIB_EDIT', selected=lambda: a.panel_open('brushedit'),
                          on_click=lambda: bar.toggle_window('brushedit'))
@@ -207,24 +184,25 @@ class BrushLibraryMenu:
                            font_size=9.5, key='CBLIB_PRESET', on_click=self.save_preset,
                            enabled=lambda: bool(a.cb_tool_brushes()) and a.cb_current()[1] in
                            {t.tool_id for t in a.cb_tool_brushes()})
-        current = TextBlock(lambda: [f"Current: {_fit(a.cb_label(), 30)}"
+        current = TextBlock(lambda: [f"Current: {fit(a.cb_label(), 30)}"
                                      + ("" if not a.cb_is_custom() else f"  ({a.cb_tool_label()})")],
                             size=9.0, width=INNER, color=TEXT_COLOR)
         tools = Grid([self._tile(lambda t=tool.tool_id: t, key=f'CBLIB_TOOL_{tool.tool_id}')
                       for tool in a.cb_tool_brushes()], columns=TOOL_COLUMNS, gap=4.0, align='left')
         custom_tiles = [self._tile(lambda s=slot: self.slot_brush(s), key=f'CBLIB_CUSTOM_{slot}',
-                                   shown=lambda s=slot: self.slot_brush(s) is not None)
+                                   visible=lambda s=slot: self.slot_brush(s) is not None)
                         for slot in range(SLOTS)]
-        empty = _ShownText(["No custom brushes yet: set up a tool, then",
+        empty = TextBlock(["No custom brushes yet: set up a tool, then",
                             "tap Save as Preset."], size=9.0, width=INNER,
-                           shown=lambda: not a.cb_brushes())
-        pager = ShownRow([
+                           visible=lambda: not a.cb_brushes())
+        pager = Row([
             PenButton("", painter=icon_arrow_side(-1), layout='icon', size=(40.0, 24.0), key='CBLIB_PAGE_PREV',
-                      on_click=lambda: self.turn(-1), enabled=lambda: self._page() > 0),
-            TextBlock(lambda: [f"{self._page() + 1} / {self._pages()}"], size=9.0, color=TEXT_COLOR),
+                      on_click=lambda: self.pager.turn(-1), enabled=lambda: self.pager.page() > 0),
+            TextBlock(lambda: [f"{self.pager.page() + 1} / {self.pager.pages()}"], size=9.0, color=TEXT_COLOR),
             PenButton("", painter=icon_arrow_side(1), layout='icon', size=(40.0, 24.0), key='CBLIB_PAGE_NEXT',
-                      on_click=lambda: self.turn(1), enabled=lambda: self._page() < self._pages() - 1),
-        ], gap=8.0, shown=lambda: self._pages() > 1)
+                      on_click=lambda: self.pager.turn(1),
+                      enabled=lambda: self.pager.page() < self.pager.pages() - 1),
+        ], gap=8.0, visible=lambda: self.pager.pages() > 1)
         tools_open = lambda: a.get_state('pen_brushlib_tools_open') is not False
         custom_open = lambda: a.get_state('pen_brushlib_custom_open') is not False
         self.content = Column([
@@ -240,42 +218,25 @@ class BrushLibraryMenu:
                          painter=icon_preset, width=PAGE_WIDTH, key='CBLIB_CUSTOM_FOLD'),
         ], gap=8.0)
 
-    def _tile(self, brush_id, key, shown=None):
+    def _tile(self, brush_id, key, visible=True):
         a = self.a
-        label = lambda: _fit(a.cb_label(brush_id()), 9) if brush_id() is not None else ""
+        label = lambda: fit(a.cb_label(brush_id()), 9) if brush_id() is not None else ""
         kwargs = dict(painter=paint_brush(self.bar, brush_id), layout='column', size=TILE, font_size=7.5,
                       key=key, selected=lambda: brush_id() is not None and a.cb_current_id() == brush_id(),
                       on_click=lambda: a.cb_activate(brush_id()) if brush_id() is not None else None)
         kwargs.update(bar=self.bar, item=brush_id)       # also dragged into the pen menu's tool slots
-        if shown is None:
-            return DragButton(label, **kwargs)
-        return _ShownDragButton(label, shown=shown, **kwargs)
-
-    # ---- paging ----
-
-    def _pages(self):
-        return max(1, (len(self.a.cb_brushes()) + SLOTS - 1) // SLOTS)
-
-    def _page(self):
-        try:
-            page = int(self.a.get_state('pen_brushlib_page') or 0)
-        except (TypeError, ValueError):
-            page = 0
-        return max(0, min(self._pages() - 1, page))
-
-    def turn(self, step):
-        self.a.set_state('pen_brushlib_page', max(0, min(self._pages() - 1, self._page() + step)))
+        return DragButton(label, visible=visible, **kwargs)
 
     def slot_brush(self, slot):
         brushes = self.a.cb_brushes()
-        i = self._page() * SLOTS + slot
+        i = self.pager.index(slot)
         return brushes[i].id if 0 <= i < len(brushes) else None
 
     def save_preset(self):
         brush = self.a.cb_create()
         if brush is not None:   # show the page with the new brush
             index = next((i for i, b in enumerate(self.a.cb_brushes()) if b.id == brush.id), 0)
-            self.a.set_state('pen_brushlib_page', index // SLOTS)
+            self.pager.show_item(index)
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +250,8 @@ class BrushEditMenu:
     def __init__(self, bar):
         self.bar = bar
         self.a = a = bar.actions
+        self.icon_pager = Pager(a, 'pen_brushedit_icon_page', ICON_COLUMNS * ICON_ROWS,
+                                lambda: len(blender_icons.names()))
         self.falloff_flyout = self._build_falloff_flyout()
         self.blend_flyout = self._build_blend_flyout()
         self.icon_flyout = self._build_icon_flyout()
@@ -299,10 +262,10 @@ class BrushEditMenu:
         custom = a.cb_is_custom
         preview = PenButton("", painter=paint_brush(bar, a.cb_current_id), layout='icon', size=(52.0, 52.0),
                             key='CBEDIT_PREVIEW', on_click=lambda: bar.open_window('brushlib'))
-        name = _ShownField(a.cb_name, a.cb_rename, size=(INNER - 60.0, 24.0), font_size=10.0, max_length=cb.NAME_LENGTH,
-                           key='CBEDIT_NAME', shown=custom)
-        title = _ShownText(lambda: [a.cb_label()], size=12.0, color=(1.0, 1.0, 1.0, 1.0), width=INNER - 60.0,
-                           shown=lambda: not custom())
+        name = TextField(a.cb_name, a.cb_rename, size=(INNER - 60.0, 24.0), font_size=10.0, max_length=cb.NAME_LENGTH,
+                           key='CBEDIT_NAME', visible=custom)
+        title = TextBlock(lambda: [a.cb_label()], size=12.0, color=(1.0, 1.0, 1.0, 1.0), width=INNER - 60.0,
+                           visible=lambda: not custom())
         kind = TextBlock(lambda: [f"Custom brush, tool: {a.cb_tool_label()}" if custom()
                                   else "Built-in tool (its settings)"], size=8.5, width=INNER - 60.0)
         header = Row([preview, Column([name, title, kind], gap=4.0)], gap=8.0)
@@ -311,22 +274,22 @@ class BrushEditMenu:
                           key='CBEDIT_RESET', enabled=a.cb_changed, on_click=a.cb_reset)
         save = PenButton("Save", painter=paint_save(a.cb_changed, caption=False), layout='row', size=(88.0, 28.0),
                          font_size=9.5, key='CBEDIT_SAVE', enabled=a.cb_changed, on_click=a.cb_save)
-        move_left = _ShownButton("", painter=icon_arrow_side(-1), layout='icon', size=(28.0, 28.0),
-                                 key='CBEDIT_MOVE_LEFT', shown=custom,
+        move_left = PenButton("", painter=icon_arrow_side(-1), layout='icon', size=(28.0, 28.0),
+                                 key='CBEDIT_MOVE_LEFT', visible=custom,
                                  on_click=lambda: a.cb_move(a.cb_current_id(), -1))
-        move_right = _ShownButton("", painter=icon_arrow_side(1), layout='icon', size=(28.0, 28.0),
-                                  key='CBEDIT_MOVE_RIGHT', shown=custom,
+        move_right = PenButton("", painter=icon_arrow_side(1), layout='icon', size=(28.0, 28.0),
+                                  key='CBEDIT_MOVE_RIGHT', visible=custom,
                                   on_click=lambda: a.cb_move(a.cb_current_id(), 1))
-        delete = _ShownButton("", painter=icon_trash, layout='icon', size=(28.0, 28.0), key='CBEDIT_DELETE',
-                              shown=custom, on_click=self.delete, tint=(0.85, 0.22, 0.22), tint_amount=0.55)
+        delete = PenButton("", painter=icon_trash, layout='icon', size=(28.0, 28.0), key='CBEDIT_DELETE',
+                              visible=custom, on_click=self.delete, tint=(0.85, 0.22, 0.22), tint_amount=0.55)
         buttons = Row([reset, save, move_left, move_right, delete], gap=5.0)
 
         tab_w = (INNER - 4.0 * (len(EDIT_PAGES) - 1)) / len(EDIT_PAGES)
-        tabs = Row([_ShownButton(TAB_LABELS.get(page, label), layout='row', size=(tab_w, 26.0), font_size=8.5,
+        tabs = Row([PenButton(TAB_LABELS.get(page, label), layout='row', size=(tab_w, 26.0), font_size=8.5,
                                  key=f'CBEDIT_TAB_{page}',
                                  selected=lambda p=page: self.tab() == p,
                                  on_click=lambda p=page: self.select_tab(p),
-                                 shown=lambda p=page: self.page_shown(p))
+                                 visible=lambda p=page: self.page_shown(p))
                     for page, label in EDIT_PAGES], gap=4.0)
         pages = _Pages([(page, self._page(page)) for page, _label in EDIT_PAGES], self.tab)
         hint = TextBlock(["Global: the shared value; Own: this brush's.",
@@ -357,8 +320,8 @@ class BrushEditMenu:
         rows = [self._row(spec) for spec in cb.SETTINGS if spec.page == page]
         if page == 'MODIFIERS':
             rows.append(self._modifier_list())
-        empty = _ShownText(["This brush has no settings here."], size=9.0, width=INNER,
-                           shown=lambda: not self.a.cb_keys(page))
+        empty = TextBlock(["This brush has no settings here."], size=9.0, width=INNER,
+                           visible=lambda: not self.a.cb_keys(page))
         title = dict(cb.PAGES).get(page, page)
         return PlainGroup(title, Column([empty, *rows], gap=5.0), painter=PAGE_PAINTERS.get(page), width=PAGE_WIDTH)
 
@@ -381,7 +344,7 @@ class BrushEditMenu:
         reset = PenButton("", painter=icon_reset_mark(lambda: a.cb_ignored(key), lambda: a.cb_key_changed(key)),
                           layout='icon', size=(RESET_W, ROW_H), key=f'CBEDIT_IGNORE_{upper}',
                           selected=lambda: not a.cb_ignored(key), on_click=lambda: a.cb_toggle_ignore(key))
-        return ShownRow([toggle, control, reset], gap=5.0, shown=lambda: a.cb_has(key))
+        return Row([toggle, control, reset], gap=5.0, visible=lambda: a.cb_has(key))
 
     def _modifier_list(self):
         """What the brush's modifiers do: one line per modifier that is on."""
@@ -391,7 +354,7 @@ class BrushEditMenu:
             found = a.modifier_summary()
             if not found:
                 return ["No modifiers are on for this brush."]
-            return [_fit(f"{name}: {details}", 50) for name, details in found]
+            return [fit(f"{name}: {details}", 50) for name, details in found]
         return TextBlock(lines, size=9.0, width=INNER, color=TEXT_COLOR, line_gap=1.45)
 
     def _control(self, spec):
@@ -458,41 +421,41 @@ class BrushEditMenu:
                                selected=drawing, on_click=a.cb_toggle_icon_mode,
                                enabled=lambda: drawing() or a.cb_in_image_editor())   # Done always works
         no_editor = lambda: kind() == 'pixels' and not a.cb_in_image_editor() and not drawing()
-        warning = ShownRow([IconMark(icon_warning, 22.0),
+        warning = Row([IconMark(icon_warning, 22.0),
                             TextBlock(["Draw with Tools works only in the Image Editor,",
                                        "not in the 3D Viewport."], size=8.5, width=INNER - 30.0,
                                       color=(1.0, 0.8, 0.35, 1.0))],
-                           gap=6.0, shown=no_editor)
+                           gap=6.0, visible=no_editor)
         from_tool = PenButton("From Tool Icon", layout='row', size=(side, 30.0), font_size=8.5,
                               key='CBEDIT_PIXEL_FROM_TOOL', enabled=a.cb_has_tool_icon,
                               on_click=a.cb_pixels_from_tool)
         clear = PenButton("Clear", painter=icon_pixel_clear, layout='row', size=(side, 30.0),
                           font_size=8.5, key='CBEDIT_PIXEL_CLEAR', on_click=self.clear_pixels)
-        pixels = ShownRow([PixelPreview(self, key='CBEDIT_CANVAS'), Column([draw_tools, from_tool, clear], gap=4.0)],
-                          gap=8.0, align='top', shown=lambda: kind() == 'pixels')
-        pixel_hint = _ShownText(lambda: [a.cb_icon_status() or "Draw with Tools: paint the icon with every tool "
+        pixels = Row([PixelPreview(self, key='CBEDIT_CANVAS'), Column([draw_tools, from_tool, clear], gap=4.0)],
+                          gap=8.0, align='top', visible=lambda: kind() == 'pixels')
+        pixel_hint = TextBlock(lambda: [a.cb_icon_status() or "Draw with Tools: paint the icon with every tool "
                                          "in the Image Editor."], size=8.0, width=INNER,
-                                shown=lambda: kind() == 'pixels')
+                                visible=lambda: kind() == 'pixels')
         name = lambda: a.cb_icon().get('name') or ""
         shift = lambda: cb.icon_adjustment(a.cb_icon())
         choose = self._opener(lambda: f"Icon: {blender_icons.label(name()) or 'choose...'}", 'CBEDIT_ICON_CHOOSE',
                               lambda: self.icon_flyout, INNER - 60.0)
-        blender = ShownRow([PenButton("", painter=blender_icon_painter(name, shift), layout='icon', size=(52.0, 52.0),
+        blender = Row([PenButton("", painter=blender_icon_painter(name, shift), layout='icon', size=(52.0, 52.0),
                                       key='CBEDIT_ICON_SHOWN', on_click=lambda: self.bar.toggle_flyout(
                                           self.icon_flyout, choose)), choose],
-                           gap=8.0, shown=lambda: kind() == 'blender')
+                           gap=8.0, visible=lambda: kind() == 'blender')
         tool_icon = PenButton("", painter=lambda dc, x, y, size, alpha: paint_tool_icon(
                                   self.bar, a.cb_current()[1], dc, x, y, size, alpha),
                               layout='icon', size=(52.0, 52.0), key='CBEDIT_ICON_TOOL_SHOWN')
-        tool = ShownRow([tool_icon, TextBlock(["The brush shows its tool's icon.",
+        tool = Row([tool_icon, TextBlock(["The brush shows its tool's icon.",
                                                "Hue / saturation / brightness: pixel",
                                                "and Blender icons."], size=8.5, width=INNER - 60.0)],
-                        gap=8.0, shown=lambda: kind() == 'tool')
-        adjust = [_ShownSlider(label, lambda k=k: a.cb_icon_adjust(k), lambda v, k=k: a.cb_set_icon_adjust(k, v),
+                        gap=8.0, visible=lambda: kind() == 'tool')
+        adjust = [Slider(label, lambda k=k: a.cb_icon_adjust(k), lambda v, k=k: a.cb_set_icon_adjust(k, v),
                                value_range=rng, step=1 if k == 'hue' else None,
                                fmt=(lambda v: f"{int(round(v)):+d}°") if k == 'hue' else (lambda v: f"{v * 100:+.0f}%"),
                                size=(INNER, ROW_H), corner=ROW_H * 0.5, on_end=a.cb_flush,
-                               key=f'CBEDIT_ICON_ADJUST_{k.upper()}', shown=lambda: kind() != 'tool')
+                               key=f'CBEDIT_ICON_ADJUST_{k.upper()}', visible=lambda: kind() != 'tool')
                   for k, label, rng in cb.ICON_ADJUSTMENTS]
         return PlainGroup("Icon", Column([kinds, warning, pixels, pixel_hint, blender, tool, *adjust], gap=6.0),
                           width=PAGE_WIDTH)
@@ -515,7 +478,7 @@ class BrushEditMenu:
         brush = a.cb().active_brush()
         if brush is None:
             return
-        self.bar.confirm([f"Delete the brush '{_fit(brush.name, 24)}'?", "Its tool stays as it was before."],
+        self.bar.confirm([f"Delete the brush '{fit(brush.name, 24)}'?", "Its tool stays as it was before."],
                          lambda: a.cb_delete(brush.id), "Delete")
 
     # ---- popups ----
@@ -549,25 +512,11 @@ class BrushEditMenu:
                    for title, group in (("Common", 'COMMON'),) + BLEND_GROUPS]
         return self._popup("Blend", Row(columns, gap=10.0, align='top'))
 
-    # Blender's tool icons, ICON_COLUMNS x ICON_ROWS per page.
-
-    def _icon_pages(self):
-        per = ICON_COLUMNS * ICON_ROWS
-        return max(1, (len(blender_icons.names()) + per - 1) // per)
-
-    def _icon_page(self, step=0):
-        try:
-            page = int(self.a.get_state('pen_brushedit_icon_page') or 0)
-        except (TypeError, ValueError):
-            page = 0
-        page = max(0, min(self._icon_pages() - 1, page + step))
-        if step:
-            self.a.set_state('pen_brushedit_icon_page', page)
-        return page
+    # Blender's tool icons, ICON_COLUMNS x ICON_ROWS per page (self.icon_pager).
 
     def icon_at(self, slot):
         names = blender_icons.names()
-        i = self._icon_page() * ICON_COLUMNS * ICON_ROWS + slot
+        i = self.icon_pager.index(slot)
         return names[i] if 0 <= i < len(names) else None
 
     def _build_icon_flyout(self):
@@ -579,20 +528,20 @@ class BrushEditMenu:
                 if name:
                     a.cb_set_blender_icon(name)
                 self.bar.close_flyout()
-            return ShownFlyoutButton("", painter=blender_icon_painter(lambda: self.icon_at(slot)), layout='icon',
+            return PenFlyoutButton("", painter=blender_icon_painter(lambda: self.icon_at(slot)), layout='icon',
                                      size=(38.0, 38.0), key=f'CBEDIT_BICON_{slot}', on_click=choose,
                                      selected=lambda: self.icon_at(slot) == a.cb_icon().get('name'),
-                                     shown=lambda: self.icon_at(slot) is not None)
+                                     visible=lambda: self.icon_at(slot) is not None)
 
         grid = Grid([entry(k) for k in range(ICON_COLUMNS * ICON_ROWS)], columns=ICON_COLUMNS, gap=3.0)
         pager = Row([
             PenButton("", painter=icon_arrow_side(-1), layout='icon', size=(40.0, 24.0), key='CBEDIT_BICON_PREV',
-                      on_click=lambda: self._icon_page(-1), enabled=lambda: self._icon_page() > 0),
-            TextBlock(lambda: [f"{self._icon_page() + 1} / {self._icon_pages()}"], size=9.0, color=TEXT_COLOR),
+                      on_click=lambda: self.icon_pager.turn(-1), enabled=lambda: self.icon_pager.page() > 0),
+            TextBlock(lambda: [f"{self.icon_pager.page() + 1} / {self.icon_pager.pages()}"], size=9.0, color=TEXT_COLOR),
             PenButton("", painter=icon_arrow_side(1), layout='icon', size=(40.0, 24.0), key='CBEDIT_BICON_NEXT',
-                      on_click=lambda: self._icon_page(1),
-                      enabled=lambda: self._icon_page() < self._icon_pages() - 1),
+                      on_click=lambda: self.icon_pager.turn(1),
+                      enabled=lambda: self.icon_pager.page() < self.icon_pager.pages() - 1),
         ], gap=8.0)
-        empty = _ShownText(["Blender's tool icons were not found."], size=9.0, width=200.0,
-                           shown=lambda: not blender_icons.names())
+        empty = TextBlock(["Blender's tool icons were not found."], size=9.0, width=200.0,
+                           visible=lambda: not blender_icons.names())
         return self._popup("Blender Icons", Column([empty, grid, pager], gap=6.0))

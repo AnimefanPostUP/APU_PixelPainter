@@ -26,6 +26,33 @@ GROUP_ROUND = 9.0        # corner radius of a group's plate
 GROUP_PLATE = (0.16, 0.16, 0.16, 0.6)  # a group's plate: a little lighter than the panel
 TITLE_PLATE = (0.06, 0.06, 0.06, 0.75)  # a flyout's title plate
 DANGER = (0.85, 0.22, 0.22, 1.0)
+CHECKER = ((0.32, 0.32, 0.32, 1.0), (0.22, 0.22, 0.22, 1.0))   # behind transparent pixels
+
+
+# ---- value formats of the knobs and sliders --------------------------------------------
+
+def fmt_px(v):
+    return f"{int(round(v))} px"
+
+
+def fmt_count(v):
+    return f"{int(round(v))}"
+
+
+def fmt_percent(v):
+    return f"{v * 100:.0f}%"
+
+
+def fmt_degrees(v):
+    return f"{int(round(v))}°"
+
+
+def fmt_plus_minus_percent(v):
+    return f"± {v * 100:.0f}%"
+
+
+def fmt_plus_minus_degrees(v):
+    return f"± {int(round(v))}°"
 
 
 def pen_fill(dc, widget, tint=None, base=None, tint_amount=TINT_AMOUNT):

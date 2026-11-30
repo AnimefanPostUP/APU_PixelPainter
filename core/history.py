@@ -37,6 +37,7 @@ import numpy as np
 from bpy.app.handlers import persistent
 
 from ..utils import pixel_io
+from ..utils.blender_utils import redraw_editors
 
 
 STAMP_KEY = "pixel_painter_history"
@@ -64,10 +65,6 @@ _applied = {}     # image key -> stamp whose pixels are currently in the buffer
 # rest of it blank. See :func:`_base_pixels`.
 _current = {}
 _pending = {}     # image key -> (image name, pixels before the change)
-
-
-def _key(img):
-    return img.session_uid
 
 
 def _pixels(img):
@@ -109,10 +106,10 @@ def _compact(box):
 
 def _find_image(key, name=None):
     img = bpy.data.images.get(name) if name else None
-    if img is not None and _key(img) == key:
+    if img is not None and pixel_io.image_key(img) == key:
         return img
     for img in bpy.data.images:
-        if _key(img) == key:
+        if pixel_io.image_key(img) == key:
             return img
     return None
 
@@ -132,16 +129,6 @@ def _prune():
         steps.pop(next(iter(steps)))
 
 
-def _tag_redraw():
-    try:
-        for window in bpy.context.window_manager.windows:
-            for area in window.screen.areas:
-                if area.type in {'IMAGE_EDITOR', 'VIEW_3D'}:
-                    area.tag_redraw()
-    except Exception:
-        pass
-
-
 _refresh_keys = set()
 _REFRESH_PASSES = 3          # follow-up redraws after a change
 _REFRESH_INTERVAL = 0.05     # seconds between them
@@ -150,12 +137,12 @@ _refresh_left = 0
 
 def _refresh_now(keys):
     for img in bpy.data.images:
-        if _key(img) in keys:
+        if pixel_io.image_key(img) in keys:
             try:
                 img.update()
             except Exception:
                 pass
-    _tag_redraw()
+    redraw_editors()
 
 
 def _flush_refresh():
@@ -176,7 +163,7 @@ def _refresh_display(img):
     previous state. Signal the change now and redraw a few more times.
     """
     global _refresh_left
-    key = _key(img)
+    key = pixel_io.image_key(img)
     _refresh_now({key})
     _refresh_keys.add(key)
     _refresh_left = _REFRESH_PASSES
@@ -335,7 +322,7 @@ def begin(img):
     """Call before modifying ``img``'s pixels."""
     if img is None:
         return
-    key = _key(img)
+    key = pixel_io.image_key(img)
     if key in _pending:
         return
     _applied.setdefault(key, img.get(STAMP_KEY))
@@ -350,7 +337,7 @@ def commit(img, message="Pixel Paint", push=True):
     """
     if img is None:
         return False
-    key = _key(img)
+    key = pixel_io.image_key(img)
     pending = _pending.pop(key, None)
     if pending is None:
         return False
@@ -389,10 +376,6 @@ def commit_all(message="Pixel Paint"):
         commit(img, message)
 
 
-def has_pending():
-    return bool(_pending)
-
-
 def clear():
     steps.clear()
     _applied.clear()
@@ -415,7 +398,7 @@ def _on_undo_pre(*_args):
 def _on_undo_redo_post(*_args):
     present = set()
     for img in bpy.data.images:
-        key = _key(img)
+        key = pixel_io.image_key(img)
         present.add(key)
         if key not in _applied:
             continue

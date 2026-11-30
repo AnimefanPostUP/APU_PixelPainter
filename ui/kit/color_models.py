@@ -13,6 +13,8 @@ Pure Python, no Blender dependency.
 
 import colorsys
 
+from .geometry import clamp01
+
 
 HSV, HSL, RGB = 'HSV', 'HSL', 'RGB'
 MODELS = (HSV, HSL, RGB)
@@ -23,10 +25,6 @@ CHANNEL_NAMES = {
     RGB: ("Red", "Green", "Blue"),
 }
 _EPS = 1e-4
-
-
-def clamp01(x):
-    return 0.0 if x < 0.0 else 1.0 if x > 1.0 else x
 
 
 def wraps(model, index):

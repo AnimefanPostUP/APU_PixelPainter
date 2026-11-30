@@ -130,8 +130,7 @@ class PixelPainterSaveImageOperator(Operator):
         STATE[REPORT_KEY] = (time.perf_counter(), lines)
         failed = report['texture_error'] or report['errors'] or report['blend'] == 'failed'
         self.report({'WARNING' if failed else 'INFO'}, "; ".join(lines))
-        for area in context.screen.areas if context.screen else ():
-            area.tag_redraw()
+        blender_utils.redraw_editors(context)
         return {'FINISHED'} if save_report.count(report) else {'CANCELLED'}
 
 

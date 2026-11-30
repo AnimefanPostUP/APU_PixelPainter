@@ -750,10 +750,6 @@ def _tool_entry(actions, tool_id, extra=()):
     return HelpEntry(tool.label, getattr(tool, 'description', "") or "", extra)
 
 
-def _falloff_preset(preset_id):
-    return next((p for p in falloff_model.FALLOFF_PRESETS if p.id == preset_id), None)
-
-
 def build_catalog(actions):
     """The pen UI's :class:`~.kit.HelpCatalog`; ``actions`` is the ``PenBarTool`` (for the
     tool list and the Settings properties)."""

@@ -250,30 +250,39 @@ class DialCenter(Widget):
         self.painter(dc, cx, cy, r * 1.6, alpha)
 
 
-class _Shown:
-    """Mixin: the widget is visible only while ``shown()`` (pass ``shown=``)."""
+class Pager:
+    """Pages through ``count()`` items, ``per_page`` a page. The page is kept in the pen
+    state ``state_key`` and clamped on every read (the list can shrink meanwhile)."""
 
-    def __init__(self, *args, shown, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._shown = shown
+    def __init__(self, actions, state_key, per_page, count):
+        self.a = actions
+        self.state_key = state_key
+        self.per_page = per_page
+        self.count = count
 
-    visible = property(lambda self: bool(getattr(self, '_shown', lambda: True)()), lambda self, value: None)
+    def pages(self):
+        return max(1, (self.count() + self.per_page - 1) // self.per_page)
 
+    def page(self):
+        try:
+            page = int(self.a.get_state(self.state_key) or 0)
+        except (TypeError, ValueError):
+            page = 0
+        return max(0, min(self.pages() - 1, page))
 
-class ShownDialCenter(_Shown, DialCenter):
-    """A :class:`DialCenter` shown only while ``shown()`` (the menu's '?' / crash '!')."""
+    def turn(self, step):
+        self.a.set_state(self.state_key, max(0, min(self.pages() - 1, self.page() + step)))
 
-    def __init__(self, shown, **kwargs):
-        super().__init__(shown=shown, **kwargs)
+    def reset(self):
+        self.a.set_state(self.state_key, 0)
 
+    def index(self, k):
+        """The item index of row / slot ``k`` of the shown page."""
+        return self.page() * self.per_page + k
 
-class ShownSegment(_Shown, RingSegment):
-    def __init__(self, shown, *args, **kwargs):
-        super().__init__(*args, shown=shown, **kwargs)
-
-
-class ShownDial(_Shown, Dial):
-    pass
+    def show_item(self, index):
+        """Turn to the page holding item ``index``."""
+        self.a.set_state(self.state_key, index // self.per_page)
 
 
 class Slot(Widget):
@@ -365,10 +374,6 @@ class ColumnGrid(Widget):
             x = rect.x0 + col * (cell + gap)
             y = rect.y1 - (row + 1) * cell - row * gap
             child.arrange(Rect.from_size(x, y, cell, cell), theme)
-
-
-class ShownColumnGrid(_Shown, ColumnGrid):
-    pass
 
 
 class FlexWindowButton(WindowButton):

@@ -64,10 +64,7 @@ class PixelPainterLayerOperator(Operator):
 
     def execute(self, context):
         layers.run(shown_target(context), self.action, self.index)
-        screen = context.screen
-        for area in (screen.areas if screen else ()):
-            if area.type in {'IMAGE_EDITOR', 'VIEW_3D'}:
-                area.tag_redraw()
+        blender_utils.redraw_editors(context)
         return {'FINISHED'}
 
 

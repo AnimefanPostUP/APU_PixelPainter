@@ -684,7 +684,7 @@ class LayerServiceTest(unittest.TestCase):
         self.service.add_mask(self.tex)
         stack = self.service.peek(self.tex)
         g = self.tex.pixel_painter_stack
-        self.assertNotIn(self.service.STACK_KEY, self.tex)          # no JSON any more
+        self.assertNotIn(self.service.ls.STACK_KEY, self.tex)          # no JSON any more
         self.assertEqual(g.uid, stack.uid)
         self.assertEqual(g.uid, self.tex[self.service.UID_KEY])
         self.assertEqual([r.name for r in g.layers], ["Background", "Layer 1"])
@@ -700,12 +700,12 @@ class LayerServiceTest(unittest.TestCase):
         stack = self.service.peek(self.tex)
         g = self.tex.pixel_painter_stack
         del g.layers[:]                                             # what an older version saved
-        self.tex[self.service.STACK_KEY] = stack.to_json()
+        self.tex[self.service.ls.STACK_KEY] = stack.to_json()
         self.service._peek.clear()
         self.assertEqual(len(self.service.peek(self.tex)), 2)       # read as it is
         self.service._on_load_post()
         self.bpy.app.timers.run_all()
-        self.assertNotIn(self.service.STACK_KEY, self.tex)
+        self.assertNotIn(self.service.ls.STACK_KEY, self.tex)
         self.assertEqual([r.uid for r in g.layers], [l.uid for l in stack.layers])
         self.assertIs(g.layers[1].image, self.service.find_image(stack.layers[1].uid))
         np.testing.assert_allclose(self.tex.view()[0, 0], (1, 0, 0, 1))

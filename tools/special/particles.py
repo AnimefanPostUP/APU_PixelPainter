@@ -28,6 +28,7 @@ import numpy as np
 from ...model import particle_trails
 from ...paint import region_paint, special
 from ...utils import math_utils, native
+from ...utils.blender_utils import is_view3d
 from ..base import SettingDefaults
 from .common import SpecialBrush, commit, image_view, wm_value
 
@@ -70,7 +71,7 @@ class ParticlesTool(SpecialBrush):
         count = int(wm_value(env, 'particle_count', 6))
         bounces = int(wm_value(env, 'particle_bounces', 2))
         impacts = None
-        if _is_view3d(env.context):
+        if is_view3d(env.context):
             impacts = self._simulate_3d(env, count, bounces, w, h)
         if impacts is None:
             impacts = special.scatter_2d(self._rng, env.cursor_x, env.cursor_y, env.radius, count, bounces,
@@ -225,11 +226,6 @@ class ParticlesTool(SpecialBrush):
             pass
         from ...ui.kit import anim
         anim.request_frame()     # still fading: the session timer redraws
-
-
-def _is_view3d(context):
-    space = getattr(context, 'space_data', None)
-    return space is not None and space.type == 'VIEW_3D'
 
 
 def _to_world(world, points):

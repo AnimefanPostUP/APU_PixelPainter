@@ -82,69 +82,10 @@ def _selection_preview_composite_region(context, box, source_region):
     src_x0 = clip_left - dest_left
     src_x1 = src_x0 + (clip_right - clip_left + 1)
     dst_slice = arr[clip_bottom:clip_top + 1, clip_left:clip_right + 1, :]
-    src_slice = source_region[src_y0:src_y1, src_x0:src_x1, :]
     scaled_src_slice = preview[src_y0:src_y1, src_x0:src_x1, :]
     blended = draw_blending.blend_region_pixels(dst_slice, scaled_src_slice, blend, strength)
     preview[src_y0:src_y1, src_x0:src_x1, :] = blended
     return preview
-
-
-def _selection_stencil_box_from_state(state):
-    region = state.get('selection_stencil_region')
-    if region is None:
-        return None
-    current_cx = state.get('current_cx')
-    current_cy = state.get('current_cy')
-    if current_cx is None or current_cy is None:
-        return state.get('selection_box')
-    region_h, region_w = region.shape[:2]
-    if region_w <= 0 or region_h <= 0:
-        return None
-    left = int(round(current_cx - (region_w - 1) * 0.5))
-    bottom = int(round(current_cy - (region_h - 1) * 0.5))
-    return (left, bottom, left + region_w - 1, bottom + region_h - 1)
-
-
-def _draw_selection_cross_cursor(context, state):
-    if state.get('sub_mode') or state.get('ctrl_pick_active'):
-        return
-    current_x = state.get('current_cx')
-    current_y = state.get('current_cy')
-    if current_x is None or current_y is None:
-        return
-
-    space, img = blender_utils.get_space_img(context)
-    if not space or not img:
-        return
-    width, height = img.size
-    if width == 0 or height == 0:
-        return
-
-    area = context.area
-    if not area:
-        return
-    region = next((r for r in area.regions if r.type == 'WINDOW'), None)
-    if not region:
-        return
-
-    v2d = region.view2d
-    left_top = v2d.view_to_region(current_x / width, (current_y + 1) / height)
-    right_bottom = v2d.view_to_region((current_x + 1) / width, current_y / height)
-    if left_top[0] is None or left_top[1] is None or right_bottom[0] is None or right_bottom[1] is None:
-        return
-
-    left = min(left_top[0], right_bottom[0])
-    right = max(left_top[0], right_bottom[0])
-    bottom = min(left_top[1], right_bottom[1])
-    top = max(left_top[1], right_bottom[1])
-    center_x = (left + right) * 0.5
-    center_y = (bottom + top) * 0.5
-    inset_x = max(1.0, (right - left) * 0.22)
-    inset_y = max(1.0, (top - bottom) * 0.22)
-    draw_lines([
-        (left + inset_x, center_y), (right - inset_x, center_y),
-        (center_x, bottom + inset_y), (center_x, top - inset_y),
-    ], (1.0, 1.0, 1.0, 0.95))
 
 
 def _selection_overlay_rect(context, state):

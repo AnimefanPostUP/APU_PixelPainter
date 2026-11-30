@@ -5,7 +5,7 @@
 
 from ...kit import Column, Dial, RingSegment, Row
 from ..metrics import TINT_VIEW
-from .parts import CELL, DIAL_GAP, DIAL_RING, GAP, PAD_GAP, ROW_GAP, TITLE_INDENT, WindowButton, DialCenter, FlexWindowButton, ShownDial, WindowGroup
+from .parts import CELL, DIAL_GAP, DIAL_RING, GAP, PAD_GAP, ROW_GAP, TITLE_INDENT, WindowButton, DialCenter, FlexWindowButton, WindowGroup
 from ..icons.windows import icon_arrow, icon_back, icon_center, icon_compact, icon_face, icon_fit, icon_level, icon_perspective, icon_roll, icon_zoom, paint_view_title
 
 
@@ -19,10 +19,10 @@ def build_view_window(bar):
         return RingSegment("", painter=painter, key=f'VIEW_{key}', tint=tint, enabled=enabled,
                            on_click=action, **kwargs)
 
-    def dial(key, action, painter, ring, enabled=True, cls=Dial, **kwargs):
+    def dial(key, action, painter, ring, enabled=True, **kwargs):
         """``ring``: eight segments counter-clockwise from the right (0, 45, ... 315 degrees)."""
         center = DialCenter(painter=painter, tint=tint, key=f'VIEW_{key}', enabled=enabled, on_click=action)
-        result = cls(center, gap=DIAL_GAP, **kwargs)
+        result = Dial(center, gap=DIAL_GAP, **kwargs)
         for i, seg in enumerate(ring):
             angle = i * 45.0
             result.add_segment(seg, *DIAL_RING, angle - 22.5, angle + 22.5)
@@ -46,7 +46,7 @@ def build_view_window(bar):
     # Orbit: arrows around Fit; the diagonals zoom (top), Center, Persp / Ortho. Hidden in
     # the compact window (the button bottom left).
     compact = a.view_compact
-    orbit = dial('FIT', a.view_fit, icon_fit, cls=ShownDial, shown=lambda: not compact(), ring=[
+    orbit = dial('FIT', a.view_fit, icon_fit, visible=lambda: not compact(), ring=[
         segment('ORBIT_RIGHT', lambda: a.view_orbit(step, 0.0), icon_arrow(0.0)),
         segment('ZOOM_OUT', lambda: a.view_zoom(-1), icon_zoom(-1), enabled=True),
         segment('ORBIT_UP', lambda: a.view_orbit(0.0, step), icon_arrow(90.0)),

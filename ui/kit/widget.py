@@ -143,6 +143,17 @@ class Widget:
         self.keep_open = keep_open   # activating does not close a modal overlay
         self.hover_t = 0.0           # animated hover amount, 0..1
 
+    @property
+    def visible(self):
+        """Shown at all. Set a bool, or a zero-arg callable (a binding, read every time:
+        e.g. ``visible=lambda: page() == 'COLOR'``; an error in it hides the widget)."""
+        value = self._visible
+        return bool(_resolve(value, False)) if callable(value) else value
+
+    @visible.setter
+    def visible(self, value):
+        self._visible = value
+
     # ---- tree --------------------------------------------------------------
 
     def add(self, child):

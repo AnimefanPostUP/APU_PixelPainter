@@ -5,6 +5,7 @@ from bpy.types import Panel
 from ...model import falloff
 from ...model import spacing as spacing_model
 from ...tools.catalog import TOOLS, falloff_property_for
+from ...utils.blender_utils import is_view3d
 
 
 def _draw_tool_mode_buttons(layout, current_mode):
@@ -54,11 +55,6 @@ def _draw_jitter_row(layout, wm):
     row.prop(wm, use_global, text="Global", toggle=True)
     row.prop(wm, 'pixel_painter_jitter' if getattr(wm, use_global) else f'pixel_painter_{tool}_jitter',
              text="Jitter")
-
-
-def _is_view3d(context):
-    space = getattr(context, 'space_data', None)
-    return space is not None and space.type == 'VIEW_3D'
 
 
 def _draw_view3d_mode_buttons(layout, wm, label=True):
@@ -180,7 +176,7 @@ def draw_tool_settings(context, layout):
 
     if in_header:
         _draw_spacing_row(layout, wm, value_text="")
-        if _is_view3d(context):
+        if is_view3d(context):
             _draw_view3d_mode_buttons(layout, wm, label=False)
         _draw_settings_button(layout, text="")
         return
@@ -190,7 +186,7 @@ def draw_tool_settings(context, layout):
     _draw_tool_mode_buttons(col, mode)
     col.separator()
     _draw_spacing_buttons(col, wm)
-    if _is_view3d(context):
+    if is_view3d(context):
         col.separator()
         _draw_view3d_mode_buttons(col, wm)
     layout.separator()

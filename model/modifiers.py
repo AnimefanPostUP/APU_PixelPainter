@@ -47,13 +47,10 @@ import math
 import random
 
 from . import gradient_ramp, jitter
+from .numeric import clamp01
 
 def mix(a, b, f):
     return tuple(p + (q - p) * f for p, q in zip(a[:3], b[:3]))
-
-
-def _clamp01(v):
-    return max(0.0, min(1.0, float(v)))
 
 
 # ---- pattern --------------------------------------------------------------------------------
@@ -77,7 +74,7 @@ def pattern_factor(points, distance, length, amount=1.0):
     px), pulled toward 1 as the amount drops (0: no effect)."""
     length = max(1.0, float(length))
     y = jitter.evaluate(points, (float(distance) % length) / length)
-    return 1.0 - _clamp01(amount) * (1.0 - y)
+    return 1.0 - clamp01(amount) * (1.0 - y)
 
 
 # ---- fade ------------------------------------------------------------------------------------
@@ -95,8 +92,8 @@ def fade_factor(distance, fade_in, fade_out_after, fade_out, amount=1.0):
         f = min(f, d / float(fade_in))
     if fade_out > 0 and fade_out_after >= 0:
         f = min(f, 1.0 - (d - float(fade_out_after)) / float(fade_out))
-    f = _clamp01(f)
-    return 1.0 - _clamp01(amount) * (1.0 - f)
+    f = clamp01(f)
+    return 1.0 - clamp01(amount) * (1.0 - f)
 
 
 # ---- by speed --------------------------------------------------------------------------------
@@ -128,9 +125,9 @@ DEFAULT_SPEED_CURVE = SPEED_PRESETS[0][2]
 def speed_factor(speed, speed_max, curve=DEFAULT_SPEED_CURVE, amount=1.0):
     """The curve at the speed (x = 0 at rest .. 1 at ``speed_max``), pulled toward 1 as the
     amount drops."""
-    x = _clamp01(float(speed) / max(1.0, float(speed_max)))
-    f = _clamp01(jitter.evaluate(curve, x))
-    return 1.0 - _clamp01(amount) * (1.0 - f)
+    x = clamp01(float(speed) / max(1.0, float(speed_max)))
+    f = clamp01(jitter.evaluate(curve, x))
+    return 1.0 - clamp01(amount) * (1.0 - f)
 
 
 # ---- dither ----------------------------------------------------------------------------------
@@ -154,7 +151,7 @@ def dither_keep(x, y, pattern, level, invert=False, size=1):
     if pattern == 'CHECKER':
         keep = (x + y) % 2 == 0
     else:
-        keep = _BAYER[y % 4][x % 4] < _clamp01(level) * 16.0
+        keep = _BAYER[y % 4][x % 4] < clamp01(level) * 16.0
     return keep != bool(invert)
 
 
@@ -196,14 +193,14 @@ def jitter_shift(points, limit, amount=1.0, rng=random):
     if limit <= 0.0 or amount <= 0.0:
         return 0.0
     sign = -1.0 if rng.random() < 0.5 else 1.0
-    return sign * _magnitude(points, rng) * float(limit) * _clamp01(amount)
+    return sign * _magnitude(points, rng) * float(limit) * clamp01(amount)
 
 
 def color_shift(points, hue, saturation, value, amount=1.0, rng=random):
     """``(dh, ds, dv)`` for one stamp: hue in turns (``hue`` degrees at most), saturation /
     value in 0..1 units; each with a random sign and a size drawn from the curve, times the
     amount."""
-    amount = _clamp01(amount)
+    amount = clamp01(amount)
     out = []
     for limit, scale in ((hue, 1.0 / 360.0), (saturation, 1.0), (value, 1.0)):
         if limit <= 0.0 or amount <= 0.0:
@@ -219,8 +216,8 @@ def shift_rgb(rgb, shift):
     dh, ds, dv = shift
     if not (dh or ds or dv):
         return tuple(rgb[:3])
-    h, s, v = colorsys.rgb_to_hsv(*(_clamp01(c) for c in rgb[:3]))
-    return colorsys.hsv_to_rgb((h + dh) % 1.0, _clamp01(s + ds), _clamp01(v + dv))
+    h, s, v = colorsys.rgb_to_hsv(*(clamp01(c) for c in rgb[:3]))
+    return colorsys.hsv_to_rgb((h + dh) % 1.0, clamp01(s + ds), clamp01(v + dv))
 
 
 # ---- edge color ------------------------------------------------------------------------------
@@ -230,7 +227,7 @@ def edge_color(ramp, d, colors, base, amount=1.0):
     (``model/gradient_ramp.py``; its stops' colors from ``colors``), mixed into the stamp's
     color ``base`` by the amount; the alpha scales how strongly the pixel is painted."""
     rgb, alpha = gradient_ramp.sample(ramp, d, colors)
-    a = _clamp01(amount)
+    a = clamp01(amount)
     return mix(base, rgb, a), 1.0 - a * (1.0 - alpha)
 
 
@@ -262,7 +259,7 @@ def step_next(t, direction, count, mode, flip=False):
     if mode != 'PINGPONG':
         direction = -1 if flip else 1
     direction = 1 if direction >= 0 else -1
-    k = int(round(_clamp01(t) * count))
+    k = int(round(clamp01(t) * count))
     nxt = k + direction
     if 0 <= nxt <= count:
         return nxt / count, direction
@@ -346,7 +343,7 @@ class Settings:
                  dither=False, dither_pattern='CHECKER', dither_level=0.5, dither_invert=False, dither_size=1,
                  palette=None, palette_mode='ALONG', palette_length=8, palette_stroke=0,
                  random_ranges=None, random_draw=None):
-        self.amount = _clamp01(amount)
+        self.amount = clamp01(amount)
         self.pattern = pattern                       # anchors, or None: off
         self.pattern_length = pattern_length
         self.pattern_targets = tuple(t for t in pattern_targets if t in PATTERN_TARGETS)
@@ -395,7 +392,7 @@ class Settings:
         """Dither: may pixel ``(x, y)`` be painted? (None when no dither.)"""
         if not self.dither or self.amount <= 0.0:
             return None
-        level = 1.0 - self.amount * (1.0 - _clamp01(self.dither_level))
+        level = 1.0 - self.amount * (1.0 - clamp01(self.dither_level))
         return dither_keep(x, y, self.dither_pattern, level, self.dither_invert, self.dither_size)
 
     # ---- one stamp ----------------------------------------------------------------------

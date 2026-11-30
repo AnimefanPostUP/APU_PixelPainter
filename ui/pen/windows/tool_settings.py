@@ -18,30 +18,22 @@ from ..icons.menu import captioned
 from ..icons.windows import paint_source_name, paint_tool_settings, source_options
 from ..metrics import (CUSTOM_TINT_AMOUNT, TINT_CUSTOM, TINT_EXTRAS_ALL, TINT_EXTRAS_EDGES, TINT_EXTRAS_OPTIONS,
                        TINT_EXTRAS_SOURCE, TINT_EXTRAS_VALUES, TINT_TOOL_SETTINGS)
-from ..style import PenButton
+from ..style import PenButton, fmt_count, fmt_degrees, fmt_percent, fmt_px
 from ..widgets.knob import Knob
-from .parts import ColumnGrid, WindowGroup, _Shown, TITLE_INDENT
+from .parts import TITLE_INDENT, ColumnGrid, WindowGroup
 from ....tools.pen.actions.brushes import FILLING_TOOLS as EXTRAS_TOOLS
 
 CELL = 38.0              # an option button / knob, unscaled px (as the Special window)
 GAP = 4.0
 TINT_FADE = TINT_CUSTOM  # the Fade buttons and Fill's fade width: yellow
-EDGE_SOURCES = (('ANGLE', "Angle"), ('ALL', "All"), ('MARKED', "Marked"))
-EDGE_CENTERS = (('BETWEEN', "Symmetric"), ('ON', "Pixel line"))
+# The step-through buttons' choices: (value, caption, icon), the first the default.
+EDGE_SOURCES = (('ANGLE', "Angle", icon_angle), ('ALL', "All", icon_all_edges), ('MARKED', "Marked", icon_marked))
+EDGE_CENTERS = (('BETWEEN', "Symmetric", icon_symmetric), ('ON', "Pixel line", icon_pixel_line))
+PULL_SMOOTH = ((False, "Pixel", icon_pixels), (True, "Smooth", icon_smooth))
+PULL_MODES = (('DRAG', "Drag", icon_drag), ('PINCH', "Pinch", icon_pinch), ('PUSH', "Push", icon_push))
+REPAIR_MODES = (('AUTO', "Auto", icon_auto), ('SOURCE', "Source", icon_source))
 NAME_SIZE = 10.0
 EMPTY_WIDTH = 2 * CELL + GAP + 80.0
-
-
-class ShownButton(_Shown, PenButton):
-    pass
-
-
-class ShownKnob(_Shown, Knob):
-    pass
-
-
-class ShownText(_Shown, TextBlock):
-    pass
 
 
 def build_tool_settings_window(bar):
@@ -60,22 +52,36 @@ def build_tool_settings_window(bar):
     def button(key, painter, shown, on_click, tint, selected=None, caption=None, **kwargs):
         if caption is not None:
             painter = captioned(painter, caption)
-        items.append(ShownButton("", shown=shown, painter=painter, icon_only=True, size=(CELL, CELL), key=key,
+        items.append(PenButton("", visible=shown, painter=painter, icon_only=True, size=(CELL, CELL), key=key,
                                  tint=tint, selected=selected, on_click=on_click, **kwargs))
 
     def knob(label, tag, name, lo, hi, fmt, shown, key=None, integer=True, color=TINT_EXTRAS_VALUES,
              enabled=True, value_range=None):
         def set_value(v):
             a.wm_set(name, int(round(v)) if integer else round(float(v), 2))
-        items.append(ShownKnob(label, shown=shown, tag=tag, value=lambda: a.wm_get(name, lo), on_value=set_value,
+        items.append(Knob(label, visible=shown, tag=tag, value=lambda: a.wm_get(name, lo), on_value=set_value,
                                value_range=value_range or (lo, hi), fmt=fmt, integer=integer, size=CELL,
                                tint=color, fill_color=(*color, 1.0), enabled=enabled,
                                key=key or f'BRUSHES_{name.upper()}'))
 
-    px = lambda v: f"{int(round(v))} px"
-    count = lambda v: f"{int(round(v))}"
-    percent = lambda v: f"{v * 100:.0f}%"
-    degrees = lambda v: f"{int(round(v))}°"
+    def cycle(key, prop, choices, shown, tint, current=None):
+        """A button stepping through ``choices`` (``(value, label, icon)``, the first the default)
+        of the property ``prop``: it shows the current one, its dots which of them it is."""
+        values = [value for value, _label, _icon in choices]
+        current = current or (lambda: a.wm_get(prop, values[0]))
+
+        def index():
+            value = current()
+            return values.index(value) if value in values else 0
+
+        def paint(dc, x, y, size, alpha):
+            _value, label, icon = choices[index()]
+            captioned(icon, label)(dc, x, y, size, alpha)
+
+        button(key, paint, shown, lambda: a.wm_set(prop, values[(index() + 1) % len(values)]), tint,
+               options=lambda: (len(values), index()))
+
+    px, count, percent, degrees = fmt_px, fmt_count, fmt_percent, fmt_degrees
 
     # Filling, every tool: the source, All, Fade, Curve; the Sharp Angle with Sharp Areas.
     button('EXTRAS_SOURCE', lambda dc, x, y, size, alpha: paint_source_name(a.extras_source())(dc, x, y, size, alpha),
@@ -100,45 +106,13 @@ def build_tool_settings_window(bar):
          color=TINT_EXTRAS_SOURCE, value_range=lambda: a.wm_range('sharp_angle')[:2])
 
     # Filling, one tool each.
-    edge_kind = lambda: a.wm_get('extras_edge_source', 'ANGLE')
-    edge_center = lambda: a.wm_get('extras_edge_center', 'BETWEEN')
     knob("Fade width", "Fade", 'extras_fill_width', 1, 32, px, is_tool('FILL'), key='EXTRAS_EXTRAS_FILL_WIDTH',
          color=TINT_FADE, enabled=fill_fade)
     knob("Width", "Width", 'extras_edge_width', 1, 16, px, is_tool('EDGES'), key='EXTRAS_EXTRAS_EDGE_WIDTH')
     knob("Angle", "Angle", 'extras_edge_angle', 5.0, 90.0, degrees, is_tool('EDGES'),
-         key='EXTRAS_EXTRAS_EDGE_ANGLE', enabled=lambda: edge_kind() == 'ANGLE')
-
-    center_icons = {'BETWEEN': icon_symmetric, 'ON': icon_pixel_line}
-    center_labels = dict(EDGE_CENTERS)
-    center_order = [kind for kind, _label in EDGE_CENTERS]
-
-    def paint_placement(dc, x, y, size, alpha):
-        kind = edge_center()
-        captioned(center_icons.get(kind, icon_symmetric), center_labels.get(kind, "Symmetric"))(dc, x, y, size, alpha)
-
-    def placement_options():
-        kind = edge_center()
-        return len(center_order), center_order.index(kind) if kind in center_order else 0
-
-    button('EXTRAS_EDGE_CENTER', paint_placement, is_tool('EDGES'),
-           lambda: a.wm_set('extras_edge_center', 'ON' if edge_center() == 'BETWEEN' else 'BETWEEN'),
-           TINT_EXTRAS_OPTIONS, options=placement_options)
-
-    edge_icons = {'ANGLE': icon_angle, 'ALL': icon_all_edges, 'MARKED': icon_marked}
-    edge_order = [kind for kind, _label in EDGE_SOURCES]
-    edge_labels = dict(EDGE_SOURCES)
-
-    def edge_kind_index():
-        kind = edge_kind()
-        return edge_order.index(kind) if kind in edge_order else 0
-
-    def paint_edge_kind(dc, x, y, size, alpha):
-        kind = edge_kind()
-        captioned(edge_icons.get(kind, icon_angle), edge_labels.get(kind, "Angle"))(dc, x, y, size, alpha)
-
-    button('EXTRAS_EDGE_KIND', paint_edge_kind, is_tool('EDGES'),
-           lambda: a.wm_set('extras_edge_source', edge_order[(edge_kind_index() + 1) % len(edge_order)]),
-           TINT_EXTRAS_EDGES, options=lambda: (len(edge_order), edge_kind_index()))
+         key='EXTRAS_EXTRAS_EDGE_ANGLE', enabled=lambda: a.wm_get('extras_edge_source', 'ANGLE') == 'ANGLE')
+    cycle('EXTRAS_EDGE_CENTER', 'extras_edge_center', EDGE_CENTERS, is_tool('EDGES'), TINT_EXTRAS_OPTIONS)
+    cycle('EXTRAS_EDGE_KIND', 'extras_edge_source', EDGE_SOURCES, is_tool('EDGES'), TINT_EXTRAS_EDGES)
     knob("Rays", "Rays", 'extras_ao_samples', 8, 128, count, is_tool('AO'), key='EXTRAS_EXTRAS_AO_SAMPLES')
     knob("Distance", "Dist", 'extras_ao_distance', 0.02, 1.0, percent, is_tool('AO'),
          key='EXTRAS_EXTRAS_AO_DISTANCE', integer=False)
@@ -154,42 +128,18 @@ def build_tool_settings_window(bar):
     knob("Grain", "Grain", 'noise_grain', 0.0, 1.0, percent, is_tool('NOISE_BLUR'), integer=False)
 
     # Pull: Pixel <-> Smooth, Drag -> Pinch -> Push (a tap steps, dots show which).
-    smooth = lambda: bool(a.wm_get('pull_smooth', False))
-
-    def paint_pull_mode(dc, x, y, size, alpha):
-        captioned(icon_smooth if smooth() else icon_pixels, "Smooth" if smooth() else "Pixel")(dc, x, y, size, alpha)
-
-    button('BRUSHES_PULL_SMOOTH', paint_pull_mode, is_tool('PULL'), lambda: a.wm_set('pull_smooth', not smooth()),
-           TINT_CUSTOM, options=lambda: (2, 1 if smooth() else 0))
-    pull_modes = (('DRAG', "Drag", icon_drag), ('PINCH', "Pinch", icon_pinch), ('PUSH', "Push", icon_push))
-    pull_order = [m for m, _label, _icon in pull_modes]
-
-    def pull_index():
-        mode = a.wm_get('pull_mode', 'DRAG')
-        return pull_order.index(mode) if mode in pull_order else 0
-
-    def paint_pull_kind(dc, x, y, size, alpha):
-        _mode, label, icon = pull_modes[pull_index()]
-        captioned(icon, label)(dc, x, y, size, alpha)
-
-    button('BRUSHES_PULL_MODE', paint_pull_kind, is_tool('PULL'),
-           lambda: a.wm_set('pull_mode', pull_order[(pull_index() + 1) % len(pull_order)]),
-           TINT_CUSTOM, options=lambda: (len(pull_order), pull_index()))
+    cycle('BRUSHES_PULL_SMOOTH', 'pull_smooth', PULL_SMOOTH, is_tool('PULL'), TINT_CUSTOM,
+          current=lambda: bool(a.wm_get('pull_smooth', False)))
+    cycle('BRUSHES_PULL_MODE', 'pull_mode', PULL_MODES, is_tool('PULL'), TINT_CUSTOM)
 
     # Repair: Auto <-> Source, Texture.
-    source = lambda: a.repair_mode() == 'SOURCE'
-
-    def paint_repair_mode(dc, x, y, size, alpha):
-        captioned(icon_source if source() else icon_auto, "Source" if source() else "Auto")(dc, x, y, size, alpha)
-
-    button('BRUSHES_REPAIR_MODE', paint_repair_mode, is_tool('REPAIR'), a.toggle_repair_mode, TINT_CUSTOM,
-           options=lambda: (2, 1 if source() else 0))
+    cycle('BRUSHES_REPAIR_MODE', 'repair_mode', REPAIR_MODES, is_tool('REPAIR'), TINT_CUSTOM)
     knob("Texture", "Texture", 'repair_texture', 0.0, 1.0, percent, is_tool('REPAIR'), integer=False)
 
     grid = ColumnGrid(items, cell=CELL, gap=GAP)
     name = TextBlock(lambda: [a.settings_tool_label()], size=NAME_SIZE, color=(1.0, 1.0, 1.0, 0.92))
-    empty = ShownText(["No settings here for this tool yet."], size=9.0, width=EMPTY_WIDTH,
-                      shown=lambda: not any(item.visible for item in items), key='TOOLSETTINGS_EMPTY')
+    empty = TextBlock(["No settings here for this tool yet."], size=9.0, width=EMPTY_WIDTH,
+                      visible=lambda: not any(item.visible for item in items), key='TOOLSETTINGS_EMPTY')
     content = Column([name, grid, empty], gap=6.0)
     return WindowGroup("Tool Settings", content, tint=TINT_TOOL_SETTINGS, painter=paint_tool_settings,
                        title_indent=TITLE_INDENT)

@@ -77,6 +77,10 @@ def clamp(value, lo, hi):
     return lo if value < lo else hi if value > hi else value
 
 
+def clamp01(value):
+    return 0.0 if value < 0.0 else 1.0 if value > 1.0 else value
+
+
 def lerp(a, b, t):
     return a + (b - a) * t
 

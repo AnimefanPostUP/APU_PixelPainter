@@ -14,6 +14,7 @@ from .model import spacing as spacing_model
 from .tools.catalog import TOOLS
 from .tools.registry import SETTING_CHANNELS
 from .utils import persistence_settings
+from .utils.blender_utils import redraw_editors
 from .utils import settings_service
 from .ui.panels import settings_popup as settings_menu
 from .ui.kit import color_selector
@@ -22,7 +23,7 @@ from .ui.kit import color_selector
 PREFIX = 'pixel_painter_'
 
 # Defaults of the per-tool value properties.
-CHANNEL_VALUE_DEFAULTS = {'size': 1, 'modifier': 0.5, 'strength': 1.0, 'alpha': 1.0}
+CHANNEL_VALUE_DEFAULTS = settings_service.CHANNEL_DEFAULTS
 # Channels that exist per mouse button (size is shared by LMB and RMB).
 BUTTON_CHANNELS = ('modifier', 'strength', 'alpha')
 
@@ -86,13 +87,7 @@ def _update_pen_color_preview(self, context):
 
 def _redraw_mask(self, context):
     """Mask / grid settings: redraw the editors (the overlay changes); persist."""
-    try:
-        for window in context.window_manager.windows:
-            for area in window.screen.areas:
-                if area.type in {'IMAGE_EDITOR', 'VIEW_3D'}:
-                    area.tag_redraw()
-    except Exception:
-        pass
+    redraw_editors(context)
     _persist(self, context)
 
 
@@ -128,8 +123,8 @@ def _active_proxy(channel, cast, fallback):
 def _selection_state_flag(key):
     def _get(self):
         try:
-            from .core import operator as core
-            return bool(core._state.get(key))
+            from .core.state import STATE
+            return bool(STATE.get(key))
         except Exception:
             return False
     return _get
@@ -161,12 +156,6 @@ def _jitter_property(name):
         min=0, max=jitter_model.MAX_RADIUS, soft_max=jitter_model.SLIDER_MAX, default=0, update=_persist)
 
 
-def _modifier_properties():
-    """The stroke modifiers are per tool: ``<TOOL>_modifiers`` (:func:`_tool_properties`; values:
-    ``model/modifiers.DEFAULTS``) -- nothing shared here any more."""
-    return {}
-
-
 def _spacing_value_properties(prefix, name):
     """``{prefix}spacing_distance`` / ``_interval`` and the ``_spacing_constant`` toggle
     (model/spacing.py)."""
@@ -184,41 +173,33 @@ def _spacing_value_properties(prefix, name):
     return out
 
 
-def _static_properties():
-    size_get, size_set = _active_proxy('size', int, lambda wm: int(getattr(wm, 'pixel_painter_radius', 1)))
-    strength_get, strength_set = _active_proxy('strength', float, lambda wm: 1.0)
-    modifier_get, modifier_set = _active_proxy('modifier', float, lambda wm: 0.5)
-    alpha_get, alpha_set = _active_proxy('alpha', float, lambda wm: 1.0)
+# The falloff of every brush that has one: its property prefix and default preset.
+FALLOFF_DEFAULTS = {
+    'circle': 'CONSTANT', 'smooth': 'CONSTANT', 'smear': 'CONSTANT', 'spray': 'LINEAR',
+    'rust': 'SMOOTH', 'noise_blur': 'SMOOTH', 'pull': 'SMOOTH', 'repair': 'PLATEAU',
+}
 
+PEN_PRESSURE_DESCRIPTIONS = {
+    'size': "Pen pressure scales the brush size",
+    'strength': "Pen pressure scales the strength",
+    'alpha': "Pen pressure scales the alpha (opacity) written to the canvas",
+    'modifier': "Pen pressure scales the modifier (smooth / smear spread)",
+}
+
+
+def _brush_properties():
+    """The brush: size, tool, falloffs, spacing, jitter, Modifier, 3D mode."""
+    falloffs = {
+        f'{key}_falloff': bpy.props.EnumProperty(
+            name=f"{key.replace('_', ' ').title()} Falloff", items=falloff.enum_items(), default=default,
+            update=_falloff_updater(f'pixel_painter_{key}_falloff'))
+        for key, default in FALLOFF_DEFAULTS.items()}
     return {
         'radius': bpy.props.IntProperty(
             name="Radius", description="Brush radius in pixels", min=0, max=64, default=1, update=_persist),
         'mode': bpy.props.EnumProperty(
             name="Mode", items=TOOLS.enum_items(), default=TOOLS.default_id, update=_update_mode),
-        'circle_falloff': bpy.props.EnumProperty(
-            name="Circle Falloff", items=falloff.enum_items(), default='CONSTANT',
-            update=_falloff_updater('pixel_painter_circle_falloff')),
-        'smooth_falloff': bpy.props.EnumProperty(
-            name="Smooth Falloff", items=falloff.enum_items(), default='CONSTANT',
-            update=_falloff_updater('pixel_painter_smooth_falloff')),
-        'smear_falloff': bpy.props.EnumProperty(
-            name="Smear Falloff", items=falloff.enum_items(), default='CONSTANT',
-            update=_falloff_updater('pixel_painter_smear_falloff')),
-        'rust_falloff': bpy.props.EnumProperty(
-            name="Rust Falloff", items=falloff.enum_items(), default='SMOOTH',
-            update=_falloff_updater('pixel_painter_rust_falloff')),
-        'noise_blur_falloff': bpy.props.EnumProperty(
-            name="Noise Blur Falloff", items=falloff.enum_items(), default='SMOOTH',
-            update=_falloff_updater('pixel_painter_noise_blur_falloff')),
-        'pull_falloff': bpy.props.EnumProperty(
-            name="Pull Falloff", items=falloff.enum_items(), default='SMOOTH',
-            update=_falloff_updater('pixel_painter_pull_falloff')),
-        'repair_falloff': bpy.props.EnumProperty(
-            name="Repair Falloff", items=falloff.enum_items(), default='PLATEAU',
-            update=_falloff_updater('pixel_painter_repair_falloff')),
-        'spray_falloff': bpy.props.EnumProperty(
-            name="Spray Falloff", items=falloff.enum_items(), default='LINEAR',
-            update=_falloff_updater('pixel_painter_spray_falloff')),
+        **falloffs,
         'falloff_hardness': _factor(
             "Falloff Hardness", falloff.SHAPE_DEFAULT[0],
             description="Shape falloff: full strength out to this part of the radius (1 = hard edge)",
@@ -238,33 +219,15 @@ def _static_properties():
             name="Jitter Distribution",
             description="Where jittered stamps land: x = distance from the path, y = how likely (\"x,y;x,y\")",
             default=jitter_model.DEFAULT_TEXT, update=_persist),
-        **_modifier_properties(),
         'spacing_per_tool': bpy.props.BoolProperty(
             name="Spacing per Tool",
             description="Every tool keeps its own spacing mode, values and Constant toggle (off: all tools share one)",
             default=True, update=_persist),
         'modifier': _factor("Modifier", 0.5, description="Generic modifier value (currently used as Spread)",
                             update=_persist),
-        'global_modifier': _factor("Global Modifier", 0.5, options={'HIDDEN'}, update=_persist),
-        'global_strength': _factor("Global Strength", 1.0, options={'HIDDEN'}, update=_persist),
-        'global_alpha': _factor("Global Alpha", 1.0, options={'HIDDEN'}, update=_persist),
-        'global_strength_rmb': _factor("Global Strength RMB", 1.0, options={'HIDDEN'}, update=_persist),
-        'global_modifier_rmb': _factor("Global Modifier RMB", 0.5, options={'HIDDEN'}, update=_persist),
-        'global_alpha_rmb': _factor("Global Alpha RMB", 1.0, options={'HIDDEN'}, update=_persist),
-        'temp_smooth_force_global': bpy.props.BoolProperty(
-            name="Temp Smooth Force Global", default=False, options={'HIDDEN'}),
-        'active_size': bpy.props.IntProperty(
-            name="Size", description="Active size setter routing to global or local value for current tool",
-            min=0, max=64, get=size_get, set=size_set),
-        'active_strength': _factor(
-            "Strength", 1.0, description="Active strength setter routing to global or local value for current tool",
-            get=strength_get, set=strength_set),
-        'active_modifier': _factor(
-            "Modifier", 0.5, description="Active modifier setter routing to global or local value for current tool",
-            get=modifier_get, set=modifier_set),
-        'active_alpha': _factor(
-            "Alpha", 1.0, description="Active alpha setter routing to global or local value for current tool",
-            get=alpha_get, set=alpha_set),
+        'protect_transparent': bpy.props.BoolProperty(
+            name="Protect Transparent", description="Prevent painting on fully transparent pixels (alpha = 0)",
+            default=False, update=_persist),
         'view3d_mode': bpy.props.EnumProperty(
             name="3D Mode", description="How brushes map onto the mesh in the 3D Viewport",
             items=[
@@ -272,6 +235,36 @@ def _static_properties():
                 ('EDGE', "Edge", "Brushes continue over mesh edges onto the connected face, even across UV seams"),
             ],
             default='UV', update=_persist),
+    }
+
+
+def _channel_properties():
+    """Size / Strength / Alpha / Modifier: the global values (per mouse button) and the
+    ``active_*`` proxies reading / writing whichever value is in effect for the tool."""
+    props = {}
+    for channel in BUTTON_CHANNELS:
+        for suffix in ('', '_rmb'):
+            props[f'global_{channel}{suffix}'] = _factor(
+                f"Global {channel.title()}{suffix.replace('_rmb', ' RMB')}", CHANNEL_VALUE_DEFAULTS[channel],
+                options={'HIDDEN'}, update=_persist)
+    props['temp_smooth_force_global'] = bpy.props.BoolProperty(
+        name="Temp Smooth Force Global", default=False, options={'HIDDEN'})
+    for channel, default in CHANNEL_VALUE_DEFAULTS.items():
+        description = f"Active {channel} setter routing to global or local value for current tool"
+        if channel == 'size':
+            get, set_ = _active_proxy('size', int, lambda wm: int(getattr(wm, 'pixel_painter_radius', 1)))
+            props['active_size'] = bpy.props.IntProperty(name="Size", description=description, min=0, max=64,
+                                                         get=get, set=set_)
+        else:
+            get, set_ = _active_proxy(channel, float, lambda wm, d=default: d)
+            props[f'active_{channel}'] = _factor(channel.title(), default, description=description,
+                                                 get=get, set=set_)
+    return props
+
+
+def _editor_properties():
+    """Editor and overlay options: C# backend, layers, selection flags, blend favorites, grid."""
+    return {
         'use_native': bpy.props.BoolProperty(
             name="Use C# Backend",
             description="Run pixel-heavy work (painting, smooth / smear, masks, selections) in the compiled "
@@ -283,9 +276,6 @@ def _static_properties():
             description="Tapping a layer's picture in the Layers window also shows that layer's own image "
                         "in the Image Editor (tap it again: the texture). While a layer is shown, the "
                         "editor follows the layer you paint on",
-            default=False, update=_persist),
-        'protect_transparent': bpy.props.BoolProperty(
-            name="Protect Transparent", description="Prevent painting on fully transparent pixels (alpha = 0)",
             default=False, update=_persist),
         'selection_has_pending': bpy.props.BoolProperty(
             name="Selection Has Pending Preview", options={'HIDDEN'},
@@ -306,19 +296,16 @@ def _static_properties():
         'grid_show': bpy.props.BoolProperty(
             name="Show Grid", description="Show the pixel grid overlay (at Grid Opacity)", default=True,
             update=_redraw_mask),
-        # ---- pen / tablet ----
-        'pen_pressure_size': bpy.props.BoolProperty(
-            name="Pressure Size", description="Pen pressure scales the brush size", default=False,
-            update=_persist),
-        'pen_pressure_strength': bpy.props.BoolProperty(
-            name="Pressure Strength", description="Pen pressure scales the strength", default=False,
-            update=_persist),
-        'pen_pressure_alpha': bpy.props.BoolProperty(
-            name="Pressure Alpha", description="Pen pressure scales the alpha (opacity) written to the canvas",
-            default=False, update=_persist),
-        'pen_pressure_modifier': bpy.props.BoolProperty(
-            name="Pressure Modifier", description="Pen pressure scales the modifier (smooth / smear spread)",
-            default=False, update=_persist),
+    }
+
+
+def _pen_properties():
+    """The pen bar: pressure, placement, help mode, color pad and color selector."""
+    pressure = {f'pen_pressure_{channel}': bpy.props.BoolProperty(
+        name=f"Pressure {channel.title()}", description=description, default=False, update=_persist)
+        for channel, description in PEN_PRESSURE_DESCRIPTIONS.items()}
+    return {
+        **pressure,
         'pen_pressure_min': _factor(
             "Minimum Pressure", 0.0,
             description="Multiplier at the lightest touch (0 = pressure is the multiplier, "
@@ -332,7 +319,6 @@ def _static_properties():
             name="Pen Bar Side", description="Bottom corner of the editor the pen bar sits in",
             items=[('LEFT', "Left", "Left edge of the editor"), ('RIGHT', "Right", "Right edge of the editor")],
             default='LEFT', update=_persist),
-        # ---- help mode (the pen menu's Help window, ui/pen/help/) ----
         'help_enabled': bpy.props.BoolProperty(
             name="Help Mode", description="Explain the control or window under the pointer (also with "
                                           "the Help window closed)", default=False, update=_persist),
@@ -358,7 +344,28 @@ def _static_properties():
             description="Pen menu: drag colors (primary / secondary, history, palette, the old / new bubble) "
                         "onto palette slots or the primary / secondary color",
             default=True, update=_persist),
-        # ---- saving the painted image (pen menu Save button, ui/operators/image_save.py) ----
+        'color_selector_layout': bpy.props.EnumProperty(
+            name="Color Selector Layout", description="Shape of the pen bar color selector",
+            items=[(i, label, desc) for i, label, desc in color_selector.LAYOUTS],
+            default='SHEET', update=_persist),
+        'color_selector_model': bpy.props.EnumProperty(
+            name="Color Selector Model", description="Color model the color selector works in",
+            items=[(i, label, desc) for i, label, desc in color_selector.SELECTOR_MODELS],
+            default='HSV', update=_persist),
+        'color_selector_sliders': bpy.props.EnumProperty(
+            name="Color Selector Sliders", description="Channel sliders shown under the color selector",
+            items=[(i, label, desc) for i, label, desc in color_selector.SLIDER_SPACES],
+            options={'ENUM_FLAG'}, default=set(), update=_persist),
+        'color_selector_sliders_open': bpy.props.BoolProperty(
+            name="Show Color Sliders",
+            description="Fold out the channel sliders, their input fields and the hex code under the pen color selector",
+            default=False, update=_persist),
+    }
+
+
+def _save_properties():
+    """Saving the painted image (ui/operators/image_save.py) and the texture backup (backup/)."""
+    return {
         'save_image_method': bpy.props.EnumProperty(
             name="Save Method", description="How the pen menu's Save button stores the painted image",
             items=[
@@ -376,7 +383,6 @@ def _static_properties():
             description="The pen menu's Save also saves the project (.blend) after the image and its layers "
                         "(packed pixels and layers only reach the disk with the .blend)",
             default=False, update=_persist),
-        # ---- texture backup (backup/: a helper process keeps unsaved textures in RAM) ----
         'backup_enabled': bpy.props.BoolProperty(
             name="Texture Backup",
             description="Run the backup program beside Blender: it keeps the unsaved textures in RAM, "
@@ -407,7 +413,12 @@ def _static_properties():
             name="Restore As Copy",
             description="Restore into new images instead of replacing the pixels of the image with the same name",
             default=False, update=_persist),
-        # ---- paint mask (tools/mask/) ----
+    }
+
+
+def _mask_properties():
+    """The paint mask (tools/mask/)."""
+    return {
         'mask_enabled': bpy.props.BoolProperty(
             name="Mask", description="Only paint on the chosen UV islands / mesh parts",
             default=False, update=_redraw_mask),
@@ -435,7 +446,12 @@ def _static_properties():
         'mask_opacity': bpy.props.FloatProperty(
             name="Mask Opacity", description="How strongly the red stripes cover the protected area",
             min=0.0, max=1.0, default=0.15, subtype='FACTOR', update=_redraw_mask),
-        # ---- Extras window (tools/extras/) ----
+    }
+
+
+def _extras_properties():
+    """The Special window's Filling tools (tools/extras/)."""
+    return {
         'extras_source': bpy.props.EnumProperty(
             name="Filling Source", description="What the Filling tools act on",
             items=[
@@ -493,7 +509,12 @@ def _static_properties():
         'extras_ao_curve': bpy.props.StringProperty(
             name="AO Curve", description="Ambient occlusion curve anchors (JSON, model/value_curve.py)",
             default="", options={'HIDDEN'}, update=_persist),
-        # ---- Brushes window (tools/special/) ----
+    }
+
+
+def _special_brush_properties():
+    """The Special window's brushes (tools/special/)."""
+    return {
         'rust_scale': bpy.props.IntProperty(
             name="Rust Scale", description="Rust: size of the patches, in pixels",
             min=1, max=128, soft_min=2, soft_max=48, default=8, update=_persist),
@@ -539,37 +560,12 @@ def _static_properties():
         'repair_texture': _factor(
             "Repair Texture", 1.0, description="Repair: 1 = the source's full texture, 0 = only a smooth fill "
                                               "from the surrounding colors", update=_persist),
-        # ---- color selector (pen bar color pad) ----
-        'color_selector_layout': bpy.props.EnumProperty(
-            name="Color Selector Layout", description="Shape of the pen bar color selector",
-            items=[(i, label, desc) for i, label, desc in color_selector.LAYOUTS],
-            default='SHEET', update=_persist),
-        'color_selector_model': bpy.props.EnumProperty(
-            name="Color Selector Model", description="Color model the color selector works in",
-            items=[(i, label, desc) for i, label, desc in color_selector.SELECTOR_MODELS],
-            default='HSV', update=_persist),
-        'color_selector_sliders': bpy.props.EnumProperty(
-            name="Color Selector Sliders", description="Channel sliders shown under the color selector",
-            items=[(i, label, desc) for i, label, desc in color_selector.SLIDER_SPACES],
-            options={'ENUM_FLAG'}, default=set(), update=_persist),
-        'color_selector_sliders_open': bpy.props.BoolProperty(
-            name="Show Color Sliders",
-            description="Fold out the channel sliders, their input fields and the hex code under the pen color selector",
-            default=False, update=_persist),
     }
 
 
-def tool_property_names(tool_id):
-    """All per-tool property names of ``tool_id`` (``pixel_painter_`` prefixed)."""
-    names = []
-    for channel in SETTING_CHANNELS:
-        suffixes = ('', '_rmb') if channel in BUTTON_CHANNELS else ('',)
-        for suffix in suffixes:
-            names.append(f'{PREFIX}{tool_id}_{channel}{suffix}')
-            names.append(f'{PREFIX}{tool_id}_use_global_{channel}{suffix}')
-    names += [f'{PREFIX}{tool_id}_jitter', f'{PREFIX}{tool_id}_use_global_jitter',
-              f'{PREFIX}{tool_id}_use_global_spacing']
-    return names
+def _static_properties():
+    return {**_brush_properties(), **_channel_properties(), **_editor_properties(), **_pen_properties(),
+            **_save_properties(), **_mask_properties(), **_extras_properties(), **_special_brush_properties()}
 
 
 def tool_property_defaults(tool_id):
@@ -685,53 +681,36 @@ def unregister():
                 pass
 
 
+# What Reset Tool Settings puts back (besides every tool's own values, modifiers and spacing):
+# the brush and tool settings -- not the pen bar, backup, mask or window options.
+RESET_PROPERTIES = (
+    'radius', 'mode', *(f'{key}_falloff' for key in FALLOFF_DEFAULTS), 'falloff_hardness', 'falloff_sharpness',
+    'spray_strength', 'spacing_per_tool', 'jitter', 'jitter_curve', 'modifier',
+    *(f'global_{channel}{suffix}' for channel in BUTTON_CHANNELS for suffix in ('', '_rmb')),
+    'temp_smooth_force_global', 'protect_transparent', 'view3d_mode', 'grid_opacity', 'grid_show',
+    'help_placement', 'help_enabled', 'help_size', 'help_opacity',
+    *(f'pen_pressure_{channel}' for channel in PEN_PRESSURE_DESCRIPTIONS), 'pen_pressure_min',
+)
+
+
+def _spacing_property_names():
+    """The spacing mode, Constant toggle and values: the global ones and every tool's."""
+    for prefix in spacing_prefixes():
+        yield f'{prefix}spacing'
+        yield f'{prefix}{spacing_model.CONSTANT_PROP}'
+        for suffix in spacing_model.VALUE_PROP.values():
+            yield f'{prefix}{suffix}'
+
+
 def reset_tool_settings(wm):
-    """Reset every tool setting to its registry default (used by the reset operator)."""
-    wm.pixel_painter_radius = 1
-    wm.pixel_painter_mode = TOOLS.default_id
-    wm.pixel_painter_circle_falloff = 'CONSTANT'
-    wm.pixel_painter_spray_falloff = 'LINEAR'
-    wm.pixel_painter_smooth_falloff = 'CONSTANT'
-    wm.pixel_painter_smear_falloff = 'CONSTANT'
-    wm.pixel_painter_rust_falloff = 'SMOOTH'
-    wm.pixel_painter_noise_blur_falloff = 'SMOOTH'
-    wm.pixel_painter_pull_falloff = 'SMOOTH'
-    wm.pixel_painter_repair_falloff = 'PLATEAU'
-    wm.pixel_painter_falloff_hardness, wm.pixel_painter_falloff_sharpness = falloff.SHAPE_DEFAULT
-    wm.pixel_painter_spray_strength = 0.1
-    wm.pixel_painter_spacing = spacing_model.DEFAULT_MODE
-    wm.pixel_painter_spacing_per_tool = True
-    wm.pixel_painter_jitter = 0
-    wm.pixel_painter_jitter_curve = jitter_model.DEFAULT_TEXT
-    for tool in TOOLS:                       # every tool's modifiers back to the defaults
-        try:
-            setattr(wm, f'pixel_painter_{tool.tool_id}_modifiers', "")
-        except Exception:
-            pass
-    wm.pixel_painter_modifier = 0.5
-    wm.pixel_painter_global_modifier = 0.5
-    wm.pixel_painter_global_strength = 1.0
-    wm.pixel_painter_global_alpha = 1.0
-    wm.pixel_painter_global_strength_rmb = 1.0
-    wm.pixel_painter_global_modifier_rmb = 0.5
-    wm.pixel_painter_global_alpha_rmb = 1.0
-    wm.pixel_painter_temp_smooth_force_global = False
-    wm.pixel_painter_protect_transparent = False
-    wm.pixel_painter_view3d_mode = 'UV'
-    wm.pixel_painter_grid_opacity = 0.0
-    wm.pixel_painter_grid_show = True
-    wm.pixel_painter_help_placement = 'FIXED'
-    wm.pixel_painter_help_enabled = False
-    wm.pixel_painter_help_size = 0.7
-    wm.pixel_painter_help_opacity = 0.95
-    for channel in ('size', 'strength', 'alpha', 'modifier'):
-        setattr(wm, f'pixel_painter_pen_pressure_{channel}', False)
-    wm.pixel_painter_pen_pressure_min = 0.0
+    """Reset every tool setting to its default (the Reset Tool Settings operator). The values
+    are written (not unset), so their update callbacks run as for a change in the UI."""
+    names = [PREFIX + name for name in RESET_PROPERTIES]
     for tool in TOOLS:
-        for name, default in tool_property_defaults(tool.tool_id).items():
-            setattr(wm, name, default)
-    for prefix in [''] + [f'{tool.tool_id}_' for tool in TOOLS]:
-        setattr(wm, f'pixel_painter_{prefix}spacing', spacing_model.DEFAULT_MODE)
-        setattr(wm, f'pixel_painter_{prefix}{spacing_model.CONSTANT_PROP}', spacing_model.CONSTANT_DEFAULT)
-        for mode, suffix in spacing_model.VALUE_PROP.items():
-            setattr(wm, f'pixel_painter_{prefix}{suffix}', spacing_model.DEFAULTS[mode])
+        names.append(f'{PREFIX}{tool.tool_id}_modifiers')
+        names += tool_property_defaults(tool.tool_id)
+    names += _spacing_property_names()
+    rna = wm.bl_rna.properties
+    for name in names:
+        if name in rna:
+            setattr(wm, name, rna[name].default)

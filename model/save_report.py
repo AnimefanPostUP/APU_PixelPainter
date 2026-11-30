@@ -11,9 +11,7 @@ A report is a dict (``ui/operators/image_save.py`` fills it)::
     errors         further messages (a layer that could not be packed)
 """
 
-
-def _plural(n, word):
-    return f"{n} {word}{'' if n == 1 else 's'}"
+from .text import plural
 
 
 def count(report):
@@ -39,7 +37,7 @@ def title(report):
     failed = bool(report.get('texture_error') or report.get('errors') or report.get('blend') == 'failed')
     if n == 0:
         return "Nothing saved" if failed else "Nothing to save"
-    return f"Saved {_plural(n, 'item')}" + (" (with errors)" if failed else "")
+    return f"Saved {plural(n, 'item')}" + (" (with errors)" if failed else "")
 
 
 def lines(report):

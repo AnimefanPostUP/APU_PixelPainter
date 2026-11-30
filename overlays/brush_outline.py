@@ -10,16 +10,15 @@ from ..utils import blender_utils
 from .gpu_prims import draw_lines, draw_precision_pixel_guide, segments_to_screen_verts
 
 
-# Brush outline position tween.
+# Brush outline position tween: points (x, y) in pixels.
 declare_state({
-    'outline_display_cx': None,
-    'outline_display_cy': None,
-    'outline_from_cx':    None,
-    'outline_from_cy':    None,
-    'outline_to_cx':      None,
-    'outline_to_cy':      None,
+    'outline_display':    None,   # where the outline is drawn
+    'outline_from':       None,   # the tween's start ...
+    'outline_to':         None,   # ... and end (the cursor pixel)
     'outline_anim_start': 0.0,
 })
+TWEEN_SECONDS = 0.018    # the outline glides to a neighbouring pixel in this time ...
+JUMP_DISTANCE2 = 4.0     # ... and jumps when the cursor moved farther (squared px)
 
 
 _segments_key = None
@@ -36,85 +35,40 @@ def _outline_segments(tool, state, x, y, radius):
     return _segments
 
 
-def draw_brush_outline(context, state):
-    """Draw animated brush outline and precision guide from shared state.
+def _tween_position(state, cx, cy):
+    """Where to draw the outline for the cursor pixel ``(cx, cy)``: it glides there from where
+    it was drawn (a smoothstep), or jumps (cursor moved far, ``outline_immediate``, first draw)."""
+    target = (float(cx), float(cy))
+    now = time.perf_counter()
+    display = state.get('outline_display')
+    if state.get('outline_immediate') or display is None:
+        state['outline_display'] = state['outline_from'] = state['outline_to'] = target
+        state['outline_anim_start'] = now
+        return target
+    if state.get('outline_to') != target:
+        near = (target[0] - display[0]) ** 2 + (target[1] - display[1]) ** 2 < JUMP_DISTANCE2
+        state['outline_from'] = display if near else target
+        state['outline_to'] = target
+        state['outline_anim_start'] = now
+    (fx, fy), (tx, ty) = state['outline_from'], state['outline_to']
+    t = (now - state.get('outline_anim_start', now)) / TWEEN_SECONDS
+    if t < 1.0:
+        anim.request_frame()   # the tween still runs: the session timer redraws
+    te = anim.ease_in_out(t)
+    state['outline_display'] = (fx + (tx - fx) * te, fy + (ty - fy) * te)
+    return state['outline_display']
 
-    This function mirrors the old inline implementation while living in its
-    own module so future overlays can be added independently.
-    """
+
+def draw_brush_outline(context, state):
+    """Draw the brush outline (tweened to the cursor pixel) and the precision pixel guide."""
     if state.get('sub_mode') or state.get('ctrl_pick_active'):
         return
 
-    cx = state['current_cx']
-    cy = state['current_cy']
+    cx, cy = state['current_cx'], state['current_cy']
     if cx is None or cy is None:
-        state['outline_display_cx'] = None
-        state['outline_display_cy'] = None
-        state['outline_from_cx'] = None
-        state['outline_from_cy'] = None
-        state['outline_to_cx'] = None
-        state['outline_to_cy'] = None
+        state['outline_display'] = state['outline_from'] = state['outline_to'] = None
         return
-
-    if state.get('outline_immediate'):
-        cx = float(cx)
-        cy = float(cy)
-        state['outline_display_cx'] = cx
-        state['outline_display_cy'] = cy
-        state['outline_from_cx'] = cx
-        state['outline_from_cy'] = cy
-        state['outline_to_cx'] = cx
-        state['outline_to_cy'] = cy
-        state['outline_anim_start'] = time.perf_counter()
-    else:
-        now = time.perf_counter()
-        display_cx = state.get('outline_display_cx')
-        display_cy = state.get('outline_display_cy')
-        target_cx = state.get('outline_to_cx')
-        target_cy = state.get('outline_to_cy')
-
-        if display_cx is None or display_cy is None:
-            display_cx = float(cx)
-            display_cy = float(cy)
-            state['outline_display_cx'] = display_cx
-            state['outline_display_cy'] = display_cy
-            state['outline_from_cx'] = display_cx
-            state['outline_from_cy'] = display_cy
-            state['outline_to_cx'] = float(cx)
-            state['outline_to_cy'] = float(cy)
-            state['outline_anim_start'] = now
-        elif target_cx != float(cx) or target_cy != float(cy):
-            nx = float(cx)
-            ny = float(cy)
-            dx = nx - display_cx
-            dy = ny - display_cy
-            if (dx * dx + dy * dy) < 4.0:
-                state['outline_from_cx'] = display_cx
-                state['outline_from_cy'] = display_cy
-                state['outline_to_cx'] = nx
-                state['outline_to_cy'] = ny
-                state['outline_anim_start'] = now
-            else:
-                state['outline_from_cx'] = nx
-                state['outline_from_cy'] = ny
-                state['outline_to_cx'] = nx
-                state['outline_to_cy'] = ny
-                state['outline_display_cx'] = nx
-                state['outline_display_cy'] = ny
-                state['outline_anim_start'] = now
-
-        from_cx = state.get('outline_from_cx', float(cx))
-        from_cy = state.get('outline_from_cy', float(cy))
-        to_cx = state.get('outline_to_cx', float(cx))
-        to_cy = state.get('outline_to_cy', float(cy))
-        t = min(1.0, max(0.0, (now - state.get('outline_anim_start', now)) / 0.018))
-        if t < 1.0:
-            anim.request_frame()   # the tween still runs: the session timer redraws
-        te = t * t * (3.0 - 2.0 * t)
-        cx = from_cx + (to_cx - from_cx) * te
-        cy = from_cy + (to_cy - from_cy) * te
-        state['outline_display_cx'] = cx
-        state['outline_display_cy'] = cy
+    cx, cy = _tween_position(state, cx, cy)
 
     space = context.space_data
     if not space or not space.image:

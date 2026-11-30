@@ -31,6 +31,7 @@ from ...kit.theme import mix, with_alpha
 from ...kit.widget import _resolve
 from ....model import curve_presets
 from ....utils import curve_library
+from ..icons.modifiers import paint_modifiers
 from ..icons.palettes import paint_trash
 from ..icons.settings import icon_reset
 from ..style import DangerButton, PenButton, PenPanel
@@ -537,8 +538,6 @@ def pen_curve_targets(bar):
 
     def extras_icon(dc, x, y, size, alpha):
         extras_icons[a.extras_curve_kind()](dc, x, y, size * 1.3, alpha)
-
-    from .modifiers import paint_modifiers
 
     return {
         'curve_pattern': CurveTarget(

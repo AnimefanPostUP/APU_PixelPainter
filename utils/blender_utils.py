@@ -1,5 +1,29 @@
 """Blender-specific helper functions (context, regions, brush settings)."""
 
+EDITOR_TYPES = frozenset({'IMAGE_EDITOR', 'VIEW_3D'})
+
+
+def redraw_editors(context=None, types=EDITOR_TYPES):
+    """Redraw the editors that can show the image (Image Editors, 3D Viewports) in every
+    window: only the screens shown in a window (``bpy.data.screens`` also holds every
+    workspace's hidden ones)."""
+    try:
+        if context is None:
+            import bpy
+            context = bpy.context
+        for window in context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type in types:
+                    area.tag_redraw()
+    except Exception:
+        pass
+
+
+def is_view3d(context):
+    """True when ``context`` runs in a 3D Viewport."""
+    space = getattr(context, 'space_data', None)
+    return space is not None and space.type == 'VIEW_3D'
+
 
 def get_space_img(context):
     """Return (space, image) for the active Image Editor, or (None, None)."""
@@ -56,17 +80,6 @@ def get_window_region_and_v2d(area):
         return None, None
     region = next((r for r in area.regions if r.type == 'WINDOW'), None)
     return region, (region.view2d if region else None)
-
-
-def mouse_to_view_uv_or_px(context, event):
-    """Convert a mouse event position to view (UV) coordinates."""
-    area = context.area
-    region, v2d = get_window_region_and_v2d(area)
-    if not region or not v2d:
-        return None, None
-    rx = event.mouse_x - region.x
-    ry = event.mouse_y - region.y
-    return v2d.region_to_view(rx, ry)
 
 
 def get_brush_image_radius(context):
@@ -131,18 +144,6 @@ def get_brush_blend_mode(context):
         return brush.blend if brush else 'MIX'
     except Exception:
         return 'MIX'
-
-
-def get_brush_secondary_color(context):
-    """Return the secondary brush color, respecting unified color setting."""
-    try:
-        ups   = context.tool_settings.unified_paint_settings
-        brush = context.tool_settings.image_paint.brush
-        if ups.use_unified_color:
-            return ups.secondary_color
-        return brush.secondary_color if brush else (0.0, 0.0, 0.0)
-    except Exception:
-        return (0.0, 0.0, 0.0)
 
 
 def get_brush_strength(context):

@@ -15,9 +15,9 @@ from ..icons.menu import captioned, paint_mask_invert
 from ..icons.settings import icon_eye, icon_reset
 from ..icons.windows import icon_mask_title, paint_edit, paint_source_name, source_options
 from ..metrics import TINT_MASK
-from ..style import PenButton
+from ..style import PenButton, fmt_degrees, fmt_px
 from ..widgets.knob import Knob
-from .parts import TITLE_INDENT, DialCenter, FusedRow, Slot, SwitchButton, WindowGroup, _Shown
+from .parts import TITLE_INDENT, DialCenter, FusedRow, Slot, SwitchButton, WindowGroup
 
 CELL = 38.0                  # a button / knob, unscaled px (as the Special window)
 GAP = 4.0
@@ -28,14 +28,6 @@ TINT_MASK_INVERT = (1.00, 0.55, 0.15)   # orange
 TINT_MASK_CLEAR = (0.95, 0.30, 0.30)    # red
 TINT_MASK_SHOW = (0.45, 0.80, 0.45)     # green
 TINT_MASK_EDIT = (0.35, 0.58, 1.00)     # blue
-
-
-class ShownButton(_Shown, PenButton):
-    pass
-
-
-class ShownColumn(_Shown, Column):
-    pass
 
 
 def build_mask_window(bar):
@@ -55,16 +47,16 @@ def build_mask_window(bar):
     grow = Knob("Grow", tag="Grow", value=lambda: a.wm_get('mask_grow', 0) or 0,
                 on_value=lambda v: a.wm_set('mask_grow', int(round(v))),
                 value_range=lambda: a.wm_range('mask_grow')[:2], integer=True,
-                fmt=lambda v: f"{int(round(v))} px", size=CELL, tint=TINT_MASK, fill_color=(*TINT_MASK, 1.0),
+                fmt=fmt_px, size=CELL, tint=TINT_MASK, fill_color=(*TINT_MASK, 1.0),
                 key='MASKWIN_GROW')
     # Only while editing: the source under Edit, the Sharp Angle (with Sharp Areas) right of it.
-    source = ShownButton("", shown=a.mask_picking,
+    source = PenButton("", visible=a.mask_picking,
                          painter=lambda dc, x, y, size, alpha: paint_source_name(a.mask_source())(dc, x, y, size, alpha),
                          icon_only=True, size=(CELL, CELL), key='MASKWIN_SOURCE', tint=TINT_MASK,
                          on_click=a.toggle_mask_source, options=lambda: source_options(a.mask_source()))
     angle = Knob("Sharp Angle", tag="Sharp", value=lambda: a.wm_get('sharp_angle', 30.0),
                  on_value=lambda v: a.wm_set('sharp_angle', float(round(v))),
-                 value_range=lambda: a.wm_range('sharp_angle')[:2], fmt=lambda v: f"{int(round(v))}°",
+                 value_range=lambda: a.wm_range('sharp_angle')[:2], fmt=fmt_degrees,
                  size=CELL, tint=TINT_MASK, fill_color=(*TINT_MASK, 1.0), key='MASKWIN_SHARP_ANGLE')
     show_button = button('SHOW', captioned(icon_eye, "Show"), tint=TINT_MASK_SHOW, selected=show,
                          on_click=lambda: a.wm_set('mask_show', not show()))
@@ -83,7 +75,7 @@ def build_mask_window(bar):
         Slot(source, CELL),       # keeps its cell while hidden
     ], gap=GAP)
     buttons = Column([top, bottom], gap=GAP)
-    sharp = ShownColumn([Spacer(CELL, CELL), angle], gap=GAP,
-                        shown=lambda: a.mask_picking() and a.mask_source() == 'SHARP')
+    sharp = Column([Spacer(CELL, CELL), angle], gap=GAP,
+                        visible=lambda: a.mask_picking() and a.mask_source() == 'SHARP')
     content = Row([buttons, sharp], gap=GAP, align='top')
     return WindowGroup("Mask", content, tint=TINT_MASK, painter=icon_mask_title, title_indent=TITLE_INDENT)

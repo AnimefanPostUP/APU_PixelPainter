@@ -22,6 +22,7 @@ knob = importlib.import_module(f'{_PACKAGE}.ui.pen.widgets.knob')
 mask_win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.mask')
 settings_win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.tool_settings')
 modifiers_win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.modifiers')
+modifier_icons = importlib.import_module(f'{_PACKAGE}.ui.pen.icons.modifiers')
 parts = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.parts')
 kit = importlib.import_module(f'{_PACKAGE}.ui.kit')
 brush_actions = importlib.import_module(f'{_PACKAGE}.tools.pen.actions.brushes')
@@ -427,7 +428,7 @@ class ModifiersWindowTest(unittest.TestCase):
         inner = lambda dc, x, y, size, alpha: seen.append(alpha)
         dc = types.SimpleNamespace(theme=kit.Theme())
         on = [False]
-        painter = modifiers_win.with_on_dot(inner, lambda: on[0])
+        painter = modifier_icons.with_on_dot(inner, lambda: on[0])
         try:
             painter(dc, 0, 0, 30, 1.0)
         except Exception:
@@ -437,8 +438,8 @@ class ModifiersWindowTest(unittest.TestCase):
             painter(dc, 0, 0, 30, 1.0)
         except Exception:
             pass
-        modifiers_win.with_on_dot(inner, None)(dc, 0, 0, 30, 1.0)
-        self.assertEqual(seen, [modifiers_win.OFF_ALPHA, 1.0, 1.0])
+        modifier_icons.with_on_dot(inner, None)(dc, 0, 0, 30, 1.0)
+        self.assertEqual(seen, [modifier_icons.OFF_ALPHA, 1.0, 1.0])
 
     def test_tap_shows_that_modifier(self):
         self.group.find('MOD_PAGE_JITTER').activate()

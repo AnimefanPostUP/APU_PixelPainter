@@ -253,11 +253,6 @@ def element_map(context, image, source):
     return m
 
 
-def cached_map(source):
-    """The last built map of ``source`` (draw callbacks: no building)."""
-    return _maps.get(source)
-
-
 def label_under(ctx, emap):
     """Element under the cursor: in the 3D Viewport the one of the hit triangle, in the
     Image Editor the one of the hovered texel; None when there is none."""

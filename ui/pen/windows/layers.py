@@ -36,13 +36,14 @@ from ...kit import draw
 from ...kit.events import PRESS
 from ...kit.form import text_left
 from ...kit.theme import with_alpha
-from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, pen_fill, BUTTON_ROUND
+from ..style import BUTTON_ROUND, CHECKER, DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, pen_fill
 from ..icons.layers import (icon_check, icon_duplicate, icon_image, icon_mask, icon_merge_down, icon_move, icon_padlock, icon_plus,
                             icon_trash, icon_visible, paint_layers)
 from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
 from ..icons.animation import icon_sheet, paint_animation
 from ....model import blend_modes
 from ....model.layer_stack import TILE_CHOICES
+from ....model.text import fit
 
 PAGE_WIDTH = 284.0
 INNER = PAGE_WIDTH - 20.0     # a group's content width
@@ -58,7 +59,6 @@ ITEM_W = INNER - 2 * ICON_W - CHIP_W - SCROLL_W - 4 * ROW_GAP
 MIN_THUMB = 28.0              # unscaled px: the scrollbar thumb is never shorter
 DRAG_THRESHOLD = 6.0          # unscaled px before a press on a row becomes a drag
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
-CHECKER = ((0.32, 0.32, 0.32, 1.0), (0.22, 0.22, 0.22, 1.0))
 IMAGE_ROWS = 8                # the Image... popup's list, per page
 BLEND_KEY = "LAYERS_BLEND_"   # + a blend mode id: the blend popup's entries
 LAYER_MORE_W = 50.0           # the active layer's Layer popup button (beside its name)
@@ -68,52 +68,13 @@ INTRO = ("Layers let you paint details on their own sheets above the",
          "texture. The texture always shows the merged result.")
 
 
-def _fit(text, chars):
-    text = str(text)
-    return text if len(text) <= chars else text[:chars - 1] + "…"
-
-
 def _percent(v):
     return f"{int(round(float(v) * 100))}%"
-
-
-class _Shown:
-    """Mixin: visible only while ``shown()``."""
-
-    def __init__(self, *args, shown, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._shown = shown
-
-    visible = property(lambda self: bool(getattr(self, '_shown', lambda: True)()), lambda self, value: None)
-
-
-class ShownColumn(_Shown, Column):
-    pass
-
-
-class ShownRow(_Shown, Row):
-    pass
-
-
-class ShownFlyoutButton(_Shown, PenFlyoutButton):
-    pass
-
-
-class _ShownText(_Shown, TextBlock):
-    pass
 
 
 # ---------------------------------------------------------------------------
 # Thumbnails
 # ---------------------------------------------------------------------------
-
-def draw_checker(rect, cells=4):
-    cw, ch = rect.width / cells, rect.height / cells
-    for j in range(cells):
-        for i in range(cells):
-            draw.rect(Rect(rect.x0 + i * cw, rect.y0 + j * ch, rect.x0 + (i + 1) * cw, rect.y0 + (j + 1) * ch),
-                      CHECKER[(i + j) % 2])
-
 
 def draw_image(img, rect):
     """``img`` fitted into ``rect`` (aspect kept) over a checkerboard."""
@@ -128,7 +89,7 @@ def draw_image(img, rect):
     scale = min(rect.width / w, rect.height / h)
     dw, dh = w * scale, h * scale
     box = Rect.from_center(rect.cx, rect.cy, dw, dh)
-    draw_checker(box)
+    draw.checker(box, CHECKER, box.width / 4, box.height / 4)
     draw.flush()        # the checker under the texture
     try:
         import gpu
@@ -240,7 +201,7 @@ class LayerItem(Widget):
         x = thumb.x1 + theme.px(6.0)
         size = theme.px(9.5)
         faded = 1.0 if layer.visible else 0.55
-        text_left(_fit(layer.name, 22), x, r.cy + size * 0.55, size, with_alpha(theme.text, 0.95 * alpha * faded),
+        text_left(fit(layer.name, 22), x, r.cy + size * 0.55, size, with_alpha(theme.text, 0.95 * alpha * faded),
                   theme.font_id)
         info = f"{blend_modes.label(layer.blend)}  {_percent(layer.opacity)}"
         if layer.animated:
@@ -324,7 +285,7 @@ class SweepToggle(PenButton):
         self.menu.sweep = None
 
 
-class LayerRow(ShownRow):
+class LayerRow(Row):
     def __init__(self, menu, slot):
         a = menu.a
         index = lambda: menu.slot_layer(slot)
@@ -335,7 +296,7 @@ class LayerRow(ShownRow):
                            key=f'LAYERS_LOCK_{slot}')
         item = LayerItem(menu, slot, key=f'LAYERS_ROW_{slot}')
         chip = MaskChip(menu, slot, key=f'LAYERS_MASK_{slot}')
-        super().__init__([eye, lock, item, chip], gap=ROW_GAP, shown=lambda: index() is not None)
+        super().__init__([eye, lock, item, chip], gap=ROW_GAP, visible=lambda: index() is not None)
         self.slot = slot
 
 
@@ -502,9 +463,9 @@ class LayersMenu:
         # ---- no layers yet ----
         enable = PenButton("Enable Layers", painter=paint_layers, layout='row', size=(INNER, 32.0),
                            key='LAYERS_ENABLE', on_click=self.enable)
-        off = ShownColumn([TextBlock(list(INTRO), size=8.5, width=INNER), enable,
-                           TextBlock(lambda: [_fit(a.layer_texture_name(), 46)], size=8.5, width=INNER)],
-                          gap=6.0, shown=lambda: not has())
+        off = Column([TextBlock(list(INTRO), size=8.5, width=INNER), enable,
+                           TextBlock(lambda: [fit(a.layer_texture_name(), 46)], size=8.5, width=INNER)],
+                          gap=6.0, visible=lambda: not has())
 
         # ---- toolbar ----
         tools = Row([
@@ -543,7 +504,7 @@ class LayersMenu:
         self.scrollbar = LayerScrollBar(self, key='LAYERS_SCROLL')
         scroll = LayerScrollArea(self, [self.list, self.scrollbar], gap=ROW_GAP, align='top')
         self.stack_group = stack_group = PlainGroup(
-                                 lambda: f"Layers of {_fit(a.layer_texture_name(), 26)}"
+                                 lambda: f"Layers of {fit(a.layer_texture_name(), 26)}"
                                          + (f"  ({self._page_text()})" if a.layer_count() > self.rows_shown() else ""),
                                  Column([tools, props, scroll], gap=6.0), painter=paint_layers,
                                  width=PAGE_WIDTH)
@@ -559,12 +520,12 @@ class LayersMenu:
             button("Apply", 'LAYERS_APPLY_MASK', 'APPLY_MASK', width=w5),
             button("", 'LAYERS_DELETE_MASK', 'DELETE_MASK', icon_trash, width=w5, danger=True),
         ], gap=4.0)
-        mask_group = ShownColumn([PlainGroup("Mask (black hides, white shows)", mask_on, width=PAGE_WIDTH)],
-                                 shown=has_mask)
+        mask_group = Column([PlainGroup("Mask (black hides, white shows)", mask_on, width=PAGE_WIDTH)],
+                                 visible=has_mask)
 
-        on = ShownColumn([stack_group, mask_group], gap=8.0, shown=has)
+        on = Column([stack_group, mask_group], gap=8.0, visible=has)
         # ---- bottom: status, More (Merge Visible / Flatten / Apply) bottom right ----
-        status = TextBlock(lambda: [_fit(a.layer_status(), 44)], size=9.0, width=PAGE_WIDTH - 58.0)
+        status = TextBlock(lambda: [fit(a.layer_status(), 44)], size=9.0, width=PAGE_WIDTH - 58.0)
         more = self._opener("More", 'LAYERS_MORE', lambda: self.more_flyout, None, 52.0, enabled=has)
         self.content = Column([off, on, Row([status, more], gap=6.0)], gap=8.0)
         self.blend_flyout = self._build_blend_flyout()
@@ -710,7 +671,7 @@ class LayersMenu:
         """Enable Layers; a protected (linked) texture asks to use a local copy instead."""
         needs_copy = getattr(self.a, 'layer_needs_copy', None)
         if needs_copy is not None and needs_copy():
-            self.bar.confirm([f"'{_fit(self.a.layer_texture_name(), 30)}' is protected (linked).",
+            self.bar.confirm([f"'{fit(self.a.layer_texture_name(), 30)}' is protected (linked).",
                               "Use a local copy of it with layers?",
                               "The original stays unchanged."],
                              lambda: self.a.layer_run('LOCAL_COPY'), "Make Copy")
@@ -721,7 +682,7 @@ class LayersMenu:
         layer = self.a.layer(self.a.layer_active())
         if layer is None:
             return
-        self.bar.confirm([f"Delete the layer '{_fit(layer.name, 24)}'?", "Undo brings it back."],
+        self.bar.confirm([f"Delete the layer '{fit(layer.name, 24)}'?", "Undo brings it back."],
                          lambda: self.a.layer_run('DELETE'), "Delete")
 
     def flatten(self):
@@ -810,26 +771,26 @@ class LayersMenu:
                 w, h = img.size
                 target = self.a.layer_target()
                 scaled = target is not None and (w, h) != tuple(target.size)
-                return f"{_fit(img.name, 22)}  {w} x {h}{'  scaled' if scaled else ''}"
+                return f"{fit(img.name, 22)}  {w} x {h}{'  scaled' if scaled else ''}"
 
             def thumb(dc, x, y, size, alpha):
                 draw_image(self.image_at(slot), Rect.from_center(x, y, size, size))
 
-            return ShownFlyoutButton(label, painter=thumb, layout='row', size=(230.0, 30.0), font_size=9.0,
+            return PenFlyoutButton(label, painter=thumb, layout='row', size=(230.0, 30.0), font_size=9.0,
                                      key=f'LAYERS_IMAGE_{slot}', on_click=lambda: self.choose_image(slot),
-                                     shown=lambda: self.image_at(slot) is not None)
+                                     visible=lambda: self.image_at(slot) is not None)
 
         def arrow(key, step, painter, enabled):
             return PenButton("", painter=painter, layout='icon', size=(40.0, 24.0), key=key,
                              on_click=lambda: self.turn_images(step), enabled=enabled)
 
-        empty = _ShownText(["No other images in this project."], size=9.0, width=230.0,
-                           shown=lambda: not self.a.layer_image_choices())
-        pager = ShownRow([
+        empty = TextBlock(["No other images in this project."], size=9.0, width=230.0,
+                           visible=lambda: not self.a.layer_image_choices())
+        pager = Row([
             arrow('LAYERS_IMAGE_PREV', -1, icon_move(1), lambda: self._image_page() > 0),
             TextBlock(lambda: [f"{self._image_page() + 1} / {self._image_pages()}"], size=9.0, color=TEXT_COLOR),
             arrow('LAYERS_IMAGE_NEXT', 1, icon_move(-1), lambda: self._image_page() < self._image_pages() - 1),
-        ], gap=8.0, shown=lambda: self._image_pages() > 1)
+        ], gap=8.0, visible=lambda: self._image_pages() > 1)
         hint = TextBlock(lambda: [self._size_hint()], size=8.5, width=230.0)
         rows = [entry(k) for k in range(IMAGE_ROWS)]
         return self._popup("Add Image as Layer", [empty, *rows, pager, hint])
@@ -866,8 +827,8 @@ class LayersMenu:
         action = f'ANIM_{tiles}' if tiles else 'ANIM_STILL'
         now, after = layer.frame_count, (tiles * tiles if tiles else 1)
         if after < now:
-            lines = ([f"Make '{_fit(layer.name, 22)}' a still layer?", "Only the frame shown now stays."]
-                     if not tiles else [f"Animate '{_fit(layer.name, 22)}' {tiles} x {tiles}?",
+            lines = ([f"Make '{fit(layer.name, 22)}' a still layer?", "Only the frame shown now stays."]
+                     if not tiles else [f"Animate '{fit(layer.name, 22)}' {tiles} x {tiles}?",
                                         f"Frames {after + 1}-{now} are dropped."])
             self.bar.confirm(lines + ["Undo brings them back."], lambda: self.a.layer_run(action),
                              "Still" if not tiles else "Animate")

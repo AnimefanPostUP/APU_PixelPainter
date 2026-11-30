@@ -22,7 +22,7 @@ Model: ``model/gradient_ramp.py``.
 from ...kit import MENU, Column, Grid, Rect, Row, Slider, TextBlock, TextField, Widget
 from ...kit import draw
 from ...kit.theme import mix, with_alpha
-from ..style import DANGER, DangerButton, PenButton, PenFlyoutButton, PenPanel
+from ..style import CHECKER, DANGER, DangerButton, PenButton, PenFlyoutButton, PenPanel, fmt_percent
 from ..widgets.segmented import Segmented
 from .parts import TITLE_INDENT, WindowGroup
 from ....model import gradient_ramp as gr
@@ -42,7 +42,6 @@ SOURCE_NAMES = {'STAMP': "Stamp", 'OTHER': "Other Button", 'PRIMARY': "Primary",
                 'TERTIARY': "Tertiary", 'FIXED': "Custom"}
 TINT_GRADIENT = (0.95, 0.75, 0.40)
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
-CHECKER = ((0.32, 0.32, 0.32), (0.22, 0.22, 0.22))
 
 
 class GradientTarget:
@@ -61,13 +60,7 @@ class GradientTarget:
 def draw_ramp(rect, ramp, colors, alpha, steps=48, checker=True):
     """``ramp`` across ``rect`` (over a checkerboard: its alpha shows)."""
     if checker:
-        cell = rect.height * 0.5
-        n = max(1, int(rect.width // max(1.0, cell)) + 1)
-        for i in range(n):
-            for j in range(2):
-                x0 = rect.x0 + i * cell
-                draw.rect(Rect(x0, rect.y0 + j * cell, min(rect.x1, x0 + cell), rect.y0 + (j + 1) * cell),
-                          (*CHECKER[(i + j) % 2], alpha))
+        draw.checker(rect, CHECKER, max(1.0, rect.height * 0.5), alpha=alpha)
     for i in range(steps):
         rgb, a = gr.sample(ramp, (i + 0.5) / steps, colors)
         draw.rect(Rect(rect.x0 + rect.width * i / steps, rect.y0, rect.x0 + rect.width * (i + 1) / steps + 0.5,
@@ -283,7 +276,7 @@ class PresetButton(PenButton):
         theme = dc.theme
         ramp, colors = entry[1], self.window.target.colors()
         radius = min(theme.px(5.0), rect.height * 0.3)
-        back = CHECKER[1]
+        back = CHECKER[1][:3]
 
         def color_at(fx, fy):
             rgb, a = gr.sample(ramp, fx, colors)
@@ -311,7 +304,6 @@ class GradientWindow:
             return Slider(label, get, set_value, value_range=(lo, hi), fmt=fmt, size=(width, SLIDER_H),
                           corner=SLIDER_H * 0.5, fill_color=(*t.tint, 1.0), font_size=9.0, enabled=enabled, key=key)
 
-        percent = lambda v: f"{v * 100:.0f}%"
         has_next = lambda: self.selected() < len(self.ramp().stops) - 1
         left_w = 96.0                          # the dropdowns / "Position %" + its field
         right_w = W - left_w - GAP             # Mid and Alpha
@@ -329,7 +321,7 @@ class GradientWindow:
             lambda: self.stop().interp, lambda i: self.change(interp=i), left_w, enabled=has_next,
             label=lambda: dict((i, l) for i, l, _d in gr.INTERPS).get(self.stop().interp, "?"))
         mid = slider('GRADIENT_MID', "Midpoint", lambda: self.stop().mid, lambda v: self.change(mid=float(v)),
-                     *gr.MID_RANGE, percent, right_w,
+                     *gr.MID_RANGE, fmt_percent, right_w,
                      enabled=lambda: has_next() and self.stop().interp != 'CONSTANT')
         next_row = Row([interp, mid], gap=GAP)
 
@@ -363,7 +355,7 @@ class GradientWindow:
                              size=(pos_w, SLIDER_H), font_size=9.0, allowed="0123456789.,", max_length=6,
                              key='GRADIENT_POSITION')
         alpha = slider('GRADIENT_ALPHA', "Alpha", lambda: self.stop().alpha, lambda v: self.change(alpha=float(v)),
-                       0.0, 1.0, percent, right_w)
+                       0.0, 1.0, fmt_percent, right_w)
         place_row = Row([TextBlock(["Position %"], size=8.5, width=left_w - pos_w - GAP), position, alpha], gap=GAP)
 
         # ---- section 3: the presets ------------------------------------------------------------

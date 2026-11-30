@@ -1,42 +1,16 @@
-"""Cursors drawn on the canvas: the 3D Viewport's off-mesh ring, a single-pixel
-outline, the element pickers' cursor (secondary tools: mask editing, Extras).
+"""Cursors drawn on the canvas: the 3D Viewport's off-mesh ring and the element pickers'
+cursor (secondary tools: mask editing, Extras).
 """
 
 
 import gpu
 
-from ..utils import blender_utils
-from .gpu_prims import draw_wide_circle_outline, draw_lines, draw_precision_pixel_guide
+from .gpu_prims import draw_wide_circle_outline, draw_precision_pixel_guide
 
 
 # ---------------------------------------------------------------------------
 # PixelDotDrawer — single-pixel cursor outline
 # ---------------------------------------------------------------------------
-
-def draw_pixel_cursor_outline(context, current_x, current_y):
-    """Draw a 1-pixel square outline at (current_x, current_y) in image space."""
-    if current_x is None or current_y is None:
-        return
-
-    space, img = blender_utils.get_space_img(context)
-    if not space or not img:
-        return
-
-    w, h = img.size
-    cx, cy = current_x, current_y
-    _, v2d = blender_utils.get_window_region_and_v2d(context.area)
-    if not v2d:
-        return
-
-    corners = [
-        (cx / w,       cy / h),
-        ((cx + 1) / w, cy / h),
-        ((cx + 1) / w, (cy + 1) / h),
-        (cx / w,       (cy + 1) / h),
-    ]
-    sc = [(round(x), round(y)) for x, y in [v2d.view_to_region(u, v) for u, v in corners]]
-    vertices = [sc[0], sc[1], sc[1], sc[2], sc[2], sc[3], sc[3], sc[0]]
-    draw_lines(vertices, (1.0, 1.0, 0.0, 1.0))
 
 
 def draw_view3d_offmesh_cursor(context, state):

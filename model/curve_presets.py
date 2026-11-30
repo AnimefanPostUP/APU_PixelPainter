@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 from . import falloff, jitter, modifiers, value_curve
+from . import text as text_util
 
 VERSION = 1
 NAME_LENGTH = 12              # preset names are kept short (they show in a corner of the window)
@@ -110,9 +111,8 @@ def kind(kind_id):
 
 
 def clean_name(text):
-    """A preset name: trimmed, inner whitespace collapsed, at most ``NAME_LENGTH`` characters
-    ("" when nothing is left)."""
-    return " ".join(str(text or "").split())[:NAME_LENGTH].strip()
+    """A preset name (:func:`model.text.clean_name`, at most ``NAME_LENGTH`` characters)."""
+    return text_util.clean_name(text, NAME_LENGTH)
 
 
 def normalize(points, handles=False):

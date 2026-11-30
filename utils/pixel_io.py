@@ -24,6 +24,8 @@ from contextlib import contextmanager
 
 import numpy as np
 
+from .blender_utils import redraw_editors
+
 
 class _Session:
     __slots__ = ('key', 'size', 'img', 'arr', 'dirty', 'serial')
@@ -32,7 +34,7 @@ class _Session:
         global _serial
         _serial += 1
         self.serial = _serial
-        self.key = _key(img)
+        self.key = image_key(img)
         self.size = tuple(img.size)
         self.img = img
         self.arr = arr
@@ -44,7 +46,8 @@ _defer_depth = 0
 _serial = 0   # numbers the stroke sessions (stroke_token)
 
 
-def _key(img):
+def image_key(img):
+    """A stable key of ``img`` for this Blender session (its ``session_uid``)."""
     try:
         return img.session_uid
     except Exception:
@@ -64,24 +67,11 @@ def _match(img):
     if s is None or img is None:
         return None
     try:
-        if s.key != _key(img) or s.size != tuple(img.size):
+        if s.key != image_key(img) or s.size != tuple(img.size):
             return None
     except Exception:
         return None
     return s
-
-
-def _tag_redraw():
-    """Redraw the editors that can show the image: only the screens shown in a window
-    (``bpy.data.screens`` also holds every workspace's hidden ones)."""
-    try:
-        import bpy
-        for window in bpy.context.window_manager.windows:
-            for area in window.screen.areas:
-                if area.type in {'VIEW_3D', 'IMAGE_EDITOR'}:
-                    area.tag_redraw()
-    except Exception:
-        pass
 
 
 _upload_listener = None   # layers/service.on_upload: re-merges a layer's texture
@@ -102,7 +92,7 @@ def _upload(img, arr):
         except Exception:
             import traceback
             traceback.print_exc()
-    _tag_redraw()
+    redraw_editors()
 
 
 # ---------------------------------------------------------------------------

@@ -112,15 +112,6 @@ def box_center(box):
 # Pixel regions
 # ---------------------------------------------------------------------------
 
-def _tag_image_editors_redraw():
-    try:
-        for screen in bpy.data.screens:
-            for area in screen.areas:
-                if area.type in {'VIEW_3D', 'IMAGE_EDITOR'}:
-                    area.tag_redraw()
-    except Exception:
-        pass
-
 
 def extract_region(img, box):
     if img is None or box is None:
