@@ -332,5 +332,116 @@ class CompositeTreeTest(unittest.TestCase):
         np.testing.assert_allclose(out[0, 1], (1.0, 0.0, 0.0, 1.0))
 
 
+class HookTest(unittest.TestCase):
+    def tree(self):
+        """bottom -> top: BG, A with its FX [F1, F2] (children), Top FX (all below)."""
+        return stack_of(L("BG"), L("F1", 'FX', fx='INVERT', parent="a"), L("F2", 'FX', fx='BLUR', parent="a"),
+                        L("A"), L("Top", 'FX', fx='POSTERIZE'))
+
+    def test_fx_children_of_a_pixel_layer(self):
+        stack = self.tree()
+        self.assertEqual(names(stack), ["BG", "F1", "F2", "A", "Top"])
+        a = stack.index_of("a")
+        self.assertEqual(stack.owner(stack.index_of("f1")), a)
+        self.assertIsNone(stack.owner(stack.index_of("top")))
+        self.assertEqual(list(stack.block(a)), [1, 2, 3])
+        self.assertTrue(stack.has_members(a))
+        self.assertEqual(stack.depth(stack.index_of("f2")), 1)
+        stack.layers[a].expanded = False
+        self.assertEqual(stack.rows(), [4, 3, 0])                    # its FX folded away
+
+    def test_only_fx_layers_go_into_a_pixel_layer(self):
+        stack = stack_of(L("BG"), L("X", parent="bg"), L("G", 'GROUP', parent="bg"))
+        self.assertEqual([l.parent for l in stack.layers], ["", "", ""])
+        stack = self.tree()
+        self.assertFalse(stack.move_to(0, 0, into=stack.index_of("a")))   # a pixel layer: no
+        bg = stack.index_of("bg")
+        self.assertFalse(stack.move_to(bg, 2))                       # among A's FX: below A -- where it is
+        top = stack.index_of("top")
+        stack.layers[top].kind, stack.layers[top].fx = 'PIXEL', ""
+        self.assertTrue(stack.move_to(top, 2))                       # a pixel layer: below A, not among its FX
+        self.assertEqual(names(stack), ["BG", "Top", "F1", "F2", "A"])
+        self.assertEqual(stack.layers[1].parent, "")
+
+    def test_attach_and_detach(self):
+        stack = self.tree()
+        top = stack.index_of("top")
+        self.assertTrue(stack.can_attach(top))
+        self.assertTrue(stack.attach(top))                           # onto A, as its top FX
+        self.assertEqual(names(stack), ["BG", "F1", "F2", "Top", "A"])
+        self.assertEqual(stack.owner(stack.index_of("top")), stack.index_of("a"))
+        self.assertTrue(stack.attach(stack.index_of("top")))         # again: all below, above A
+        self.assertEqual(names(stack), ["BG", "F1", "F2", "A", "Top"])
+        self.assertIsNone(stack.owner(stack.index_of("top")))
+        plain = stack_of(L("BG"), L("F1", 'FX', fx='INVERT'), L("F2", 'FX', fx='BLUR'))
+        self.assertFalse(plain.can_attach(2))                        # an FX below: nothing to apply it to
+        grouped = stack_of(L("BG"), L("F", 'FX', fx='INVERT', parent="g"), L("G", 'GROUP'))
+        self.assertFalse(grouped.can_attach(1))                      # the group's bottom: nothing in the group
+
+    def test_moving_a_layer_takes_its_fx(self):
+        stack = self.tree()
+        self.assertTrue(stack.step(stack.index_of("a"), -1))
+        self.assertEqual(names(stack), ["F1", "F2", "A", "BG", "Top"])
+        f2 = stack.index_of("f2")
+        self.assertTrue(stack.step(f2, 1))                           # the top of its layer: out, above it
+        self.assertEqual(names(stack), ["F1", "A", "F2", "BG", "Top"])
+        self.assertIsNone(stack.owner(stack.index_of("f2")))
+        removed = stack.remove_block(stack.index_of("a"))
+        self.assertEqual([l.name for l in removed], ["F1", "A"])
+
+    def test_merge_down_of_fx_on_a_layer(self):
+        stack = self.tree()
+        self.assertEqual(stack.merge_down_target(stack.index_of("f1")), stack.index_of("a"))   # the lowest: into A
+        self.assertIsNone(stack.merge_down_target(stack.index_of("f2")))
+        self.assertEqual(stack.merge_down_target(stack.index_of("a")), stack.index_of("bg"))
+
+    def test_insert_next_to_a_layers_fx(self):
+        stack = self.tree()
+        stack.select(stack.index_of("f2"))
+        stack.insert(L("F3", 'FX', fx='NOISE'))
+        self.assertEqual(stack.layers[stack.active].parent, "a")     # a new FX joins A's FX
+        stack.insert(L("P"))
+        self.assertEqual(stack.layers[stack.active].parent, "")      # a pixel layer goes above A
+        self.assertEqual(names(stack)[-2:], ["P", "Top"])
+
+    def test_older_hooked_fx_become_children(self):
+        stack = stack_of(L("BG"), L("A"), L("F1", 'FX', fx='INVERT', hooked=True),
+                         L("F2", 'FX', fx='BLUR', hooked=True), L("F3", 'FX', fx='BLUR'))
+        self.assertEqual([stack.layers[stack.index_of(u)].parent for u in ("f1", "f2", "f3")], ["a", "a", ""])
+        self.assertFalse(any(l.hooked for l in stack.layers))
+        self.assertEqual(names(stack), ["BG", "F1", "F2", "A", "F3"])
+
+    def test_fx_layers_have_no_lock(self):
+        layer = ls.Layer.from_dict({'uid': 'f', 'name': 'F', 'kind': 'FX', 'fx': 'INVERT', 'locked': True})
+        self.assertFalse(layer.locked)
+        self.assertFalse(ls.Layer.from_dict({'uid': 'p', 'name': 'P', 'hooked': True}).hooked)
+
+    def test_category_of_every_fx(self):
+        cats = {c for c, _l in layer_fx.CATEGORIES}
+        for item in layer_fx.CATALOG:
+            self.assertIn(item.category, cats)
+        self.assertEqual(layer_fx.category('QUANTIZE'), 'PIXEL')
+        self.assertEqual(layer_fx.category_label('EDGES'), "Edges")
+
+    def test_hooked_fx_filters_only_its_base(self):
+        bg = solid((1.0, 0.0, 0.0, 1.0), 1, 2)
+        top = np.zeros_like(bg)
+        top[0, 0] = (0.0, 0.0, 1.0, 1.0)
+        hook = lc.Part('FX', ('INVERT', {}), 'MIX', 1.0, None)
+        out = lc.composite_parts([lc.Part('PIXEL', bg, 'MIX', 1.0, None),
+                                  lc.Part('HOOKED', (lc.Part('PIXEL', top, 'MIX', 1.0, None), [hook]),
+                                          'MIX', 1.0, None)], bg.shape)
+        np.testing.assert_allclose(out[0, 0], (1.0, 1.0, 0.0, 1.0))   # the layer: inverted
+        np.testing.assert_allclose(out[0, 1], (1.0, 0.0, 0.0, 1.0))   # below it: untouched
+
+    def test_hooked_outline_follows_the_layer_opacity(self):
+        top = np.zeros((3, 3, 4), np.float32)
+        top[1, 1] = (1.0, 1.0, 1.0, 1.0)
+        hook = lc.Part('FX', ('OUTLINE', {'color': (1.0, 0.0, 0.0)}), 'MIX', 1.0, None)
+        out = lc.composite_parts([lc.Part('HOOKED', (lc.Part('PIXEL', top, 'MIX', 0.5, None), [hook]),
+                                          'MIX', 0.5, None)], top.shape)
+        self.assertAlmostEqual(float(out[1, 2, 3]), 0.5, places=5)   # the outline at the layer's opacity
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -19,6 +19,12 @@ plus ``ANIM_KEY`` ("4x4"), ``FRAME_KEY`` (the index) and ``FRAME_OF_KEY`` (the l
 holds a filter (``model/layer_fx.py``) applied to what lies below it in its scope. Groups
 and FX layers have no image of their own (their uid names no image) but may have a mask.
 
+**FX on a layer**: an FX layer can be a child of a pixel layer (``parent`` = the pixel
+layer's uid, like a group member): it filters only that layer's own pixels. Anywhere else
+it filters everything below it in its group. Pixel layers hold FX layers only. (Files
+from before stored ``hooked`` FX above their layer: :meth:`LayerStack.normalize` makes
+them children.)
+
 **Groups** stay a flat list: every layer names its group (``parent``, the group's uid; ""
 at the top level), and a group's members lie right below it, contiguous -- the group and
 its members are its *block* (``block_start(i) .. i``). :meth:`LayerStack.normalize` puts
@@ -96,6 +102,7 @@ class Layer:
     params: dict = field(default_factory=dict)        # FX layers: the filter's settings
     expanded: bool = True     # groups: the Layers window lists their members
     passthrough: bool = False  # groups: merged right onto the layers below (FX inside reach them)
+    hooked: bool = False      # older files: an FX "hooked" onto the layer below (normalize makes it a child)
 
     @classmethod
     def from_dict(cls, data):
@@ -106,14 +113,16 @@ class Layer:
         return cls(uid=str(data.get('uid') or new_uid()), name=str(data.get('name') or "Layer"),
                    opacity=clamp01(data.get('opacity', 1.0), 1.0),
                    blend=blend if blend in _BLENDS else 'MIX',
-                   visible=bool(data.get('visible', True)), locked=bool(data.get('locked', False)),
+                   visible=bool(data.get('visible', True)),
+                   locked=bool(data.get('locked', False)) and kind != 'FX',      # FX layers have no lock
                    mask=str(data.get('mask') or ""), mask_enabled=bool(data.get('mask_enabled', True)),
                    tiles=_tiles(data.get('tiles', 0)) if kind == 'PIXEL' else 0,
                    frames=[str(u) for u in (data.get('frames') or []) if u] if kind == 'PIXEL' else [],
                    kind=kind, parent=str(data.get('parent') or ""),
                    fx=str(data.get('fx') or "") if kind == 'FX' else "",
                    params=dict(params) if (kind == 'FX' and isinstance(params, dict)) else {},
-                   expanded=bool(data.get('expanded', True)), passthrough=bool(data.get('passthrough', False)))
+                   expanded=bool(data.get('expanded', True)), passthrough=bool(data.get('passthrough', False)),
+                   hooked=bool(data.get('hooked', False)) and kind == 'FX')
 
     @property
     def is_pixel(self):
@@ -291,7 +300,8 @@ class LayerStack:
         return self.index_of(uid) if uid else None
 
     def ancestors(self, index):
-        """Indices of the groups ``index`` is in, innermost first."""
+        """Indices of the layers ``index`` is in -- groups, and the pixel layer an FX layer
+        belongs to -- innermost first."""
         out = []
         i = self.parent_index(index)
         while i is not None and i not in out:
@@ -310,7 +320,7 @@ class LayerStack:
         """The lowest index of ``index``'s block: the layer itself, or a group and every
         layer in it (they lie right below it)."""
         start = index
-        if 0 <= index < len(self.layers) and self.layers[index].is_group:
+        if 0 <= index < len(self.layers) and not self.layers[index].is_fx:
             while start > 0 and self.is_inside(start - 1, index):
                 start -= 1
         return start
@@ -328,16 +338,69 @@ class LayerStack:
         return self.layers[index].visible and all(self.layers[g].visible for g in self.ancestors(index))
 
     def locked_by(self, index):
-        """The layer whose lock protects ``index`` (itself or a group it is in), or None."""
+        """The layer whose lock protects ``index`` (itself or a group it is in -- a pixel
+        layer's lock keeps its pixels, not its FX), or None."""
         for i in [index, *self.ancestors(index)]:
-            if self.layers[i].locked:
+            if self.layers[i].locked and (i == index or self.layers[i].is_group):
                 return i
         return None
+
+    def owner(self, index):
+        """The pixel layer the FX layer ``index`` belongs to (it filters only that one), or None."""
+        p = self.parent_index(index)
+        return p if p is not None and self.layers[p].is_pixel else None
+
+    def has_members(self, index):
+        return self.block_start(index) < index
+
+    def fx_target(self, index):
+        """Where *Apply Only to Layer Below* puts the FX layer ``index``: ``(gap, parent uid)``
+        as the top child of the pixel layer right below it in its group (None: no pixel
+        layer there)."""
+        layer = self.layers[index] if 0 <= index < len(self.layers) else None
+        if layer is None or not layer.is_fx or self.owner(index) is not None:
+            return None
+        below = index - 1
+        if below < 0:
+            return None
+        base = next((g for g in [below, *self.ancestors(below)] if self.layers[g].parent == layer.parent), None)
+        if base is None or not self.layers[base].is_pixel:
+            return None
+        return base, self.layers[base].uid
+
+    def can_attach(self, index):
+        """The FX layer ``index`` can be put on the layer below it, or is on a layer."""
+        return self.owner(index) is not None or self.fx_target(index) is not None
+
+    def attach(self, index):
+        """*Apply Only to Layer Below* (the FX layer becomes the pixel layer's child) -- or,
+        on a layer already, *Apply to All Below* (out, right above that layer). True when
+        it changed."""
+        owner = self.owner(index)
+        if owner is not None:
+            self._place(index, owner + 1, self.layers[owner].parent)
+            return True
+        target = self.fx_target(index)
+        if target is None:
+            return False
+        self._place(index, *target)
+        return True
 
     def rows(self):
         """Indices the Layers window lists, top first (members of collapsed groups left out)."""
         return [i for i in reversed(range(len(self.layers)))
                 if all(self.layers[g].expanded for g in self.ancestors(i))]
+
+    def _container_ok(self, layer, parent_uid):
+        """``layer`` may be a child of ``parent_uid``: a group holds any layer, a pixel layer
+        only FX layers."""
+        if not parent_uid:
+            return True
+        p = self.index_of(parent_uid)
+        if p is None:
+            return False
+        other = self.layers[p]
+        return other.is_group or (other.is_pixel and layer.is_fx)
 
     def _levels(self, index):
         """Levels of groups the block of ``index`` holds (0: a layer, 1: a group of layers, ...)."""
@@ -348,11 +411,16 @@ class LayerStack:
                         for i in self.block(index) if i != index), default=0)
 
     def _fits(self, index, parent_uid):
-        """The block of ``index`` may go into the group ``parent_uid`` (not nested too deep)."""
+        """The block of ``index`` may go into ``parent_uid`` (a group -- not nested too deep --
+        or, for an FX layer, a pixel layer)."""
         if not parent_uid:
             return True
+        if not self._container_ok(self.layers[index], parent_uid):
+            return False
         p = self.index_of(parent_uid)
-        return p is not None and self.depth(p) + 1 + self._levels(index) <= MAX_DEPTH
+        if self.layers[p].is_pixel:
+            return True
+        return self.depth(p) + 1 + self._levels(index) <= MAX_DEPTH
 
     def normalize(self):
         """Put the layers into the group shape (see the module): parents that are no group
@@ -361,18 +429,22 @@ class LayerStack:
         if not self.layers:
             return
         active = self.active_layer
-        groups = {l.uid: l for l in self.layers if l.is_group}
+        self._adopt_hooked()
+        by_uid = {l.uid: l for l in self.layers}
         for layer in self.layers:
-            if layer.parent and (layer.parent not in groups or layer.parent == layer.uid):
+            other = by_uid.get(layer.parent) if layer.parent else None
+            if layer.parent and (other is None or other is layer
+                                 or not (other.is_group or (other.is_pixel and layer.is_fx))):
                 layer.parent = ""
         for layer in self.layers:          # cycles / too deep: out to the top level
-            seen, p = {layer.uid}, layer.parent
+            seen, p, groups = {layer.uid}, layer.parent, 0
             while p:
-                if p in seen or len(seen) > MAX_DEPTH:
+                groups += 1 if by_uid[p].is_group else 0      # a pixel layer holding FX: no level
+                if p in seen or groups > MAX_DEPTH:
                     layer.parent = ""
                     break
                 seen.add(p)
-                p = groups[p].parent
+                p = by_uid[p].parent
         children = {}
         for layer in self.layers:
             children.setdefault(layer.parent, []).append(layer)
@@ -380,13 +452,28 @@ class LayerStack:
 
         def emit(scope):
             for layer in children.get(scope, ()):
-                if layer.is_group:
+                if not layer.is_fx:
                     emit(layer.uid)
                 order.append(layer)
         emit("")
         self.layers = order
         if active is not None:
             self.active = next((i for i, l in enumerate(order) if l is active), self.clamp(self.active))
+
+    def _adopt_hooked(self):
+        """Older files: an FX layer ``hooked`` onto the layer below it (over more hooked FX)
+        becomes a child of that layer -- of a pixel layer; on a group, its top member."""
+        adopted = set()
+        for k, layer in enumerate(self.layers):
+            if not (layer.is_fx and layer.hooked):
+                continue
+            layer.hooked = False
+            i = k - 1
+            while i >= 0 and self.layers[i].uid in adopted:     # over FX hooked before it
+                i -= 1
+            if i >= 0 and self.layers[i].parent == layer.parent and not self.layers[i].is_fx:
+                layer.parent = self.layers[i].uid
+                adopted.add(layer.uid)
 
     def _place(self, index, gap, parent):
         """Move the block of ``index`` into ``gap`` (of the whole list) under ``parent``."""
@@ -396,7 +483,10 @@ class LayerStack:
         pos = gap - len(items) if gap > index else gap
         pos = max(0, min(len(rest), pos))
         items[-1].parent = parent
+        active = self.active_layer
         self.layers = rest[:pos] + items + rest[pos:]
+        if active is not None:          # the active layer stays the same layer
+            self.active = next(i for i, l in enumerate(self.layers) if l is active)
         self.normalize()
 
     def drop_parent(self, src, gap):
@@ -416,12 +506,16 @@ class LayerStack:
             return None
         start = self.block_start(src)
         if into is not None:
-            if not (0 <= into < n) or not self.layers[into].is_group or start <= into <= src:
+            if not (0 <= into < n) or start <= into <= src \
+                    or not self._container_ok(self.layers[src], self.layers[into].uid):
                 return None
             gap, parent = into, self.layers[into].uid
         else:
             gap = max(0, min(n, int(gap)))
             parent = self.drop_parent(src, gap)
+            p = self.index_of(parent) if parent else None
+            if p is not None and not self._container_ok(self.layers[src], parent):
+                gap, parent = self.block_start(p), self.layers[p].parent   # not among a layer's FX: below it
         if not self._fits(src, parent):
             return None
         if start <= gap <= src + 1 and parent == self.layers[src].parent:
@@ -538,8 +632,9 @@ class LayerStack:
 
     def insert(self, layer, index=None):
         """Insert ``layer`` at ``index`` (its ``parent`` as it is) -- by default right above
-        the active one in its group (the active layer an open group: as its top member) --
-        and make it active."""
+        the active one in its group (the active layer an open group: as its top member; an
+        FX layer of a pixel layer: a new FX layer joins it, anything else goes above that
+        layer) -- and make it active."""
         if index is None:
             active = self.active_layer
             if active is None:
@@ -548,7 +643,11 @@ class LayerStack:
                     and self.depth(self.active) + 1 + (1 if layer.is_group else 0) <= MAX_DEPTH:
                 index, layer.parent = self.active, active.uid
             else:
-                index, layer.parent = self.active + 1, active.parent
+                owner = self.owner(self.active) if active.is_fx else None
+                if owner is not None and not layer.is_fx:
+                    index, layer.parent = owner + 1, self.layers[owner].parent
+                else:
+                    index, layer.parent = self.active + 1, active.parent
         index = max(0, min(len(self.layers), int(index)))
         self.layers.insert(index, layer)
         self.normalize()
@@ -603,6 +702,9 @@ class LayerStack:
         index = self.active if index is None else index
         if index <= 0 or index >= len(self.layers):
             return None
+        owner = self.owner(index)
+        if owner is not None:      # an FX layer on a layer: its lowest one bakes into that layer
+            return owner if self.block_start(owner) == index else None
         below = self.block_start(index) - 1
         if below < 0 or self.layers[below].parent != self.layers[index].parent:
             return None

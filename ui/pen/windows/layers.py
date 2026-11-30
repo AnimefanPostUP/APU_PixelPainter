@@ -7,7 +7,9 @@ texture (``layers/service.py``).
   mask on the active layer -- or *Image...* -- a project image as a new layer: a list with thumbnails,
   ``IMAGE_ROWS`` at a time: the texture's size first, the open ones first, no hidden '.'
   images; other sizes are scaled to the texture by nearest neighbour), Duplicate, Up / Down, Merge Down, Delete (asks first); the active layer's
-  name (tap to rename) with its *Layer* button (a popup: Still / 2x2 / 3x3 / 4x4 / 5x5 / 6x6 / 8x8 --
+  name (tap to rename), its blend mode and opacity. Every row's *...* (right behind the
+  layer) opens that layer's menu (a popup: Add Mask, FX Settings / Hook to Layer Below for an
+  FX layer, Put into a New Group, Still / 2x2 / 3x3 / 4x4 / 5x5 / 6x6 / 8x8 --
   an N x N tiled animation, one image per frame; fewer frames ask first --, Copy Frame as
   Layer, Export -- an animated layer: its sprite sheet --, the Animation window), its blend
   mode (opens the mode popup) and opacity. Duplicate on an animated layer (dots) asks
@@ -20,7 +22,9 @@ texture (``layers/service.py``).
   paint on it, drag up / down: change the order -- a line shows where it lands; with the
   setting *Show Layer Image* on, a tap on its picture also shows the layer's own image in
   the Image Editor, tapped again the texture) and its
-  mask chip (tap: paint the mask / back to the layer; without a mask: add one).
+  mask chip (tap: paint the mask / back to the layer; empty without a mask -- *...* > Add Mask).
+  An FX layer's padlock is its settings button (its category's icon): it opens the FX
+  Settings window (``layer_fx.py``) on that layer.
 * Groups (``layer_list.py``): their layers listed below them, indented; the arrow / folder
   shows / hides them; Up / Down and dragging move a group with its layers, into and out of
   groups. While a group is active: Pass Through, Ungroup, Merge (into one pixel layer).
@@ -37,7 +41,7 @@ texture (``layers/service.py``).
 
 from ...kit import MENU, Column, Grid, Label, Rect, Row, Slider, TextBlock, TextField
 from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, fmt_percent
-from ..icons.layers import (icon_check, icon_duplicate, icon_fx, icon_group, icon_image, icon_mask,
+from ..icons.layers import (icon_check, icon_duplicate, icon_fx, icon_group, icon_hook, icon_image, icon_mask,
                             icon_merge_down, icon_move, icon_trash, paint_layers)
 from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
 from ..icons.animation import icon_sheet, paint_animation
@@ -45,7 +49,7 @@ from ....model import blend_modes
 from ....model.layer_stack import TILE_CHOICES
 from ....model.text import fit
 from .parts import Pager
-from .layer_fx import FxSettings, build_fx_flyout
+from .layer_fx import build_fx_flyout
 from .layer_list import (INNER, PAGE_WIDTH, ROW_GAP, ROW_H, TEXT_COLOR, LayerList, LayerRow, LayerScrollArea,
                          LayerScrollBar, draw_image)
 
@@ -54,7 +58,6 @@ MIN_ROWS = 3
 ROWS_LIMIT = 24               # rows built: the most the bottom bar can show
 IMAGE_ROWS = 8                # the Image... popup's list, per page
 BLEND_KEY = "LAYERS_BLEND_"   # + a blend mode id: the blend popup's entries
-LAYER_MORE_W = 50.0           # the active layer's Layer popup button (beside its name)
 TILE_W = 40.0                 # the layer popup's 2x2 / 3x3 ... buttons
 
 INTRO = ("Layers let you paint details on their own sheets above the",
@@ -111,12 +114,8 @@ class LayersMenu:
 
         # ---- the active layer ----
         self.name_field = TextField(lambda: getattr(active(), 'name', ""), a.layer_rename,
-                                    size=(INNER - LAYER_MORE_W - 4.0, 22.0), font_size=9.5, max_length=40,
-                                    key='LAYERS_NAME')
-        layer_more = PenButton("Layer", layout='row', size=(LAYER_MORE_W, 22.0), font_size=9.0,
-                               key='LAYERS_LAYER_MORE', options=MENU,
-                               selected=lambda: bar.flyout is self.layer_flyout)
-        layer_more.on_click = lambda: bar.toggle_flyout(self.layer_flyout, layer_more)
+                                    size=(INNER, 22.0), font_size=9.5, max_length=40, key='LAYERS_NAME')
+        self._row_menu_slot = None      # the row whose '...' opened the layer menu
         blend = PenButton(lambda: blend_modes.label(getattr(active(), 'blend', 'MIX')), layout='row',
                           size=(100.0, 24.0), font_size=9.0, key='LAYERS_BLEND', options=MENU,
                           selected=lambda: bar.flyout is self.blend_flyout)
@@ -125,7 +124,7 @@ class LayersMenu:
                          value_range=(0.0, 1.0), fmt=fmt_percent, size=(INNER - 106.0, 24.0), corner=12.0, radial=False,
                          on_end=a.end_layer_opacity,
                          key='LAYERS_OPACITY')
-        props = Column([Row([self.name_field, layer_more], gap=4.0), Row([blend, opacity], gap=6.0)], gap=5.0)
+        props = Column([self.name_field, Row([blend, opacity], gap=6.0)], gap=5.0)
 
         # ---- the list ----
         self.rows = [LayerRow(self, k) for k in range(ROWS_LIMIT)]
@@ -161,9 +160,7 @@ class LayersMenu:
             button("Ungroup", 'LAYERS_UNGROUP', 'UNGROUP', width=w3),
             button("Merge", 'LAYERS_MERGE_GROUP', 'MERGE_GROUP', width=w3),
         ], gap=4.0), painter=icon_group, width=PAGE_WIDTH, visible=is_group)
-        self.fx_settings = FxSettings(self)
-
-        on = Column([stack_group, group_group, self.fx_settings.group, mask_group], gap=8.0, visible=has)
+        on = Column([stack_group, group_group, mask_group], gap=8.0, visible=has)
         # ---- bottom: status, More (Merge Visible / Flatten / Apply) bottom right ----
         status = TextBlock(lambda: [fit(a.layer_status(), 44)], size=9.0, width=PAGE_WIDTH - 58.0)
         more = self._opener("More", 'LAYERS_MORE', lambda: self.more_flyout, None, 52.0, enabled=has)
@@ -195,6 +192,44 @@ class LayersMenu:
                            options=MENU, **kwargs)
         opener.on_click = lambda: self.bar.toggle_flyout(flyout(), opener)
         return opener
+
+    # ---- a row's '...' menu, the FX Settings window ------------------------------------
+
+    def open_row_menu(self, slot, opener):
+        """A row's '...': its layer becomes active and its menu opens under the button."""
+        index = self.slot_layer(slot)
+        if index is None:
+            return
+        if index != self.a.layer_active():
+            self.a.layer_run('SELECT', index)
+        if self.bar.flyout is self.layer_flyout and self._row_menu_slot == slot:
+            self.bar.close_flyout()
+            return
+        self._row_menu_slot = slot
+        if self.bar.flyout is self.layer_flyout:
+            self.bar.close_flyout()
+        self.bar.toggle_flyout(self.layer_flyout, opener)
+
+    def row_menu_open(self, slot):
+        return self.bar.flyout is self.layer_flyout and self._row_menu_slot == slot
+
+    def fx_settings_open(self):
+        panel_open = getattr(self.a, 'panel_open', None)
+        return bool(panel_open('fxsettings')) if panel_open is not None else False
+
+    def open_fx_settings(self, index=None):
+        """Edit the FX layer ``index`` (default: the active one) in the FX Settings window."""
+        if index is not None and index != self.a.layer_active():
+            self.a.layer_run('SELECT', index)
+        self.bar.open_window('fxsettings')
+
+    def toggle_fx_settings(self, index):
+        """An FX row's settings button: open the window on that layer -- tapped again while
+        the window already shows it, close the window."""
+        if self.fx_settings_open() and index == self.a.layer_active():
+            self.bar.toggle_window('fxsettings')
+            return
+        self.open_fx_settings(index)
 
     # ---- moving ----------------------------------------------------------------------
 
@@ -302,6 +337,8 @@ class LayersMenu:
             if index is None or index in done:
                 return
             done.add(index)
+            if action == 'LOCK' and getattr(self.a.layer(index), 'is_fx', False):
+                return                  # FX layers have no lock (their button opens the settings)
             if self._toggle_value(action, index) != target:
                 self.a.layer_run(action, index)
             return
@@ -313,7 +350,7 @@ class LayersMenu:
         if src is None:
             self.drag = None
             return
-        self.drag = (src, *self.list.drop_at(y))
+        self.drag = (src, *self.list.drop_at(y, src))
 
     def drop(self):
         """Drop the dragged row: into the gap (the group of the layer below it) or into a group."""
@@ -493,8 +530,9 @@ class LayersMenu:
         self.a.layer_run(action)
 
     def _build_layer_flyout(self):
-        """The active layer's Layer popup: still / N x N animation, copy the frame shown as a layer,
-        export (an animated layer: its sprite sheet), the Animation window."""
+        """A layer's menu (its row's '...'; the layer is active): Add Mask; an FX layer's
+        settings and Hook to Layer Below; Put into a New Group; still / N x N animation, copy the
+        frame shown as a layer, export (an animated layer: its sprite sheet), the Animation window."""
         tiles = [PenFlyoutButton("Still", size=(TILE_W, 26.0), font_size=9.0, key='LAYERS_ANIM_STILL',
                                  selected=lambda: self._tiles() == 0, on_click=lambda: self.set_tiles(0))]
         tiles += [PenFlyoutButton(f"{n}x{n}", size=(TILE_W, 26.0), font_size=9.0, key=f'LAYERS_ANIM_{n}',
@@ -511,15 +549,34 @@ class LayersMenu:
             self.bar.open_window('animation')
 
         is_pixel = lambda: bool(getattr(self._active_layer(), 'is_pixel', False))
+        is_fx = lambda: bool(getattr(self._active_layer(), 'is_fx', False))
+        def on_layer():
+            stack = self.a.layer_stack()
+            return stack is not None and stack.owner(stack.active) is not None
+
+        def can_attach():
+            stack = self.a.layer_stack()
+            return stack is not None and stack.can_attach(stack.active)
+
+        def open_fx():
+            self.bar.close_flyout()
+            self.open_fx_settings()
+
         entries = [
+            self._entry("Add Mask", 'LAYERS_MENU_ADD_MASK', icon_mask, lambda: self.a.layer_run('ADD_MASK'),
+                        enabled=lambda: not getattr(self._active_layer(), 'has_mask', True)),
+            self._entry("FX Settings...", 'LAYERS_MENU_FX', icon_fx, open_fx, visible=is_fx),
+            self._entry(lambda: "Apply to All Below" if on_layer() else "Apply Only to Layer Below",
+                        'LAYERS_MENU_HOOK', icon_hook, lambda: self.a.layer_run('HOOK'),
+                        visible=is_fx, enabled=can_attach, selected=on_layer),
             self._entry("Put into a New Group", 'LAYERS_GROUP', icon_group, lambda: self.a.layer_run('GROUP')),
             Column([Label("Animation (N x N tiles)", size=9.0), grid], gap=4.0, visible=is_pixel),
             self._entry("Copy Frame as Layer", 'LAYERS_COPY_FRAME', paint_layers,
-                        lambda: self.a.layer_run('COPY_FRAME'), enabled=animated),
+                        lambda: self.a.layer_run('COPY_FRAME'), enabled=animated, visible=is_pixel),
             self._entry(export_label, 'LAYERS_EXPORT', icon_sheet(lambda: self._tiles() or 2),
-                        lambda: self.a.layer_run('EXPORT'),
-                        enabled=lambda: not getattr(self._active_layer(), 'is_fx', False)),
-            self._entry("Animation Window", 'LAYERS_OPEN_ANIMATION', paint_animation, open_animation),
+                        lambda: self.a.layer_run('EXPORT'), visible=lambda: not is_fx()),
+            self._entry("Animation Window", 'LAYERS_OPEN_ANIMATION', paint_animation, open_animation,
+                        visible=is_pixel),
         ]
         return self._popup("Layer", entries)
 

@@ -121,6 +121,8 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
         'pen_layers_locked':   False,
         'pen_layers_scroll':   0,      # Layers window: rows scrolled past at the top of the list
         'pen_layers_rows':     None,   # Layers window: rows shown at most (its bottom bar; None = 8)
+        'pen_fxsettings_panel': False,  # the FX Settings window (the active FX layer) is shown
+        'pen_fxsettings_locked': False,
         'pen_animation_panel': False,  # the Animation window (animated layers) is shown
         'pen_animation_locked': False,
         'pen_modifiers_panel': False,  # the Modifiers window (spacing pattern, jitter, Bi-Color)
@@ -167,7 +169,8 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                         'pen_brushes_panel', 'pen_brushes_locked', 'pen_brushes_log',
                         'pen_toolsettings_panel', 'pen_toolsettings_locked', 'brushes_last',
                         'pen_backup_panel', 'pen_backup_locked', 'pen_layers_panel', 'pen_layers_locked', 'pen_layers_rows',
-                        'pen_animation_panel', 'pen_animation_locked', 'pen_modifiers_panel', 'pen_modifiers_locked',
+                        'pen_fxsettings_panel', 'pen_fxsettings_locked',
+                   'pen_animation_panel', 'pen_animation_locked', 'pen_modifiers_panel', 'pen_modifiers_locked',
                         'pen_modifiers_page', 'mod_step_dir', 'mod_palette_index',
                         'pen_gradient_panel', 'pen_gradient_locked',
                         'pen_log_panel', 'pen_log_locked', 'pen_log_channel',
@@ -188,6 +191,7 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
                    'pen_toolsettings_panel', 'pen_toolsettings_locked',
                    'pen_backup_panel', 'pen_backup_locked', 'pen_help_panel', 'pen_help_locked',
                    'pen_layers_panel', 'pen_layers_locked', 'pen_layers_rows',
+                   'pen_fxsettings_panel', 'pen_fxsettings_locked',
                    'pen_animation_panel', 'pen_animation_locked', 'pen_modifiers_panel', 'pen_modifiers_locked',
                    'pen_gradient_panel', 'pen_gradient_locked', 'pen_log_panel', 'pen_log_locked',
                    'pen_log_channel', 'pen_brushlib_panel', 'pen_brushlib_locked',

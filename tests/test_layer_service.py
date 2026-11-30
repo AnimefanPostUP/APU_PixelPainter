@@ -61,7 +61,8 @@ class FakeRef(SimpleNamespace):
     def __init__(self):
         super().__init__(uid="", name="", image=None, opacity=1.0, blend='MIX', visible=True, locked=False,
                          mask_uid="", mask=None, mask_enabled=True, tiles=0, frames=FakeFrameRefs(),
-                         kind='PIXEL', parent="", fx="", fx_params="", expanded=True, passthrough=False)
+                         kind='PIXEL', parent="", fx="", fx_params="", expanded=True, passthrough=False,
+                         hooked=False)
 
 
 class FakeRefs(list):
@@ -1528,6 +1529,74 @@ class LayerServiceTest(unittest.TestCase):
         stack = self._stack()
         self.assertEqual(stack.layers[2].parent, "")
         self.assertEqual(stack.layers[2].name, "Background")
+
+
+    def test_fx_on_a_layer_filters_only_that_layer(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 1, 1, (0.0, 0.0, 1.0, 1.0))
+        self.service.run(self.tex, 'FX_INVERT')
+        view = self.tex.view()
+        np.testing.assert_allclose(view[0, 0, :3], 1.0 - self.original[0, 0, :3], atol=1e-5)   # all below
+        self.service.run(self.tex, 'HOOK')
+        stack = self._stack()
+        self.assertEqual(stack.owner(stack.active), stack.index_of(stack.layers[-1].uid))
+        self.assertEqual([l.kind for l in stack.layers], ['PIXEL', 'FX', 'PIXEL'])
+        view = self.tex.view()
+        np.testing.assert_allclose(view[0, 0], self.original[0, 0], atol=1e-5)                # the background
+        np.testing.assert_allclose(view[1, 1], (1.0, 1.0, 0.0, 1.0), atol=1e-5)               # the layer: inverted
+        self.service.run(self.tex, 'LOCK')                                                     # no lock on FX
+        self.assertFalse(self._stack().active_layer.locked)
+        self.service.run(self.tex, 'HOOK')                                                     # all below again
+        view = self.tex.view()
+        np.testing.assert_allclose(view[0, 0, :3], 1.0 - self.original[0, 0, :3], atol=1e-5)
+        self.service.run(self.tex, 'HOOK')
+        self.service.run(self.tex, 'MERGE_DOWN')                                               # baked into the layer
+        stack = self._stack()
+        self.assertEqual([l.kind for l in stack.layers], ['PIXEL', 'PIXEL'])
+        np.testing.assert_allclose(self.tex.view()[1, 1], (1.0, 1.0, 0.0, 1.0), atol=1e-5)
+        np.testing.assert_allclose(self.tex.view()[0, 0], self.original[0, 0], atol=1e-5)
+
+    def test_layer_with_fx_merges_down_with_them(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 1, 1, (0.0, 0.0, 1.0, 1.0))
+        self.service.run(self.tex, 'FX_INVERT')
+        self.service.run(self.tex, 'HOOK')
+        before = self.tex.view().copy()
+        self.service.select_layer(self.tex, 2)
+        self.service.run(self.tex, 'MERGE_DOWN')
+        stack = self._stack()
+        self.assertEqual(len(stack), 1)
+        np.testing.assert_allclose(self.tex.view(), before, atol=1e-5)
+
+    def test_duplicate_a_layer_with_its_fx(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.service.run(self.tex, 'FX_INVERT')
+        self.service.run(self.tex, 'HOOK')
+        self.service.select_layer(self.tex, 2)
+        self.service.run(self.tex, 'DUPLICATE')
+        stack = self._stack()
+        self.assertEqual([l.kind for l in stack.layers], ['PIXEL', 'FX', 'PIXEL', 'FX', 'PIXEL'])
+        self.assertEqual(stack.owner(3), 4)
+        self.assertEqual(stack.owner(1), 2)
+
+    def test_hook_needs_a_layer_below(self):
+        self.service.enable(self.tex)
+        self.service.run(self.tex, 'FX_INVERT')
+        self.service.run(self.tex, 'FX_BLUR')
+        self.service.run(self.tex, 'HOOK')                      # an FX below it: refused
+        self.assertIsNone(self._stack().owner(self._stack().active))
+        self.assertIn("no pixel layer", self.service.STATUS['text'])
+
+    def test_reset_fx(self):
+        self.service.enable(self.tex)
+        self.service.run(self.tex, 'FX_POSTERIZE')
+        index = self._stack().active
+        self.service.set_fx_param(self.tex, index, 'levels', 2)
+        self.service.run(self.tex, 'RESET_FX')
+        self.assertEqual(self._stack().layers[index].fx_params()['levels'], 4)
 
 
 if __name__ == '__main__':

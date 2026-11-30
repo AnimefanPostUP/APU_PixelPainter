@@ -338,7 +338,7 @@ def toggle_expanded(target, index=None):
         return
     index = stack.active if index is None else index
     layer = stack.layers[index]
-    if not layer.is_group:
+    if not (layer.is_group or stack.has_members(index)):
         return
     layer.expanded = not layer.expanded
     if not layer.expanded and stack.is_inside(stack.active, index):
@@ -403,6 +403,52 @@ def merge_group(target, index=None):
 
 # ---- FX layers ------------------------------------------------------------------------------
 
+def _own_fx_applied(target, stack, index, pixels):
+    """``pixels`` (the layer ``index``'s) with its own (child) FX layers applied, as the merge
+    shows them; None when an image is missing."""
+    from .core import _cache_for, _parts
+    invalidate()
+    cache, _built = _cache_for(target, peek(target))
+    if cache.missing:
+        set_error("A layer image is missing: Refresh first")
+        return None
+    out = pixels
+    for part in _parts(stack, cache, None, stack.layers[index].uid):
+        fx_id, params = part.data
+        out = lc.apply_fx(out, fx_id, params, part.blend, part.opacity, part.mask)
+    return out
+
+
+def _bake_fx_into_owner(target, stack, index, owner_index):
+    """Merge Down of an FX layer on a layer (its lowest one): the filter baked into that
+    layer's own pixels (every frame shown keeps its mode, opacity and mask)."""
+    fx_layer, owner = stack.layers[index], stack.layers[owner_index]
+    if owner.animated:
+        set_warning("Animated layers are not baked (it would change only one frame)")
+        return
+    if not fx_layer.visible:
+        set_warning("Show the FX layer to merge it")
+        return
+    w, h = target.size
+    img = find_image(owner.uid)
+    if img is None:
+        set_error("A layer image is missing")
+        return
+    mask = None
+    if fx_layer.mask and fx_layer.mask_enabled:
+        mask_img = find_image(fx_layer.mask)
+        if mask_img is not None:
+            mask = lc.mask_values(pixel_io.read(mask_img).reshape(h, w, 4))
+    with _Op():
+        px = pixel_io.read(img).reshape(h, w, 4)
+        baked = lc.apply_fx(px, fx_layer.fx, fx_layer.params, fx_layer.blend, fx_layer.opacity, mask)
+        _write_history(img, baked, "Merge FX into Layer")
+        _drop(stack, index)
+        stack.active = stack.index_of(owner.uid)
+        stack.edit_mask = False
+        _commit(target, stack, "Merge FX into Layer")
+    set_status(f"Baked '{fx_layer.name}' into '{owner.name}'")
+
 def add_fx(target, fx_id):
     """A new FX layer above the active layer (in its group)."""
     if layer_fx.get(fx_id) is None:
@@ -423,6 +469,53 @@ def add_fx(target, fx_id):
                            params=layer_fx.storable(layer_fx.defaults(fx_id))))
         _commit(target, stack, "Add FX Layer", pixels_changed=False)
     set_status(f"Added the FX layer '{name}': it changes the layers below it")
+
+
+def attach_fx(target, index=None):
+    """*Apply Only to Layer Below*: the FX layer becomes a child of the pixel layer right
+    below it (it filters only that layer) -- or, already on a layer, *Apply to All Below*:
+    out of it, right above it."""
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    layer = stack.layers[index]
+    if not layer.is_fx:
+        set_warning(f"'{layer.name}' is no FX layer")
+        return
+    was_on = stack.owner(index)
+    owner_name = stack.layers[was_on].name if was_on is not None else None
+    if not stack.attach(index):
+        set_warning(f"'{layer.name}': no pixel layer right below it to apply it to")
+        return
+    with _Op():
+        _commit(target, stack, "Apply FX to All Below" if owner_name else "Apply FX to Layer", pixels_changed=False)
+    if owner_name:
+        set_status(f"'{layer.name}' applies to all layers below it again")
+    else:
+        owner = stack.owner(stack.index_of(layer.uid))
+        set_status(f"'{layer.name}' applies only to '{stack.layers[owner].name}'")
+
+
+def reset_fx(target, index=None):
+    """The FX layer's settings back to the filter's defaults (one undo step)."""
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    layer = stack.layers[index]
+    if not layer.is_fx:
+        return
+    if stack.locked_by(index) is not None:
+        set_warning(f"'{layer.name}' is in a locked group")
+        return
+    defaults = layer_fx.storable(layer_fx.defaults(layer.fx))
+    if layer_fx.storable(layer.fx_params()) == defaults:
+        return
+    layer.params = defaults
+    with _Op():
+        _commit(target, stack, "Reset FX", pixels_changed=False)
+    set_status(f"'{layer.name}': the filter's defaults")
 
 
 def set_fx_param(target, index, key, value, push=True, later=False):
@@ -477,6 +570,8 @@ def set_property(target, index, name, value, message=None, later=False, push=Tru
     layer = stack.layers[index]
     if getattr(layer, name) == value:
         return
+    if name == 'locked' and layer.is_fx:
+        return                       # FX layers have no lock (their row button opens the settings)
     setattr(layer, name, value)
     message = message or f"Layer {name.replace('_', ' ').title()}"
     with _Op():
@@ -673,6 +768,12 @@ def merge_down(target, index=None):
     if upper.is_group:
         set_warning("Merge the group into one layer first (Merge Group)")
         return
+    if upper.is_fx and stack.owner(index) == lower_index:
+        _bake_fx_into_owner(target, stack, index, lower_index)
+        return
+    if lower.is_pixel and stack.has_members(lower_index):
+        set_warning(f"'{lower.name}' has FX layers of its own: merge them into it first (or move them out)")
+        return
     if not lower.is_pixel:
         set_warning(f"'{lower.name}' is {'a group' if lower.is_group else 'an FX layer'}: nothing to merge into")
         return
@@ -701,7 +802,17 @@ def merge_down(target, index=None):
         mask_img = find_image(upper.mask)
         if mask_img is not None:
             upper_mask = lc.mask_values(pixel_io.read(mask_img).reshape(h, w, 4))
+    if upper.is_pixel and stack.has_members(index):      # its own FX layers: applied first
+        upper_px = _own_fx_applied(target, stack, index, upper_px)
+        if upper_px is None:
+            return
     with _Op():
+        for k in reversed(list(stack.members(index)) if upper.is_pixel else []):
+            for uid in (stack.layers[k].mask,):
+                if uid:
+                    _orphan(uid)
+            stack.layers.pop(k)
+        index = stack.index_of(upper.uid)
         if upper.is_fx:     # the filter baked into the layer below
             merged = lc.apply_fx(base, upper.fx, upper.params, upper.blend, upper.opacity, upper_mask)
         else:

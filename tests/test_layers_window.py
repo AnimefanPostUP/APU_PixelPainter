@@ -17,6 +17,7 @@ sys.modules.setdefault('bpy', types.ModuleType('bpy'))  # the package __init__ i
 
 ls = importlib.import_module(f'{_PACKAGE}.model.layer_stack')
 win = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.layers')
+fxwin = importlib.import_module(f'{_PACKAGE}.ui.pen.windows.layer_fx')
 kit = importlib.import_module(f'{_PACKAGE}.ui.kit')
 
 
@@ -63,6 +64,8 @@ class FakeActions:
     # what it calls
     def layer_run(self, action, index=None):
         self.calls.append((action, index))
+        if action == 'SELECT' and self.stack is not None and index is not None:
+            self.stack.select(index)
         field = {'VISIBLE': 'visible', 'LOCK': 'locked'}.get(action)
         if field and self.stack is not None and index is not None:
             layer = self.stack.layers[index]
@@ -93,6 +96,9 @@ class FakeActions:
 
     def layer_fx_use_palette(self, key='palette'):
         self.calls.append(('FX_PALETTE', key))
+
+    def layer_fx_reset(self):
+        self.calls.append(('FX_RESET',))
 
     def set_layer_opacity(self, value):
         self.calls.append(('OPACITY', value))
@@ -135,7 +141,11 @@ class FakeBar:
         self.actions = actions
         self.flyout = None
         self.confirmed = []
+        self.opened = []
         self.overlay = types.SimpleNamespace(theme=kit.Theme())
+
+    def open_window(self, name):
+        self.opened.append(name)
 
     def toggle_flyout(self, flyout, opener):
         self.flyout = None if self.flyout is flyout else flyout
@@ -187,8 +197,16 @@ class LayersWindowTest(unittest.TestCase):
         self.assertEqual(actions.calls[-1], ('SELECT', 0))
         menu.content.find('LAYERS_VISIBLE_0').activate()
         self.assertEqual(actions.calls[-1], ('VISIBLE', 2))
-        menu.content.find('LAYERS_MASK_1').activate()          # no mask: adds one
-        self.assertEqual(actions.calls[-1], ('ADD_MASK', 1))
+        calls = len(actions.calls)
+        menu.content.find('LAYERS_MASK_1').activate()          # no mask: an empty slot
+        self.assertEqual(len(actions.calls), calls)
+        menu.content.find('LAYERS_ROWMENU_1').activate()      # '...': the layer's menu
+        self.assertEqual(actions.calls[-1], ('SELECT', 1))
+        self.assertIs(menu.bar.flyout, menu.layer_flyout)
+        self.assertTrue(menu.row_menu_open(1))
+        menu.layer_flyout.find('LAYERS_MENU_ADD_MASK').activate()
+        self.assertEqual(actions.calls[-1], ('ADD_MASK', None))
+        self.assertIsNone(menu.bar.flyout)
 
     def test_paging(self):
         menu, actions, _ = build(win.MAX_ROWS + 3)
@@ -395,12 +413,16 @@ class GroupsAndFxWindowTest(unittest.TestCase):
         item.activate(on_picture=True)
         self.assertEqual(actions.calls[-1], ('EXPAND', actions.stack.index_of("g")))
 
-    def test_fx_settings_show_for_the_active_fx(self):
+    def test_fx_settings_window_follows_the_active_fx(self):
         menu, actions = self.build_tree()
-        self.assertTrue(menu.fx_settings.group.visible)
-        slider = menu.content.find('LAYERS_FXP_BLUR_RADIUS')
+        settings = fxwin.FxSettings(actions)
+        theme = kit.Theme()
+        settings.content.arrange(kit.Rect.from_size(0.0, 0.0, *settings.content.measure(theme)), theme)
+        group = settings.content.children[1]
+        self.assertTrue(group.visible)
+        slider = settings.content.find('FXSET_BLUR_RADIUS')
         self.assertTrue(slider.visible)
-        self.assertFalse(menu.content.find('LAYERS_FXP_HSL_HUE').parent.visible)
+        self.assertFalse(settings.content.find('FXSET_HSL_HUE').parent.visible)
         self.assertTrue(slider.parent.visible)
         r = slider.rect
         slider.drag_begin(r.x1 - 1.0, r.cy)
@@ -408,8 +430,13 @@ class GroupsAndFxWindowTest(unittest.TestCase):
         self.assertEqual(actions.calls[-2][:2], ('FX_VALUE', 'radius'))
         self.assertEqual(actions.calls[-2][2], 8)
         self.assertEqual(actions.calls[-1], ('FX_END',))
+        settings.content.find('FXSET_RESET').activate()
+        self.assertEqual(actions.calls[-1], ('FX_RESET',))
+        hook = settings.content.find('FXSET_HOOK')
+        self.assertFalse(hook.is_enabled)                 # a group right below it: FX go only on pixel layers
         actions.stack.select(actions.stack.index_of("g"))
-        self.assertFalse(menu.fx_settings.group.visible)
+        self.assertFalse(group.visible)
+        self.assertIn("no FX layer", settings._header()[0])
         self.assertTrue(menu.content.find('LAYERS_PASSTHROUGH').visible)
 
     def test_drop_onto_a_group_goes_into_it(self):
@@ -429,6 +456,119 @@ class GroupsAndFxWindowTest(unittest.TestCase):
         self.assertTrue(menu.content.find('LAYERS_DOWN').is_enabled)
         actions.stack.select(actions.stack.index_of("l2"))
         self.assertFalse(menu.content.find('LAYERS_MERGE_DOWN').is_enabled)   # its group's bottom
+
+
+class FxRowsTest(unittest.TestCase):
+    def build(self):
+        menu, actions, _ = build(2)
+        stack = actions.stack
+        stack.insert(ls.Layer(uid="fx", name="Posterize", kind='FX', fx='POSTERIZE'), len(stack))
+        stack.select(0)
+        theme = kit.Theme()
+        menu.content.arrange(kit.Rect.from_size(0.0, 0.0, *menu.content.measure(theme)), theme)
+        return menu, actions
+
+    def test_fx_padlock_opens_its_settings(self):
+        menu, actions = self.build()
+        lock = menu.content.find('LAYERS_LOCK_0')               # the top row: the FX layer
+        lock.drag_begin(lock.rect.cx, lock.rect.cy)
+        lock.drag_end(lock.rect.cx, lock.rect.cy)
+        self.assertEqual(actions.calls[-1], ('SELECT', 2))
+        self.assertEqual(menu.bar.opened, ['fxsettings'])
+        self.assertFalse(any(c[0] == 'LOCK' for c in actions.calls))
+        self.assertEqual(lock.tint(), (0.45, 0.90, 0.45))       # Pixel Art green
+
+    def test_fx_button_again_closes_the_window(self):
+        menu, actions = self.build()
+        shown = set()
+        actions.panel_open = lambda name: name in shown
+        menu.bar.open_window = lambda name: (menu.bar.opened.append(name), shown.add(name))
+        menu.bar.toggle_window = lambda name: shown.symmetric_difference_update({name})
+        lock = menu.content.find('LAYERS_LOCK_0')
+        lock.activate()
+        self.assertEqual(shown, {'fxsettings'})
+        self.assertTrue(lock.is_selected)
+        lock.activate()                                      # again: closed
+        self.assertEqual(shown, set())
+        self.assertFalse(lock.is_selected)
+        lock.activate()                                      # and open again
+        self.assertEqual(shown, {'fxsettings'})
+
+    def test_lock_sweep_skips_fx_rows(self):
+        menu, actions = self.build()
+        lock = menu.content.find('LAYERS_LOCK_2')               # the bottom row: a pixel layer
+        top = menu.rows[0]
+        lock.drag_begin(lock.rect.cx, lock.rect.cy)
+        lock.drag_update(lock.rect.cx, top.rect.cy)
+        lock.drag_end(lock.rect.cx, top.rect.cy)
+        self.assertEqual([c for c in actions.calls if c[0] == 'LOCK'], [('LOCK', 0)])
+
+    def test_row_menu_shows_fx_entries(self):
+        menu, actions = self.build()
+        menu.content.find('LAYERS_ROWMENU_0').activate()
+        flyout = menu.layer_flyout
+        self.assertTrue(flyout.find('LAYERS_MENU_FX').visible)
+        self.assertTrue(flyout.find('LAYERS_MENU_HOOK').visible)
+        self.assertTrue(flyout.find('LAYERS_MENU_HOOK').is_enabled)   # a pixel layer right below
+        self.assertFalse(flyout.find('LAYERS_EXPORT').visible)
+        flyout.find('LAYERS_MENU_HOOK').activate()
+        self.assertEqual(actions.calls[-1], ('HOOK', None))
+        menu.content.find('LAYERS_ROWMENU_0').activate()
+        flyout.find('LAYERS_MENU_FX').activate()
+        self.assertEqual(menu.bar.opened, ['fxsettings'])
+
+    def test_fx_popup_is_grouped_by_category(self):
+        menu, actions = self.build()
+        flyout = menu.fx_flyout
+        for fx in fxwin.layer_fx.CATALOG:
+            button = flyout.find(f'LAYERS_FX_{fx.id}')
+            self.assertIsNotNone(button, fx.id)
+            self.assertEqual(button.tint, fxwin.category_tint(fx.category))
+
+
+class FxChildrenWindowTest(unittest.TestCase):
+    def build(self):
+        menu, actions, _ = build(2)
+        stack = actions.stack
+        stack.insert(ls.Layer(uid="fx", name="Outline", kind='FX', fx='OUTLINE', parent="l1"), 1)
+        stack.normalize()
+        theme = kit.Theme()
+        menu.content.arrange(kit.Rect.from_size(0.0, 0.0, *menu.content.measure(theme)), theme)
+        return menu, actions
+
+    def test_fx_child_listed_under_its_layer(self):
+        menu, actions = self.build()
+        stack = actions.stack
+        self.assertEqual([stack.layers[menu.slot_layer(k)].name for k in range(3)], ["Layer 1", "Outline", "Layer 0"])
+        layer_item, fx_item = menu.rows[0].children[2], menu.rows[1].children[2]
+        theme = kit.Theme()
+        self.assertGreater(fx_item.picture_rect(theme).x0, menu.rows[2].children[2].picture_rect(theme).x0)
+        self.assertTrue(layer_item._fx_owner())
+        layer_item.drag_begin(layer_item.rect.x0 + 2.0, layer_item.rect.cy)      # its arrow
+        layer_item.drag_end(layer_item.rect.x0 + 2.0, layer_item.rect.cy)
+        self.assertEqual(actions.calls[-1], ('EXPAND', stack.index_of("l1")))
+
+    def test_drag_fx_onto_a_layer_row(self):
+        menu, actions = self.build()
+        stack = actions.stack
+        stack.attach(stack.index_of("fx"))                     # out: all below, above Layer 1
+        theme = kit.Theme()
+        menu.content.arrange(kit.Rect.from_size(0.0, 0.0, *menu.content.measure(theme)), theme)
+        fx_row = next(r for r in menu.rows if menu.slot_layer(r.slot) == stack.index_of("fx"))
+        target = next(r for r in menu.rows if menu.slot_layer(r.slot) == stack.index_of("l0"))
+        item = fx_row.children[2]
+        item.drag_begin(item.rect.cx, item.rect.cy)
+        item.drag_update(item.rect.cx, target.rect.cy)
+        self.assertEqual(menu.drag[2], stack.index_of("l0"))
+        item.drag_end(item.rect.cx, target.rect.cy)
+        self.assertEqual(stack.owner(stack.index_of("fx")), stack.index_of("l0"))
+        layer_row = next(r for r in menu.rows if menu.slot_layer(r.slot) == stack.index_of("l1"))
+        other = layer_row.children[2]                          # a pixel layer is never dropped into one
+        other.drag_begin(other.rect.cx, other.rect.cy)
+        other.drag_update(other.rect.cx, next(r for r in menu.rows
+                                              if menu.slot_layer(r.slot) == stack.index_of("l0")).rect.cy)
+        self.assertIsNone(menu.drag[2])
+        other.drag_end(other.rect.cx, other.rect.cy, cancelled=True)
 
 
 if __name__ == '__main__':
@@ -490,7 +630,8 @@ class PopupButtonsTest(unittest.TestCase):
     def test_popup_buttons_show_their_name(self):
         """Buttons opening a popup: their name in the button font, the menu dots as the icon."""
         menu, _actions, _ = build(2)
-        for key, label in (('LAYERS_ADD', "New"), ('LAYERS_MORE', "More"), ('LAYERS_LAYER_MORE', "Layer")):
+        self.assertIsNone(menu.content.find('LAYERS_LAYER_MORE'))      # now every row's '...'
+        for key, label in (('LAYERS_ADD', "New"), ('LAYERS_MORE', "More")):
             button = menu.content.find(key)
             self.assertEqual(button.label, label)
             self.assertIsNone(button.painter)

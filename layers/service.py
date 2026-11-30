@@ -67,9 +67,9 @@ above it):
 from ..model import layer_fx, layer_stack as ls
 from .core import (composite_of, invalidate, load, missing_layers, peek, refresh, set_status, set_warning,
                    _Op, _push_now, _store, _suspect)
-from .operations import (add_fx, add_group, add_layer, add_mask, apply_layers, apply_mask, delete_layer,
+from .operations import (add_fx, attach_fx, add_group, add_layer, add_mask, apply_layers, apply_mask, delete_layer,
                          delete_mask, drop_layer, enable, group_layer, invert_mask, make_local_copy, merge_down,
-                         merge_group, merge_visible, move_layer, select_layer, set_edit_mask, set_fx_param,
+                         merge_group, merge_visible, move_layer, reset_fx, select_layer, set_edit_mask, set_fx_param,
                          step_layer, toggle_expanded, toggle_property, ungroup)
 from .focus import focus_layer, follow_focus
 from .frames import copy_frame, duplicate_layer, export_layer, set_animation, set_frame
@@ -107,6 +107,9 @@ ACTIONS = (   # (id, label, description)
     ('MERGE_GROUP', "Merge Group", "Merge the group's layers into one pixel layer"),
     ('PASSTHROUGH', "Pass Through", "The group's layers merge right onto the layers below (its FX reach them)"),
     ('EXPAND', "Expand", "Show / hide the group's layers in the list"),
+    ('HOOK', "Apply Only to Layer Below",
+     "The FX layer becomes a child of the layer right below it and filters only that layer (again: all below)"),
+    ('RESET_FX', "Reset FX", "The FX layer's settings back to the filter's defaults"),
     *((f'FX_{fx.id}', f"FX: {fx.label}", f"Add an FX layer: {fx.description}") for fx in layer_fx.CATALOG),
     ('DUPLICATE', "Duplicate", "Copy the active layer (with its mask)"),
     ('DELETE', "Delete", "Delete the layer"),
@@ -170,6 +173,8 @@ _LAYER_ACTIONS = {
     'MERGE_GROUP': merge_group,
     'PASSTHROUGH': lambda target, index: toggle_property(target, index, 'passthrough'),
     'EXPAND': toggle_expanded,
+    'HOOK': lambda target, index: attach_fx(target, index),
+    'RESET_FX': reset_fx,
     'SELECT': select_layer,
     'VISIBLE': lambda target, index: toggle_property(target, index, 'visible'),
     'LOCK': lambda target, index: toggle_property(target, index, 'locked'),

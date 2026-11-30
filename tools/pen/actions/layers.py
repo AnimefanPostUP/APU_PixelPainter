@@ -212,6 +212,9 @@ class LayerActions:
     def end_layer_fx_value(self):
         layers.flush_pending_undo()
 
+    def layer_fx_reset(self):
+        self.layer_run('RESET_FX')
+
     def layer_fx_brush_color(self, key):
         """The FX color setting ``key`` takes the brush (primary) color."""
         ctx = self._c()

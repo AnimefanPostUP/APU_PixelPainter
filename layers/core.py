@@ -316,13 +316,18 @@ def _parts(stack, cache, box=None, scope=""):
         mask = None if mask is None else mask[sl]
         if layer.is_group:
             inner = _parts(stack, cache, box, layer.uid)
-            parts.append(lc.Part('GROUP', inner, layer.blend, layer.opacity, mask, layer.passthrough))
+            part = lc.Part('GROUP', inner, layer.blend, layer.opacity, mask, layer.passthrough)
         elif layer.is_fx:
-            parts.append(lc.Part('FX', (layer.fx, layer.params), layer.blend, layer.opacity, mask))
+            part = lc.Part('FX', (layer.fx, layer.params), layer.blend, layer.opacity, mask)
         else:
             px = cache.pixels.get(stack.shown_uid(layer))
-            if px is not None:
-                parts.append(lc.Part('PIXEL', px[sl], layer.blend, layer.opacity, mask))
+            if px is None:
+                continue
+            part = lc.Part('PIXEL', px[sl], layer.blend, layer.opacity, mask)
+            own = _parts(stack, cache, box, layer.uid)        # its FX layers: filter only it
+            if own:
+                part = lc.Part('HOOKED', (part, own), layer.blend, layer.opacity, mask)
+        parts.append(part)
     return parts
 
 

@@ -178,3 +178,63 @@ def icon_disclosure(expanded):
         else:
             draw.triangle((x - s * 0.5, y + s), (x - s * 0.5, y - s), (x + s * 0.7, y), ink)
     return paint
+
+
+def _fx_color(dc, x, y, s, ink, lw):
+    """Color: three overlapping drops of paint."""
+    for k, (dx, dy) in enumerate(((-0.45, -0.3), (0.45, -0.3), (0.0, 0.4))):
+        draw.circle_outline(x + dx * s, y + dy * s, s * 0.55, ink, lw, segments=20)
+
+
+def _fx_tone(dc, x, y, s, ink, lw):
+    """Tone: a circle, half filled (light / dark)."""
+    draw.circle_outline(x, y, s * 0.9, ink, lw, segments=28)
+    draw.sector(x, y, s * 0.9, math.pi * 0.5, math.pi * 1.5, ink, segments=14)
+
+
+def _fx_pixel(dc, x, y, s, ink, lw):
+    """Pixel Art: a 2 x 2 checker of pixels."""
+    h = s * 0.85
+    draw.rect(Rect(x - h, y, x, y + h), ink)
+    draw.rect(Rect(x, y - h, x + h, y), ink)
+    draw.rect_outline(Rect(x - h, y - h, x + h, y + h), ink, lw)
+
+
+def _fx_detail(dc, x, y, s, ink, lw):
+    """Detail: a dot fading into rings (blur / sharpen / grain)."""
+    draw.circle(x, y, s * 0.3, ink, segments=14)
+    draw.circle_outline(x, y, s * 0.6, with_alpha(ink, ink[3] * 0.7), lw, segments=24)
+    draw.circle_outline(x, y, s * 0.92, with_alpha(ink, ink[3] * 0.4), lw, segments=28)
+
+
+def _fx_edges(dc, x, y, s, ink, lw):
+    """Edges: a shape with its outline and shadow."""
+    h = s * 0.6
+    draw.rect(Rect(x - h + s * 0.3, y - h - s * 0.3, x + h + s * 0.3, y + h - s * 0.3), with_alpha(ink, ink[3] * 0.4))
+    draw.rect_outline(Rect(x - h, y - h, x + h, y + h), ink, lw * 1.3)
+
+
+_FX_GLYPHS = {'COLOR': _fx_color, 'TONE': _fx_tone, 'PIXEL': _fx_pixel, 'DETAIL': _fx_detail, 'EDGES': _fx_edges}
+
+
+def icon_fx_category(category):
+    """The icon of an FX category (``model/layer_fx.CATEGORIES``; a callable: read when drawn);
+    an unknown one: the FX wand."""
+    def paint(dc, x, y, size, alpha):
+        glyph = _FX_GLYPHS.get(_resolve(category, ''))
+        if glyph is None:
+            icon_fx(dc, x, y, size, alpha)
+            return
+        glyph(dc, x, y, size * 0.32, ink_color(dc, alpha), _width(dc, size))
+    return paint
+
+
+def icon_hook(dc, x, y, size, alpha):
+    """A hook: the FX hangs on the layer below."""
+    s = size * 0.3
+    ink = ink_color(dc, alpha)
+    lw = max(1.5, _width(dc, size) * 1.2)
+    pts = [(x + s * 0.4, y + s)] + [(x + s * 0.4 - s * 0.55 * (1 - math.cos(math.pi * k / 8)),
+                                     y - s * 0.4 - s * 0.55 * math.sin(math.pi * k / 8)) for k in range(9)]
+    draw.polyline(pts, ink, lw)
+    draw.triangle((x - s * 0.7, y - s * 0.4), (x - s * 0.95, y + s * 0.05), (x - s * 0.45, y + s * 0.05), ink)

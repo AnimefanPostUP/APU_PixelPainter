@@ -168,12 +168,17 @@ class PIXELPAINTER_UL_layers(UIList):
             row.prop(item, "mask_enabled", text="", emboss=False,
                      icon='MOD_MASK' if item.mask_enabled else 'GHOST_DISABLED')
         row.prop(item, "visible", text="", emboss=False, icon='HIDE_OFF' if item.visible else 'HIDE_ON')
-        row.prop(item, "locked", text="", emboss=False, icon='LOCKED' if item.locked else 'UNLOCKED')
+        if kind == 'FX':          # no lock: on a layer (this layer only) or not
+            op = row.operator(PixelPainterLayerOperator.bl_idname, text="", emboss=False,
+                              icon='LINKED' if _on_pixel(data.layers, item) else 'UNLINKED')
+            op.action, op.index = 'HOOK', index
+        else:
+            row.prop(item, "locked", text="", emboss=False, icon='LOCKED' if item.locked else 'UNLOCKED')
 
     def filter_items(self, context, data, propname):
         refs = getattr(data, propname)
         n = len(refs)
-        by_uid = {r.uid: r for r in refs if getattr(r, 'kind', 'PIXEL') == 'GROUP'}
+        by_uid = {r.uid: r for r in refs if getattr(r, 'kind', 'PIXEL') != 'FX'}
         flags = []
         for ref in refs:            # members of folded groups: left out
             shown, p, seen = True, getattr(ref, 'parent', ""), set()
@@ -185,9 +190,15 @@ class PIXELPAINTER_UL_layers(UIList):
         return flags, [n - 1 - i for i in range(n)]
 
 
+def _on_pixel(refs, item):
+    """The FX layer ``item`` is a child of a pixel layer (filters only that one)."""
+    parent = getattr(item, 'parent', "")
+    return bool(parent) and any(r.uid == parent and getattr(r, 'kind', 'PIXEL') == 'PIXEL' for r in refs)
+
+
 def _depth(refs, item):
     """How many groups ``item`` (a layer of the property group) is in."""
-    by_uid = {r.uid: r for r in refs if getattr(r, 'kind', 'PIXEL') == 'GROUP'}
+    by_uid = {r.uid: r for r in refs if getattr(r, 'kind', 'PIXEL') != 'FX'}
     depth, p, seen = 0, getattr(item, 'parent', ""), set()
     while p and p in by_uid and p not in seen:
         seen.add(p)
@@ -215,8 +226,13 @@ def _draw_references(box, target, group):
             row.operator(op, text="Ungroup").action = 'UNGROUP'
             row.operator(op, text="Merge Group").action = 'MERGE_GROUP'
         else:
-            col.label(text=f"FX: {layer_fx.label(ref.fx)}", icon='SHADERFX')
-            col.label(text="Its settings: pen menu > Layers")
+            col.label(text=f"FX: {layer_fx.label(ref.fx)} ({layer_fx.category_label(layer_fx.category(ref.fx))})",
+                      icon='SHADERFX')
+            on_layer = _on_pixel(group.layers, ref)
+            col.operator(PixelPainterLayerOperator.bl_idname,
+                         text="Apply to All Below" if on_layer else "Apply Only to Layer Below",
+                         icon='LINKED' if on_layer else 'UNLINKED').action = 'HOOK'
+            col.label(text="Its settings: pen menu > FX Settings window")
         if ref.mask is not None or ref.mask_uid:
             col.prop(ref, "mask", text="Mask")
         sub = box.column(align=True)

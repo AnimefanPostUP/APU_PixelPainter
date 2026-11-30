@@ -47,6 +47,21 @@ WINDOWS = {
                       "Fill, Edges, Ambient Occlusion.",
                       "The button on the right opens the Tool Settings window.",
                       "Size, strength, alpha, M and the falloff stay on the pen menu, per tool."),
+    'FXSETTINGS_PANEL': ("FX Settings",
+                         "The settings of the active FX layer: the texture updates while you change them.",
+                         "Open it with an FX layer's settings button in the Layers list (where other layers "
+                         "have their padlock; tapped again: closes it) or its row's ... menu. Choose another FX "
+                         "layer and it follows.",
+                         "The FX layers' colors and icons show their kind: Color, Tone, Pixel Art, Detail, Edges."),
+    'FXSET_HOOK': ("Apply Only to Layer Below",
+                   "Puts the FX layer on the pixel layer right below it, as its child (listed indented under "
+                   "it): it filters only that layer -- before the layer's opacity and mask. Tapped again "
+                   "(Apply to All Below): out of it, filtering every layer below again.",
+                   "Several FX layers can sit on one layer; they move, hide and duplicate with it. You can also "
+                   "drag an FX row onto the middle of a layer's row."),
+    'FXSET_RESET': ("Reset to Defaults", "The filter's settings back to their defaults (undoable)."),
+    'FXSET_*': ("FX Setting", "A setting of the active FX layer: the texture updates while you change it.",
+                "A color: tap to take the brush color. Quantize: Use Active Palette takes the palette's colors."),
     'ANIMATION_PANEL': ("Animation",
                         "Plays the animated layers of the shown texture and sets the frame shown -- painting goes "
                         "to that frame.",
@@ -571,11 +586,9 @@ LAYERS = {
                       "Its opacity, mode and mask set where and how much it shows. Hide it to compare, "
                       "Merge Down bakes it into the layer below."),
     'LAYERS_FX_*': ("FX Layer", "Adds this filter as an FX layer above the active layer.",
-                    "Adjust: color changes per pixel (Hue / Saturation, Levels, Posterize, Quantize to a "
-                    "palette, ...). Filter: looks at neighbouring pixels (Blur, Outline, Drop Shadow, ...)."),
-    'LAYERS_FXP_*': ("FX Setting", "A setting of the active FX layer: the texture updates while you change it.",
-                     "A color: tap to take the brush color. Quantize: Use Active Palette takes the palette's "
-                     "colors."),
+                    "By kind, each with its color and icon: Color (Hue / Saturation, Color Overlay, ...), Tone "
+                    "(Brightness / Contrast, Levels, Threshold), Pixel Art (Posterize, Quantize to a palette, "
+                    "Pixelate), Detail (Blur, Sharpen, Noise), Edges (Outline, Drop Shadow)."),
     'LAYERS_GROUP': ("Put into a New Group", "The active layer (a group with its layers) goes into a new group."),
     'LAYERS_PASSTHROUGH': ("Pass Through",
                            "On (new groups): the group's layers merge right onto the layers below it, so FX layers in the group "
@@ -601,10 +614,6 @@ LAYERS = {
                          "An animated layer asks first (the dots): the whole animation, or only the frame shown."),
     'LAYERS_DUPLICATE_ANIMATION': ("Duplicate the Animation", "A copy of the animated layer with all its frames."),
     'LAYERS_DUPLICATE_FRAME': ("Duplicate the Frame", "Only the frame shown now, as a new still layer above."),
-    'LAYERS_LAYER_MORE': ("Layer Options",
-                          "The active layer: make it an N x N tiled animation (2x2, 3x3, 4x4 ...) or still again, "
-                          "copy the frame shown as a layer, export it as an image (an animated layer: its sprite "
-                          "sheet), open the Animation window."),
     'LAYERS_ANIM_STILL': ("Still", "A still layer (no animation). An animated layer keeps only the frame shown "
                                    "(asks first; undo brings the frames back)."),
     'LAYERS_ANIM_*': ("Animated Layer",
@@ -638,15 +647,28 @@ LAYERS = {
     'LAYERS_VISIBLE_*': ("Show / Hide", "Shows or hides the layer in the texture.",
                          "Hidden layers cannot be painted.",
                          "Press and drag up / down across other eyes: they all show / hide alike."),
-    'LAYERS_LOCK_*': ("Lock", "Locks the layer's pixels: nothing paints on it.",
-                      "Press and drag up / down across other padlocks: they all lock / unlock alike."),
     'LAYERS_ROW_*': ("Layer", "Tap to paint on this layer (a group / FX layer: its mask).",
                      "Drag it up or down to change the order: a line shows where it lands -- in the group of the "
-                     "layer below the line. Drop it on the middle of a group's row to put it into that group. "
-                     "A group's arrow shows / hides its layers."),
+                     "layer below the line. Drop it on the middle of a group's row to put it into that group; drop "
+                     "an FX layer on the middle of a pixel layer's row to apply it only to that layer. A group's "
+                     "arrow (and a layer's, when it has FX layers) shows / hides what is in it."),
+    'LAYERS_LOCK_*': ("Lock / FX Settings", "Locks the layer's pixels: nothing paints on it.",
+                      "An FX layer has its settings button here instead (its kind's icon): it opens the FX "
+                      "Settings window on that layer.",
+                      "Press and drag up / down across other padlocks: they all lock / unlock alike."),
     'LAYERS_MASK_*': ("Layer Mask",
                       "Tap to paint the mask (black hides, white shows); tap again to paint the layer.",
-                      "Without a mask: tap to add one."),
+                      "Empty while the layer has no mask: its ... menu > Add Mask adds one."),
+    'LAYERS_ROWMENU_*': ("Layer Menu",
+                         "This layer's menu: Add Mask, FX Settings and Apply Only to Layer Below (FX layers), Put "
+                         "into a New Group, animation (2x2 / 3x3 ...), Copy Frame, Export, the Animation window.",
+                         "Opening it makes the layer active."),
+    'LAYERS_MENU_ADD_MASK': ("Add Mask", "Adds a mask to the layer and paints it: black hides, white shows.",
+                             "A group's mask hides the whole group, an FX layer's limits its filter."),
+    'LAYERS_MENU_FX': ("FX Settings", "Opens the FX Settings window on this FX layer."),
+    'LAYERS_MENU_HOOK': ("Apply Only to Layer Below",
+                         "The FX layer becomes a child of the pixel layer right below it and filters only that "
+                         "layer; on a layer already: Apply to All Below (out of it again)."),
     'LAYERS_EDIT_MASK': ("Edit Mask", "Paint the mask instead of the layer: black hides, white shows."),
     'LAYERS_USE_MASK': ("Use Mask", "Turns the mask on / off without deleting it."),
     'LAYERS_INVERT_MASK': ("Invert Mask", "Swaps shown and hidden parts."),

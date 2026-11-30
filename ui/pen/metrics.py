@@ -13,7 +13,7 @@ SCALE_LIMITS = {'bar': (0.2, 2.0), 'color': (0.5, 2.0), 'mask': (0.4, 2.0), 'vie
                 'settings': (0.4, 2.0), 'library': (0.4, 2.0),
                 'brushes': (0.4, 2.0), 'toolsettings': (0.4, 2.0), 'animation': (0.4, 2.0), 'modifiers': (0.4, 2.0),
                 'gradient': (0.4, 2.0), 'backup': (0.4, 2.0), 'help': (0.4, 2.0),
-                'layers': (0.4, 2.0), 'log': (0.4, 2.0), 'brushlib': (0.4, 2.0), 'brushedit': (0.4, 2.0)}
+                'layers': (0.4, 2.0), 'fxsettings': (0.4, 2.0), 'log': (0.4, 2.0), 'brushlib': (0.4, 2.0), 'brushedit': (0.4, 2.0)}
 # The curve windows (ui/pen/windows/curve.py): one per menu that edits a curve -- the brush's
 # custom falloff (the pen menu's Curve), the jitter distribution, the Extras window's curve.
 CURVE_WINDOWS = ('curve_falloff', 'curve_jitter', 'curve_extras', 'curve_pattern', 'curve_speed')
@@ -34,6 +34,7 @@ LAYOUT_STATE = {
     'pen_gradient_scale': 0.8, 'pen_gradient_pos': None,
     'pen_backup_scale': 0.8, 'pen_backup_pos': None,
     'pen_layers_scale': 0.8, 'pen_layers_pos': None,
+    'pen_fxsettings_scale': 0.8, 'pen_fxsettings_pos': None,
     'pen_help_scale': 0.8, 'pen_help_pos': None,
     'pen_log_scale': 0.8, 'pen_log_pos': None,
     'pen_brushlib_scale': 0.8, 'pen_brushlib_pos': None,
@@ -43,7 +44,7 @@ LAYOUT_STATE = {
 # Windows besides the menu and the color selector, opened from the Windows ring
 # (content: ui/pen/windows/, ui/pen/windows/settings.py, ui/pen/windows/palettes.py); shown while
 # the state 'pen_<name>_panel' is set. Movable, resizable, lockable; kept per project.
-TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'brushes', 'toolsettings', 'backup', 'layers', 'animation', 'modifiers', 'gradient', 'help', 'log',
+TOOL_WINDOWS = ('mask', 'view', 'settings', 'library', 'brushes', 'toolsettings', 'backup', 'layers', 'fxsettings', 'animation', 'modifiers', 'gradient', 'help', 'log',
                 'brushlib', 'brushedit', *CURVE_WINDOWS)
 POINTER_TYPES = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'LEFTMOUSE', 'MIDDLEMOUSE', 'RIGHTMOUSE',
                   'WHEELUPMOUSE', 'WHEELDOWNMOUSE', 'TIMER'}
@@ -256,6 +257,13 @@ TINT_BACKUP = (0.45, 0.80, 0.55)    # the Backup window (texture backup): green
 TINT_TOOL_SETTINGS = (0.70, 0.62, 0.95)   # the Tool Settings window: lavender
 TINT_ANIMATION = (0.95, 0.45, 0.70)      # the Animation window (animated layers): pink
 TINT_LAYERS = (0.55, 0.75, 1.00)    # the Layers window (texture layers): light blue
+# FX layers by category (model/layer_fx.py CATEGORIES): their rows, the FX popup, the FX Settings window.
+FX_TINTS = {'COLOR': (0.95, 0.45, 0.85),    # Color: magenta
+            'TONE': (0.98, 0.78, 0.30),     # Tone: amber
+            'PIXEL': (0.45, 0.90, 0.45),    # Pixel Art: green
+            'DETAIL': (0.40, 0.70, 1.00),   # Detail: blue
+            'EDGES': (1.00, 0.50, 0.35)}    # Edges: coral
+TINT_FX = (0.75, 0.55, 1.00)                # FX in general (no category): violet
 MASK_PICK_HINT = "Tap islands / parts to toggle them (Edit again: done)"
 DRAG_THRESHOLD = 6.0                 # unscaled px a color must be dragged before it counts as a drag (else: tap)
 BLEND_ENTRY_SIZE = (84.0, 26.0)      # Blend flyout: a mode ...

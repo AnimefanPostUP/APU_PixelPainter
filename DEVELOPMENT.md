@@ -969,6 +969,18 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
   around the box -- both the region read and the region written grow -- so a stroke merges
   exactly what a whole merge would. FX settings are a dict (`Layer.params`, stored as JSON
   in `fx_params`), always read through `layer_fx.normalize` (defaults, clamping).
+  FX layers have no lock (`from_dict` clears it, `set_property` ignores it); their row's
+  padlock column opens the FX Settings window (`ui/pen/windows/layer_fx.py`, tool window
+  `fxsettings`, always the active layer). A pixel layer can hold FX layers as children
+  (`parent` = its uid; only FX -- `_container_ok`; they do not count as a group level): they
+  filter only it, merged as `Part('HOOKED', (layer, [fx parts]))` -- the layer's own pixels
+  filtered, then blended with its mode, opacity and mask. Elsewhere an FX filters all below
+  it in its scope. `owner(i)`, `has_members(i)`, `attach(i)` (*Apply Only to Layer Below* /
+  *Apply to All Below*); a drop among a layer's FX that is no FX lands below the layer;
+  Merge Down of the lowest child bakes it into its layer (`_bake_fx_into_owner`), a layer
+  with children merges down with them applied. Older files stored `hooked` FX above their
+  layer: `normalize` (`_adopt_hooked`) makes them children. FX categories (`layer_fx.CATEGORIES`) give the UI
+  its icons (`icons/layers.icon_fx_category`) and colors (`metrics.FX_TINTS`).
   Group / FX layers are never painted: `paint_target` gives their mask (`editing_mask()` is
   on for them whenever they have one) or the composite, which `block_reason` refuses with
   a reason; hidden / locked groups block their members (`shown`, `locked_by`).

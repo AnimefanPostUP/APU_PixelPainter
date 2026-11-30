@@ -5,8 +5,8 @@ under it in the same group, or the whole stack at the top level) and mixes the r
 with its blend mode, opacity and mask (``paint/layer_composite.py``; the filters
 themselves: ``paint/layer_fx.py``).
 
-Every FX has an id, a label, a category ('ADJUST': per pixel color changes, 'FILTER':
-filters that look at neighbouring pixels) and its parameters (:class:`Param`). A layer
+Every FX has an id, a label, a category (:data:`CATEGORIES`: Color, Tone, Pixel Art, Detail,
+Edges -- the UI gives each its icon and color) and its parameters (:class:`Param`). A layer
 stores its values as a plain dict (``Layer.params``); :func:`normalize` fills in the
 defaults and clamps them, so any stored dict (older, edited, broken) works.
 """
@@ -33,7 +33,7 @@ class Param:
 class FX:
     id: str
     label: str
-    category: str                # 'ADJUST' / 'FILTER'
+    category: str                # a CATEGORIES id
     description: str
     params: Tuple[Param, ...] = field(default_factory=tuple)
 
@@ -44,76 +44,90 @@ class FX:
 _BLACK, _WHITE = (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
 
 CATALOG = (
-    FX('HSL', "Hue / Saturation", 'ADJUST', "Shifts the hue, saturation and lightness (Colorize: one hue)", (
+    FX('HSL', "Hue / Saturation", 'COLOR', "Shifts the hue, saturation and lightness (Colorize: one hue)", (
         Param('hue', "Hue", 'FLOAT', 0.0, -180.0, 180.0, fmt='DEGREES'),
         Param('saturation', "Saturation", 'FLOAT', 0.0, -1.0, 1.0, fmt='SIGNED'),
         Param('lightness', "Lightness", 'FLOAT', 0.0, -1.0, 1.0, fmt='SIGNED'),
         Param('colorize', "Colorize", 'BOOL', False),
     )),
-    FX('BRIGHT_CONTRAST', "Brightness / Contrast", 'ADJUST', "Makes the colors brighter / darker, more / less "
+    FX('BRIGHT_CONTRAST', "Brightness / Contrast", 'TONE', "Makes the colors brighter / darker, more / less "
                                                              "contrasted", (
         Param('brightness', "Brightness", 'FLOAT', 0.0, -1.0, 1.0, fmt='SIGNED'),
         Param('contrast', "Contrast", 'FLOAT', 0.0, -1.0, 1.0, fmt='SIGNED'),
     )),
-    FX('LEVELS', "Levels", 'ADJUST', "Maps an input range of values to an output range (with gamma)", (
+    FX('LEVELS', "Levels", 'TONE', "Maps an input range of values to an output range (with gamma)", (
         Param('in_black', "In Black", 'FLOAT', 0.0, 0.0, 1.0, fmt='PERCENT'),
         Param('in_white', "In White", 'FLOAT', 1.0, 0.0, 1.0, fmt='PERCENT'),
         Param('gamma', "Gamma", 'FLOAT', 1.0, 0.1, 4.0),
         Param('out_black', "Out Black", 'FLOAT', 0.0, 0.0, 1.0, fmt='PERCENT'),
         Param('out_white', "Out White", 'FLOAT', 1.0, 0.0, 1.0, fmt='PERCENT'),
     )),
-    FX('POSTERIZE', "Posterize", 'ADJUST', "Fewer values per channel (optionally ordered dithering)", (
+    FX('POSTERIZE', "Posterize", 'PIXEL', "Fewer values per channel (optionally ordered dithering)", (
         Param('levels', "Levels", 'INT', 4, 2, 32),
         Param('dither', "Dither", 'FLOAT', 0.0, 0.0, 1.0, fmt='PERCENT'),
     )),
-    FX('QUANTIZE', "Quantize to Palette", 'ADJUST', "Every pixel takes the nearest color of a palette "
+    FX('QUANTIZE', "Quantize to Palette", 'PIXEL', "Every pixel takes the nearest color of a palette "
                                                     "(optionally ordered dithering)", (
         Param('palette', "Palette", 'PALETTE', ()),
         Param('dither', "Dither", 'FLOAT', 0.0, 0.0, 1.0, fmt='PERCENT'),
     )),
-    FX('INVERT', "Invert", 'ADJUST', "Inverts the colors", ()),
-    FX('THRESHOLD', "Threshold", 'ADJUST', "Two colors: dark below the level, light above it", (
+    FX('INVERT', "Invert", 'COLOR', "Inverts the colors", ()),
+    FX('THRESHOLD', "Threshold", 'TONE', "Two colors: dark below the level, light above it", (
         Param('level', "Level", 'FLOAT', 0.5, 0.0, 1.0, fmt='PERCENT'),
         Param('dark', "Dark", 'COLOR', _BLACK),
         Param('light', "Light", 'COLOR', _WHITE),
     )),
-    FX('GRADIENT_MAP', "Gradient Map", 'ADJUST', "The brightness picks a color between two colors", (
+    FX('GRADIENT_MAP', "Gradient Map", 'COLOR', "The brightness picks a color between two colors", (
         Param('dark', "Dark", 'COLOR', _BLACK),
         Param('light', "Light", 'COLOR', _WHITE),
     )),
-    FX('COLOR_OVERLAY', "Color Overlay", 'ADJUST', "One color over everything (the shapes stay)", (
+    FX('COLOR_OVERLAY', "Color Overlay", 'COLOR', "One color over everything (the shapes stay)", (
         Param('color', "Color", 'COLOR', (1.0, 0.25, 0.25)),
     )),
-    FX('BLUR', "Blur", 'FILTER', "Softens (a box blur)", (
+    FX('BLUR', "Blur", 'DETAIL', "Softens (a box blur)", (
         Param('radius', "Radius", 'INT', 1, 1, 8, fmt='PX'),
     )),
-    FX('SHARPEN', "Sharpen", 'FILTER', "Crisper edges", (
+    FX('SHARPEN', "Sharpen", 'DETAIL', "Crisper edges", (
         Param('amount', "Amount", 'FLOAT', 0.5, 0.0, 2.0, fmt='PERCENT'),
     )),
-    FX('PIXELATE', "Pixelate", 'FILTER', "Big blocks of averaged color", (
+    FX('PIXELATE', "Pixelate", 'PIXEL', "Big blocks of averaged color", (
         Param('size', "Block", 'INT', 4, 2, 32, fmt='PX'),
     )),
-    FX('OUTLINE', "Outline", 'FILTER', "A pixel outline along the shapes' edges", (
+    FX('OUTLINE', "Outline", 'EDGES', "A pixel outline along the shapes' edges", (
         Param('width', "Width", 'INT', 1, 1, 4, fmt='PX'),
         Param('color', "Color", 'COLOR', _BLACK),
         Param('side', "Side", 'ENUM', 'OUTSIDE', items=(('OUTSIDE', "Outside"), ('INSIDE', "Inside"))),
         Param('corners', "Corners", 'BOOL', False),
     )),
-    FX('SHADOW', "Drop Shadow", 'FILTER', "A shadow of the shapes, offset below them", (
+    FX('SHADOW', "Drop Shadow", 'EDGES', "A shadow of the shapes, offset below them", (
         Param('offset_x', "Offset X", 'INT', 1, -16, 16, fmt='PX'),
         Param('offset_y', "Offset Y", 'INT', 1, -16, 16, fmt='PX'),
         Param('opacity', "Opacity", 'FLOAT', 0.5, 0.0, 1.0, fmt='PERCENT'),
         Param('color', "Color", 'COLOR', _BLACK),
     )),
-    FX('NOISE', "Noise", 'FILTER', "Grain: the same for every pixel each time (seeded)", (
+    FX('NOISE', "Noise", 'DETAIL', "Grain: the same for every pixel each time (seeded)", (
         Param('amount', "Amount", 'FLOAT', 0.1, 0.0, 1.0, fmt='PERCENT'),
         Param('mono', "Mono", 'BOOL', True),
         Param('seed', "Seed", 'INT', 0, 0, 999),
     )),
 )
 
-CATEGORIES = (('ADJUST', "Adjust"), ('FILTER', "Filter"))
+CATEGORIES = (('COLOR', "Color"), ('TONE', "Tone"), ('PIXEL', "Pixel Art"), ('DETAIL', "Detail"),
+              ('EDGES', "Edges"))
+_ORDER = ['HSL', 'COLOR_OVERLAY', 'GRADIENT_MAP', 'INVERT', 'BRIGHT_CONTRAST', 'LEVELS', 'THRESHOLD', 'POSTERIZE', 'QUANTIZE', 'PIXELATE', 'BLUR', 'SHARPEN', 'NOISE', 'OUTLINE', 'SHADOW']
+CATALOG = tuple(sorted(CATALOG, key=lambda fx: _ORDER.index(fx.id)))   # by category
 _BY_ID = {fx.id: fx for fx in CATALOG}
+_CATEGORY_LABELS = dict(CATEGORIES)
+
+
+def category(fx_id):
+    """The category id of ``fx_id`` ('' for an unknown filter)."""
+    fx = _BY_ID.get(fx_id)
+    return fx.category if fx is not None else ''
+
+
+def category_label(cat):
+    return _CATEGORY_LABELS.get(cat, "FX")
 MAX_PALETTE = 256
 
 

@@ -93,7 +93,8 @@ class PenButton(IconButton):
     def draw_frame(self, dc, rect, fill, border, alpha):
         theme = dc.theme
         radius = min(theme.px(self.corner), rect.height * 0.5)
-        fill, t = pen_fill(dc, self, self.tint, tint_amount=self.tint_amount)
+        tint = _resolve(self.tint, None) if callable(self.tint) else self.tint   # a binding: per draw
+        fill, t = pen_fill(dc, self, tint, tint_amount=self.tint_amount)
         draw.rounded_rect(rect, radius, with_alpha(fill, alpha), rim=theme.edge_for(fill, alpha))
         if self.is_selected:
             band = theme.px(3.0)

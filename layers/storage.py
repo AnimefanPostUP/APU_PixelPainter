@@ -19,6 +19,7 @@
             parent   the uid of the group the layer is in ("": the top level)
             fx, fx_params   FX layers: the filter's id, its settings (JSON)
             expanded, passthrough   groups: listed open, merged onto the layers below
+            hooked   older files only: an FX hooked onto the layer below (read: its child)
         frame, fps   the animation frame shown, the playback speed
 
 The image references make the layers ordinary Blender data: appending / linking the
@@ -130,10 +131,12 @@ def read(img):
                 'mask_enabled': ref.mask_enabled, 'tiles': _attr(ref, 'tiles', 0), 'frames': frames,
                 'kind': _attr(ref, 'kind', 'PIXEL'), 'parent': _attr(ref, 'parent', ""),
                 'fx': _attr(ref, 'fx', ""), 'params': _params(_attr(ref, 'fx_params', "")),
-                'expanded': _attr(ref, 'expanded', True), 'passthrough': _attr(ref, 'passthrough', False)}))
+                'expanded': _attr(ref, 'expanded', True), 'passthrough': _attr(ref, 'passthrough', False),
+                'hooked': _attr(ref, 'hooked', False)}))
         stack = LayerStack(layers=layers, edit_mask=bool(g.edit_mask), uid=stack_uid,
                            frame=int(_attr(g, 'frame', 0) or 0), fps=int(_attr(g, 'fps', 8) or 8))
         stack.active = stack.clamp(g.active)
+        stack.normalize()        # older files: hooked FX become children of their layer
         return stack
     raw = legacy(img)
     return LayerStack.from_json(raw) if raw else None
@@ -231,6 +234,7 @@ def write(img, stack, resolve):
             _set_if(ref, 'fx_params', params_text(layer.params))
             _set_if(ref, 'expanded', bool(layer.expanded))
             _set_if(ref, 'passthrough', bool(layer.passthrough))
+            _set_if(ref, 'hooked', bool(layer.hooked))
             _set(ref, 'mask', resolve(layer.mask) if layer.mask else None)
             _write_frames(ref, layer, resolve)
         _set(g, 'active', int(stack.active))

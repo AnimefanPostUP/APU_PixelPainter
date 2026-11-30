@@ -24,7 +24,10 @@ Arrays are ``(h, w, 4)`` float32 (or a box of them); masks ``(h, w)`` in 0..1.
 * ``Part('GROUP', [parts], blend, opacity, mask, passthrough)``: its parts merged on their
   own (from transparent) and that blended over like a layer -- or, *pass through*, merged
   right onto what lies below, the change mixed in by opacity x mask (FX inside a pass
-  through group reach the layers below the group).
+  through group reach the layers below the group);
+* ``Part('HOOKED', (base part, [FX parts]), blend, opacity, mask)``: a layer with FX layers
+  of its own (its children): the layer's own pixels (a group: merged on its own) filtered
+  by them, then blended over with the layer's mode, opacity and mask.
 """
 
 from collections import namedtuple
@@ -138,6 +141,17 @@ def _composite_onto(out, parts, origin):
         elif part.kind == 'FX':
             fx_id, params = part.data
             out = apply_fx(out, fx_id, params, part.blend, part.opacity, part.mask, origin)
+        elif part.kind == 'HOOKED':
+            base, hooks = part.data
+            base = _as_part(base)
+            if base.kind == 'GROUP':
+                own = _composite_onto(np.zeros_like(out), base.data, origin)
+            else:
+                own = np.asarray(base.data, dtype=np.float32)
+            for hook in hooks:
+                fx_id, params = hook.data
+                own = apply_fx(own, fx_id, params, hook.blend, hook.opacity, hook.mask, origin)
+            out = blend_over(out, own, part.blend, part.opacity, part.mask)
         elif part.kind == 'GROUP':
             if part.passthrough:
                 out = _mix_by(out, _composite_onto(out, part.data, origin), part.opacity, part.mask)

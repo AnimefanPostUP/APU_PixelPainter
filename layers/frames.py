@@ -165,7 +165,7 @@ def duplicate_layer(target, index=None, frames=True):
     if not stack.can_add(count):
         set_warning(f"At most {ls.MAX_LAYERS} layers")
         return
-    if stack.layers[index].is_pixel:
+    if stack.layers[index].is_pixel and not stack.has_members(index):
         _duplicate(target, stack, index, frames)
     else:
         _duplicate_block(target, stack, index)
@@ -219,6 +219,11 @@ def _duplicate_block(target, stack, index):
                 return
             _mark_frames(layer)
             copies.append(layer)
+        by_old = {stack.layers[k].uid: copy for k, copy in zip(range(start, index + 1), copies)}
+        for k, copy in zip(range(start, index + 1), copies):      # children of a copied pixel layer
+            old_parent = stack.layers[k].parent
+            if k != index and old_parent in by_old:
+                copy.parent = by_old[old_parent].uid
         stack.layers[index + 1:index + 1] = copies
         stack.normalize()
         stack.active = stack.index_of(copies[-1].uid)

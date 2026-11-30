@@ -1,5 +1,12 @@
 """The Layers window's list: a row per layer (eye, padlock, the layer with its thumbnail, the
-mask chip), dragged to reorder, swept to toggle; scrolled with a bar beside it.
+mask chip, *...* -- the layer's menu), dragged to reorder, swept to toggle; scrolled with a
+bar beside it.
+
+FX layers have no lock: their padlock column is a button with their category's icon that
+opens the FX Settings window on them. Their rows are tinted in their category's color
+(``metrics.FX_TINTS``). FX layers can be children of a pixel layer (they filter only that
+layer): listed indented under it with a hook, the layer gets an arrow (tap: show / hide
+them) and "+N FX". Dragging an FX row onto the middle of a pixel layer's row puts it there.
 
 Groups list their layers below them, indented (``INDENT`` per level); a group's picture
 is its open / closed arrow and folder (tap: show / hide its layers), an FX layer's a
@@ -14,7 +21,10 @@ from ...kit.events import PRESS
 from ...kit.form import text_left
 from ...kit.theme import with_alpha
 from ..style import BUTTON_ROUND, CHECKER, PenButton, fmt_percent, pen_fill
-from ..icons.layers import icon_disclosure, icon_fx, icon_group, icon_padlock, icon_plus, icon_visible
+from ..icons.layers import (icon_disclosure, icon_fx_category, icon_group, icon_hook, icon_padlock,
+                            icon_visible)
+from ...kit.widget import _resolve
+from ..metrics import FX_TINTS, TINT_FX
 from ....model import blend_modes, layer_fx
 from ....model.text import fit
 
@@ -25,13 +35,22 @@ ROW_H = 32.0
 ROW_GAP = 3.0
 ICON_W = 24.0                 # eye / padlock
 CHIP_W = 30.0                 # the mask chip
+MORE_W = 22.0                 # the row's '...' (the layer's menu)
 SCROLL_W = 16.0               # the scrollbar right of the rows (wide enough to grab with a pen)
-ITEM_W = INNER - 2 * ICON_W - CHIP_W - SCROLL_W - 4 * ROW_GAP
+ITEM_W = INNER - 2 * ICON_W - CHIP_W - MORE_W - SCROLL_W - 5 * ROW_GAP
+FX_TINT_AMOUNT = 0.38         # how strongly an FX row takes its category's color
 MIN_THUMB = 28.0              # unscaled px: the scrollbar thumb is never shorter
 DRAG_THRESHOLD = 6.0          # unscaled px before a press on a row becomes a drag
 INDENT = 9.0                  # unscaled px per group level
 INTO_ZONE = 0.3               # the middle of a group's row (share of its height either way): drop into it
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
+
+
+def fx_tint(layer):
+    """The color of an FX layer's category (None for other layers)."""
+    if layer is None or not layer.is_fx:
+        return None
+    return FX_TINTS.get(layer_fx.category(layer.fx), TINT_FX)
 
 
 # ---------------------------------------------------------------------------
@@ -95,15 +114,30 @@ class LayerItem(Widget):
         return theme.px(ITEM_W), theme.px(ROW_H)
 
     def _depth(self):
+        """The indent level: the groups / the pixel layer the layer is in."""
         stack = self.menu.a.layer_stack()
         index = self.menu.slot_layer(self.slot)
-        return stack.depth(index) if stack is not None and index is not None else 0
+        if stack is None or index is None:
+            return 0
+        return stack.depth(index)
+
+    def _fx_owner(self):
+        """A pixel layer with FX layers of its own (its arrow folds them)."""
+        stack = self.menu.a.layer_stack()
+        index = self.menu.slot_layer(self.slot)
+        return (stack is not None and index is not None and stack.layers[index].is_pixel
+                and stack.has_members(index))
 
     def picture_rect(self, theme):
-        """Where the layer's picture is drawn (indented by its group level)."""
+        """Where the layer's picture is drawn (indented by its level; a layer with FX layers:
+        after its arrow)."""
         r, pad = self.rect, theme.px(4.0)
-        x0 = r.x0 + pad * 2.0 + theme.px(INDENT) * min(self._depth(), 4)
+        x0 = r.x0 + pad * 2.0 + theme.px(INDENT) * (min(self._depth(), 5) + (1 if self._fx_owner() else 0))
         return Rect(x0, r.y0 + pad, x0 + r.height - 2 * pad, r.y1 - pad)
+
+    def on_arrow(self, x, theme):
+        """``x`` taps the arrow of a layer with FX layers (left of its picture)."""
+        return self._fx_owner() and x < self.picture_rect(theme).x0
 
     def on_picture(self, x, y, theme):
         """``(x, y)`` taps the picture (with its margin up to the row's left edge)."""
@@ -149,6 +183,9 @@ class LayerItem(Widget):
             self.menu.drag = None
             press = self._press_at
             theme = self.menu.bar.overlay.theme
+            if press is not None and self.on_arrow(press[0], theme):
+                self.menu.a.layer_run('EXPAND', self.menu.slot_layer(self.slot))
+                return
             self.activate(on_picture=press is not None and self.on_picture(press[0], press[1], theme))
 
     def draw_self(self, dc):
@@ -161,7 +198,8 @@ class LayerItem(Widget):
         dragged = self.menu.drag is not None and self.menu.drag[0] == index
         alpha = dc.alpha * (0.45 if dragged else 1.0)
         radius = min(theme.px(BUTTON_ROUND), r.height * 0.5)
-        fill, t = pen_fill(dc, self)
+        tint = fx_tint(layer)
+        fill, t = pen_fill(dc, self, tint, tint_amount=FX_TINT_AMOUNT) if tint else pen_fill(dc, self)
         draw.rounded_rect(r, radius, with_alpha(fill, alpha), rim=theme.edge_for(fill, alpha))
         if self.is_selected:
             band = theme.px(3.0)
@@ -175,9 +213,16 @@ class LayerItem(Widget):
             icon_disclosure(layer.expanded)(dc, thumb.x0 + half * 0.45, thumb.cy, half * 1.4, alpha)
             icon_group(dc, thumb.cx + half * 0.3, thumb.cy, thumb.width * 0.95, alpha)
         elif layer.is_fx:
-            draw.rounded_rect(thumb, theme.px(3.0), with_alpha(theme.surface_pressed, 0.7 * alpha))
-            icon_fx(dc, thumb.cx, thumb.cy, thumb.width, alpha)
+            draw.rounded_rect(thumb, theme.px(3.0), with_alpha((*tint[:3], 1.0), 0.55 * alpha))
+            icon_fx_category(layer_fx.category(layer.fx))(dc, thumb.cx, thumb.cy, thumb.width, alpha)
+            stack = self.menu.a.layer_stack()
+            if stack is not None and stack.owner(index) is not None:      # on a layer: a hook
+                hook = theme.px(INDENT)
+                icon_hook(dc, thumb.x0 - hook * 0.6, thumb.cy, thumb.height * 0.7, alpha)
         else:
+            if self._fx_owner():
+                arrow = theme.px(INDENT)
+                icon_disclosure(layer.expanded)(dc, thumb.x0 - arrow * 0.55, thumb.cy, arrow * 1.6, alpha)
             draw_image(self.menu.a.layer_image(index), thumb)
         x = thumb.x1 + theme.px(6.0)
         size = theme.px(9.5)
@@ -189,6 +234,11 @@ class LayerItem(Widget):
             info = ("Pass Through" if layer.passthrough else "Group") + f"  {fmt_percent(layer.opacity)}"
         elif layer.is_fx:
             info = f"{layer_fx.summary(layer.fx, layer.params)}  {fmt_percent(layer.opacity)}"
+            stack = self.menu.a.layer_stack()
+            if stack is not None and stack.owner(index) is not None:
+                info += "  this layer only"
+        elif self._fx_owner():
+            info += f"  +{len(self.menu.a.layer_stack().members(index))} FX"
         if layer.animated:
             info += f"  {layer.anim_label()} anim"
         if layer.locked:
@@ -199,14 +249,17 @@ class LayerItem(Widget):
 
 class MaskChip(PenButton):
     """A row's mask: its thumbnail (tap: paint the mask / back to the layer, ringed while
-    painted); a faint '+' without a mask (tap: add one)."""
+    painted); empty without a mask (the row's *...* menu adds one)."""
 
     def __init__(self, menu, slot, **kwargs):
-        super().__init__("", layout='icon', size=(CHIP_W, ROW_H), **kwargs)
+        super().__init__("", layout='icon', size=(CHIP_W, ROW_H), enabled=self._has_mask, **kwargs)
         self.menu = menu
         self.slot = slot
         self.on_click = self._click
         self.selected_binding = self._editing
+
+    def _has_mask(self):
+        return bool(getattr(self.menu.a.layer(self.menu.slot_layer(self.slot)), 'has_mask', False))
 
     def _editing(self):
         index = self.menu.slot_layer(self.slot)
@@ -216,21 +269,18 @@ class MaskChip(PenButton):
     def _click(self):
         index = self.menu.slot_layer(self.slot)
         layer = self.menu.a.layer(index)
-        if layer is None:
+        if layer is None or not layer.has_mask:
             return
-        self.menu.a.layer_run('EDIT_MASK' if layer.has_mask else 'ADD_MASK', index)
+        self.menu.a.layer_run('EDIT_MASK', index)
 
     def draw_self(self, dc):
-        super().draw_self(dc)
         index = self.menu.slot_layer(self.slot)
         layer = self.menu.a.layer(index)
-        if layer is None:
-            return
+        if layer is None or not layer.has_mask:
+            return                       # no mask: an empty slot
+        super().draw_self(dc)
         theme = dc.theme
         r = self.rect
-        if not layer.has_mask:
-            icon_plus(dc, r.cx, r.cy, r.width * 0.6, dc.alpha * 0.5)
-            return
         pad = theme.px(4.0)
         side = min(r.width, r.height) - 2 * pad
         box = Rect.from_center(r.cx, r.cy, side, side)
@@ -246,7 +296,8 @@ class MaskChip(PenButton):
 class SweepToggle(PenButton):
     """A row's eye / padlock: a press toggles it; dragging up / down from there sets every
     toggle of that column the pointer passes over to the same state (show / hide, lock /
-    unlock several layers in one stroke)."""
+    unlock several layers in one stroke). An FX layer's padlock is its settings button: a
+    press opens the FX Settings window on it, a press while it is open there closes it."""
 
     draggable = True
 
@@ -255,9 +306,30 @@ class SweepToggle(PenButton):
         self.menu = menu
         self.slot = slot
         self.action = action
-        self.on_click = lambda: menu.a.layer_run(action, menu.slot_layer(slot))   # keyboard / confirm keys
+        self.on_click = self._click   # keyboard / confirm keys
+        if action == 'LOCK':          # an FX layer's button: pressed while its settings window is open
+            self.selected_binding = self._fx_shown
+
+    def _fx_button(self):
+        layer = self.menu.a.layer(self.menu.slot_layer(self.slot))
+        return self.action == 'LOCK' and getattr(layer, 'is_fx', False)
+
+    def _fx_shown(self):
+        return (self._fx_button() and self.menu.fx_settings_open()
+                and self.menu.slot_layer(self.slot) == self.menu.a.layer_active())
+
+    def _click(self):
+        index = self.menu.slot_layer(self.slot)
+        if self._fx_button():
+            self.menu.toggle_fx_settings(index)
+        else:
+            self.menu.a.layer_run(self.action, index)
 
     def drag_begin(self, x, y):
+        if self._fx_button():
+            self.menu.sweep = None
+            self.menu.toggle_fx_settings(self.menu.slot_layer(self.slot))
+            return
         self.menu.sweep_begin(self.action, self.slot)
 
     def drag_update(self, x, y):
@@ -267,6 +339,30 @@ class SweepToggle(PenButton):
         self.menu.sweep = None
 
 
+def _lock_or_fx(layer):
+    """The padlock -- an FX layer's settings button: its category's icon."""
+    padlock = icon_padlock(lambda: getattr(layer(), 'locked', False))
+
+    def paint(dc, x, y, size, alpha):
+        current = layer()
+        if getattr(current, 'is_fx', False):
+            icon_fx_category(layer_fx.category(current.fx))(dc, x, y, size, alpha)
+        else:
+            padlock(dc, x, y, size, alpha)
+    return paint
+
+
+class RowMenuButton(PenButton):
+    """A row's '...': the layer's menu (Add Mask, groups, hook, animation, export ...)."""
+
+    def __init__(self, menu, slot, **kwargs):
+        super().__init__("...", layout='row', size=(MORE_W, ROW_H), font_size=10.0, **kwargs)
+        self.menu = menu
+        self.slot = slot
+        self.on_click = lambda: menu.open_row_menu(slot, self)
+        self.selected_binding = lambda: menu.row_menu_open(slot)
+
+
 class LayerRow(Row):
     def __init__(self, menu, slot):
         a = menu.a
@@ -274,11 +370,12 @@ class LayerRow(Row):
         layer = lambda: a.layer(index())
         eye = SweepToggle(menu, slot, 'VISIBLE', icon_visible(lambda: getattr(layer(), 'visible', True)),
                           key=f'LAYERS_VISIBLE_{slot}')
-        lock = SweepToggle(menu, slot, 'LOCK', icon_padlock(lambda: getattr(layer(), 'locked', False)),
-                           key=f'LAYERS_LOCK_{slot}')
+        lock = SweepToggle(menu, slot, 'LOCK', _lock_or_fx(layer), key=f'LAYERS_LOCK_{slot}',
+                           tint=lambda: fx_tint(layer()))
         item = LayerItem(menu, slot, key=f'LAYERS_ROW_{slot}')
         chip = MaskChip(menu, slot, key=f'LAYERS_MASK_{slot}')
-        super().__init__([eye, lock, item, chip], gap=ROW_GAP, visible=lambda: index() is not None)
+        more = RowMenuButton(menu, slot, key=f'LAYERS_ROWMENU_{slot}')
+        super().__init__([eye, lock, item, chip, more], gap=ROW_GAP, visible=lambda: index() is not None)
         self.slot = slot
 
 
@@ -290,18 +387,21 @@ class LayerList(Column):
         self.menu = menu
         self.rows = rows
 
-    def drop_at(self, y):
+    def drop_at(self, y, src=None):
         """``(gap, into)`` at screen ``y``: the gap (0 = below the lowest layer) nearest to it
         -- below a row, below its whole block (a closed group's layers) -- or the group whose
-        row's middle it is on (``into``; else None)."""
+        row's middle it is on (``into``; else None). Dragging an FX layer (``src``), the middle
+        of a pixel layer's row puts it on that layer."""
         stack = self.menu.a.layer_stack()
+        moving = self.menu.a.layer(src) if src is not None else None
         last = None
         for row in self.rows:
             index = self.menu.slot_layer(row.slot)
             if index is None or not row.visible:
                 continue
             layer = self.menu.a.layer(index)
-            if layer is not None and layer.is_group and abs(y - row.rect.cy) <= row.rect.height * INTO_ZONE:
+            takes = layer is not None and (layer.is_group or (layer.is_pixel and getattr(moving, 'is_fx', False)))
+            if takes and index != src and abs(y - row.rect.cy) <= row.rect.height * INTO_ZONE:
                 return index + 1, index
             if y >= row.rect.cy:
                 return index + 1, None
