@@ -14,10 +14,24 @@ Where nothing is covered (``ao == 0``) the color below is kept, so the hidden RG
 transparent texels survives a round trip through the layers.
 
 Arrays are ``(h, w, 4)`` float32 (or a box of them); masks ``(h, w)`` in 0..1.
+
+**Groups and FX layers** (:func:`composite_parts`): a stack is a tree of parts --
+
+* ``Part('PIXEL', rgba, blend, opacity, mask)``: a layer's pixels, blended over (above);
+* ``Part('FX', (fx id, params), blend, opacity, mask)``: filters what lies below it in its
+  scope (``paint/layer_fx.py``); the filtered result is mixed in by the blend mode, then
+  by opacity x mask (where it is 0 nothing changes, alpha included);
+* ``Part('GROUP', [parts], blend, opacity, mask, passthrough)``: its parts merged on their
+  own (from transparent) and that blended over like a layer -- or, *pass through*, merged
+  right onto what lies below, the change mixed in by opacity x mask (FX inside a pass
+  through group reach the layers below the group).
 """
+
+from collections import namedtuple
 
 import numpy as np
 
+from . import layer_fx
 from .blending import blend_pixel_arrays
 
 _EPS = 1e-6
@@ -75,6 +89,73 @@ def composite(layers, base=None):
     for rgba, blend, opacity, mask in layers:
         out = blend_over(out, rgba, blend, opacity, mask)
     return out
+
+
+Part = namedtuple('Part', 'kind data blend opacity mask passthrough')
+Part.__new__.__defaults__ = (False,)
+
+
+def _as_part(item):
+    """A :class:`Part`, also from the plain ``(rgba, blend, opacity, mask)`` tuple."""
+    if isinstance(item, Part):
+        return item
+    rgba, blend, opacity, mask = item
+    return Part('PIXEL', rgba, blend, opacity, mask)
+
+
+def apply_fx(dst, fx_id, params, blend='MIX', opacity=1.0, mask=None, origin=(0, 0)):
+    """``dst`` with the FX ``fx_id`` applied (an FX layer over what lies below it)."""
+    dst = np.asarray(dst, dtype=np.float32)
+    res = layer_fx.apply(fx_id, dst, params, origin)
+    k = np.full(dst.shape[:2], float(opacity), dtype=np.float32)
+    if mask is not None:
+        k = k * np.asarray(mask, dtype=np.float32)
+    k = np.clip(k, 0.0, 1.0)[..., None]
+    rgb = res[..., :3]
+    if blend != 'MIX':
+        cb = dst[..., :3].reshape(-1, 3)
+        rgb = np.clip(blend_pixel_arrays(cb, rgb.reshape(-1, 3), blend, 1.0), 0.0, None).reshape(rgb.shape)
+    out = np.empty_like(dst)
+    out[..., :3] = dst[..., :3] + (rgb - dst[..., :3]) * k
+    out[..., 3:] = dst[..., 3:] + (res[..., 3:] - dst[..., 3:]) * k
+    return out
+
+
+def _mix_by(before, after, opacity, mask):
+    """``before`` -> ``after`` by opacity x mask (a pass through group's change)."""
+    k = np.full(before.shape[:2], float(opacity), dtype=np.float32)
+    if mask is not None:
+        k = k * np.asarray(mask, dtype=np.float32)
+    k = np.clip(k, 0.0, 1.0)[..., None]
+    return before + (after - before) * k
+
+
+def _composite_onto(out, parts, origin):
+    for item in parts:
+        part = _as_part(item)
+        if part.kind == 'PIXEL':
+            out = blend_over(out, part.data, part.blend, part.opacity, part.mask)
+        elif part.kind == 'FX':
+            fx_id, params = part.data
+            out = apply_fx(out, fx_id, params, part.blend, part.opacity, part.mask, origin)
+        elif part.kind == 'GROUP':
+            if part.passthrough:
+                out = _mix_by(out, _composite_onto(out, part.data, origin), part.opacity, part.mask)
+            else:
+                inner = _composite_onto(np.zeros_like(out), part.data, origin)
+                out = blend_over(out, inner, part.blend, part.opacity, part.mask)
+    return out
+
+
+def composite_parts(parts, shape, origin=(0, 0)):
+    """Merge the tree ``parts`` (bottom to top, hidden ones left out) into an ``shape``
+    ``(h, w, 4)`` array at ``origin`` ``(y0, x0)`` of the texture. Under transparent texels
+    the lowest pixel layer's RGB is kept (as :func:`composite` does)."""
+    parts = [_as_part(p) for p in parts]
+    out = np.zeros(shape, dtype=np.float32)
+    if parts and parts[0].kind == 'PIXEL':
+        out[..., :3] = np.asarray(parts[0].data, dtype=np.float32)[..., :3]
+    return _composite_onto(out, parts, origin)
 
 
 def bake_layer(rgba, opacity=1.0, mask=None):

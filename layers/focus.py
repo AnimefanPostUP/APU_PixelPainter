@@ -68,6 +68,10 @@ def focus_layer(target, index=None):
         return
     index = stack.active if index is None or not 0 <= index < len(stack) else index
     layer = stack.layers[index]
+    if not layer.is_pixel:
+        select_layer(target, index)
+        set_status(f"'{layer.name}' is {'a group' if layer.is_group else 'an FX layer'}: it has no image of its own")
+        return
     img = find_image(stack.shown_uid(layer))
     if img is None:
         set_error(f"The image of '{layer.name}' is missing")

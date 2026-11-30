@@ -60,7 +60,8 @@ class FakeRef(SimpleNamespace):
 
     def __init__(self):
         super().__init__(uid="", name="", image=None, opacity=1.0, blend='MIX', visible=True, locked=False,
-                         mask_uid="", mask=None, mask_enabled=True, tiles=0, frames=FakeFrameRefs())
+                         mask_uid="", mask=None, mask_enabled=True, tiles=0, frames=FakeFrameRefs(),
+                         kind='PIXEL', parent="", fx="", fx_params="", expanded=True, passthrough=False)
 
 
 class FakeRefs(list):
@@ -1406,6 +1407,127 @@ class LayerServiceTest(unittest.TestCase):
         base.pack = broken
         self.service._on_save_pre()
         self.assertIn("NOT", self.service.STATUS['text'])
+
+
+    # ---- groups and FX layers ---------------------------------------------------------
+
+    def _stack(self):
+        return self.service.peek(self.tex)
+
+    def test_fx_layer_filters_the_layers_below(self):
+        self.service.enable(self.tex)
+        self.service.run(self.tex, 'FX_INVERT')
+        stack = self._stack()
+        self.assertEqual(stack.active_layer.kind, 'FX')
+        np.testing.assert_allclose(self.tex.view()[..., :3], 1.0 - self.original[..., :3], atol=1e-5)
+        self.assertIs(self.target_paint_image(), self.tex)            # nothing to paint
+        self.assertIn("FX layer", self.service.block_reason(self.tex))
+        self.service.set_property(self.tex, stack.active, 'visible', False)
+        np.testing.assert_allclose(self.tex.view(), self.original, atol=1e-5)
+
+    def test_fx_settings_merge_and_survive_storage(self):
+        self.service.enable(self.tex)
+        self.service.run(self.tex, 'FX_POSTERIZE')
+        index = self._stack().active
+        self.service.set_fx_param(self.tex, index, 'levels', 2)
+        layer = self._stack().layers[index]
+        self.assertEqual(layer.fx_params()['levels'], 2)
+        np.testing.assert_allclose(self.tex.view()[..., :3], np.round(self.original[..., :3]), atol=1e-5)
+        self.service.set_fx_param(self.tex, index, 'levels', 999)     # clamped
+        self.assertEqual(self._stack().layers[index].fx_params()['levels'], 32)
+
+    def test_fx_mask_limits_the_filter(self):
+        self.service.enable(self.tex)
+        self.service.run(self.tex, 'FX_INVERT')
+        self.service.add_mask(self.tex)
+        mask = self.target_paint_image()                                # an FX layer paints its mask
+        self.assertIsNot(mask, self.tex)
+        self.paint(mask, 0, 0, (0.0, 0.0, 0.0, 1.0))
+        view = self.tex.view()
+        np.testing.assert_allclose(view[0, 0], self.original[0, 0], atol=1e-5)
+        np.testing.assert_allclose(view[1, 1, :3], 1.0 - self.original[1, 1, :3], atol=1e-5)
+
+    def test_group_with_layers_and_mask(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 1, 1, (1.0, 0.0, 0.0, 1.0))
+        self.service.run(self.tex, 'GROUP')
+        stack = self._stack()
+        group = stack.active
+        self.assertTrue(stack.active_layer.is_group)
+        self.assertEqual(stack.layers[group - 1].parent, stack.active_layer.uid)
+        np.testing.assert_allclose(self.tex.view()[1, 1], (1.0, 0.0, 0.0, 1.0), atol=1e-5)
+        self.service.run(self.tex, 'ADD_MASK')
+        self.paint(self.target_paint_image(), 1, 1, (0.0, 0.0, 0.0, 1.0))   # the group mask hides it
+        np.testing.assert_allclose(self.tex.view()[1, 1], self.original[1, 1], atol=1e-5)
+        self.service.run(self.tex, 'VISIBLE', group)
+        self.service.select_layer(self.tex, group - 1)
+        self.assertIn("hidden", self.service.block_reason(self.target_paint_image()))
+
+    def test_stroke_box_merge_matches_a_whole_merge_with_a_blur(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        layer = self.target_paint_image()
+        self.service.run(self.tex, 'FX_BLUR')
+        self.service.select_layer(self.tex, 1)
+        self.paint(layer, 1, 1, (1.0, 0.0, 0.0, 1.0))                   # a box merge
+        boxed = self.tex.view().copy()
+        self.service.refresh(self.tex)                                  # the whole texture
+        np.testing.assert_allclose(boxed, self.tex.view(), atol=1e-5)
+
+    def test_merge_fx_down_bakes_it(self):
+        self.service.enable(self.tex)
+        self.service.run(self.tex, 'FX_INVERT')
+        self.service.run(self.tex, 'MERGE_DOWN')
+        stack = self._stack()
+        self.assertEqual(len(stack), 1)
+        base = self.service.find_image(stack.layers[0].uid)
+        np.testing.assert_allclose(base.view()[..., :3], 1.0 - self.original[..., :3], atol=1e-5)
+
+    def test_merge_group_ungroup_delete_duplicate(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.paint(self.target_paint_image(), 0, 0, (0.0, 1.0, 0.0, 1.0))
+        self.service.run(self.tex, 'GROUP')
+        self.service.run(self.tex, 'DUPLICATE')
+        self.assertEqual(len(self._stack()), 5)                         # BG, layer + group, copies
+        self.assertTrue(self._stack().active_layer.is_group)
+        self.service.run(self.tex, 'DELETE')                            # the copy, with its layer
+        self.assertEqual(len(self._stack()), 3)
+        before = self.tex.view().copy()
+        self.service.run(self.tex, 'MERGE_GROUP')
+        stack = self._stack()
+        self.assertEqual(len(stack), 2)
+        self.assertTrue(stack.active_layer.is_pixel)
+        np.testing.assert_allclose(self.tex.view(), before, atol=1e-5)
+        self.service.run(self.tex, 'GROUP')
+        self.service.run(self.tex, 'UNGROUP')
+        self.assertEqual([l.kind for l in self._stack().layers], ['PIXEL', 'PIXEL'])
+
+    def test_merge_visible_with_a_group_at_the_bottom(self):
+        self.service.enable(self.tex)
+        self.service.select_layer(self.tex, 0)
+        self.service.run(self.tex, 'GROUP')
+        self.service.run(self.tex, 'FX_INVERT')
+        before = self.tex.view().copy()
+        self.service.run(self.tex, 'FLATTEN')
+        stack = self._stack()
+        self.assertEqual(len(stack), 1)
+        self.assertTrue(stack.layers[0].is_pixel)
+        np.testing.assert_allclose(self.tex.view(), before, atol=1e-5)
+
+    def test_up_down_and_drop_move_blocks(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        self.service.run(self.tex, 'GROUP')
+        self.service.select_layer(self.tex, 0)
+        self.service.run(self.tex, 'UP')                                # into the group
+        stack = self._stack()
+        self.assertEqual(stack.layers[0].parent, stack.layers[2].uid)
+        self.service.drop_layer(self.tex, 0, 3)                         # out, to the top
+        stack = self._stack()
+        self.assertEqual(stack.layers[2].parent, "")
+        self.assertEqual(stack.layers[2].name, "Background")
 
 
 if __name__ == '__main__':

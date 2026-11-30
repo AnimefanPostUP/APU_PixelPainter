@@ -1,11 +1,11 @@
 """Texture layer operations on a composite (``target``; ``index`` = position in the
-stack, 0 = bottom): layers, masks, merging.
+stack, 0 = bottom): layers, groups, FX layers, masks, merging.
 """
 
 import bpy
 import numpy as np
 
-from ..model import layer_stack as ls
+from ..model import layer_fx, layer_stack as ls
 from ..model.layer_stack import Layer, LayerStack, OWNER_KEY
 from ..paint import layer_composite as lc
 from ..utils import pixel_io
@@ -219,22 +219,26 @@ def add_layer_from_image(target, src):
 
 
 def delete_layer(target, index=None):
+    """Delete the layer -- a group with every layer in it."""
     stack = load(target)
     if stack is None:
         return
-    if len(stack) <= 1:
-        set_warning("The last layer cannot be deleted (Apply removes the layers)")
-        return
     index = stack.active if index is None else index
+    if not 0 <= index < len(stack):
+        return
+    layer = stack.layers[index]
     with _Op():
-        layer = stack.remove(index)
-        if layer is None:
+        removed = stack.remove_block(index)
+        if removed is None:
+            set_warning("The last layer cannot be deleted (Apply removes the layers)")
             return
-        for uid in (*layer.frame_uids(), layer.mask):
-            if uid:
-                _orphan(uid)
-        _commit(target, stack, "Delete Layer")
-    set_status(f"Deleted '{layer.name}'")
+        for gone in removed:
+            for uid in (*gone.frame_uids(), gone.mask):
+                if uid:
+                    _orphan(uid)
+        _commit(target, stack, "Delete Group" if layer.is_group else "Delete Layer")
+    inner = len(removed) - 1
+    set_status(f"Deleted '{layer.name}'" + (f" with its {inner} layer(s)" if inner else ""))
 
 
 def move_layer(target, src, dst):
@@ -243,6 +247,212 @@ def move_layer(target, src, dst):
         return
     with _Op():
         _commit(target, stack, "Move Layer", pixels_changed=False)
+
+
+def step_layer(target, index, direction):
+    """Move Up / Down: past the neighbour, into an open group next to it, out of the group
+    at its end (a group moves with its layers)."""
+    stack = load(target)
+    if stack is None or not stack.step(index, direction):
+        return
+    with _Op():
+        _commit(target, stack, "Move Layer", pixels_changed=False)
+
+
+def drop_layer(target, src, gap, into=None):
+    """The Layers window's drag & drop: the layer (a group: with its layers) into ``gap`` --
+    0 = below the lowest layer -- or as the top layer ``into`` a group."""
+    stack = load(target)
+    if stack is None or not stack.move_to(src, gap, into):
+        return
+    with _Op():
+        _commit(target, stack, "Move Layer", pixels_changed=False)
+
+
+# ---- groups ---------------------------------------------------------------------------------
+
+def _group_name(stack):
+    n = sum(1 for layer in stack.layers if layer.is_group) + 1
+    return stack.unique_name(f"Group {n}")
+
+
+def add_group(target):
+    """A new empty group above the active layer (in its group)."""
+    stack = load(target)
+    if stack is None:
+        stack = enable(target)
+        stack = load(target) if stack is not None else None
+    if stack is None or not _editable(target):
+        return
+    if not stack.can_add():
+        set_warning(f"At most {ls.MAX_LAYERS} layers")
+        return
+    name = _group_name(stack)
+    with _Op():
+        stack.insert(Layer(uid=ls.new_uid(), name=name, kind='GROUP', passthrough=True))
+        _commit(target, stack, "Add Group", pixels_changed=False)
+    set_status(f"Added the group '{name}': drag layers into it")
+
+
+def group_layer(target, index=None):
+    """Put the layer (a group: with its layers) into a new group in its place."""
+    stack = load(target)
+    if stack is None:
+        return
+    if not stack.can_add():
+        set_warning(f"At most {ls.MAX_LAYERS} layers")
+        return
+    index = stack.active if index is None else index
+    layer = stack.layers[index]
+    name = _group_name(stack)
+    with _Op():
+        if not stack.group(index, Layer(uid=ls.new_uid(), name=name, kind='GROUP', passthrough=True)):
+            set_warning(f"Groups nest at most {ls.MAX_DEPTH} deep")
+            return
+        _commit(target, stack, "Group Layer", pixels_changed=False)
+    set_status(f"'{layer.name}' is in the new group '{name}'")
+
+
+def ungroup(target, index=None):
+    """Remove the group; its layers stay where they are (its mask, mode and opacity go)."""
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    layer = stack.layers[index]
+    if not layer.is_group:
+        set_warning(f"'{layer.name}' is not a group")
+        return
+    with _Op():
+        stack.ungroup(index)
+        if layer.mask:
+            _orphan(layer.mask)
+        _commit(target, stack, "Ungroup")
+    set_status(f"Ungrouped '{layer.name}'")
+
+
+def toggle_expanded(target, index=None):
+    """Show / hide a group's layers in the lists (no undo step, nothing merged)."""
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    layer = stack.layers[index]
+    if not layer.is_group:
+        return
+    layer.expanded = not layer.expanded
+    if not layer.expanded and stack.is_inside(stack.active, index):
+        stack.active = index                   # the active layer folded away: the group
+        stack.edit_mask = False
+    _store(target, stack)
+
+
+def group_pixels(target, stack, index):
+    """``(h, w, 4)``: the layers of the group ``index`` merged on their own (its mode,
+    opacity and mask not applied); None when an image is missing (the status says so)."""
+    from .core import _cache_for, _parts
+    invalidate()
+    cache, _built = _cache_for(target, peek(target))
+    if cache.missing:
+        set_error("A layer image is missing: Refresh first")
+        return None
+    w, h = target.size
+    parts = _parts(stack, cache, None, stack.layers[index].uid)
+    return lc.composite_parts(parts, (h, w, 4)) if parts else np.zeros((h, w, 4), dtype=np.float32)
+
+
+def merge_group(target, index=None):
+    """The group becomes one pixel layer: its layers merged on their own, its mode, opacity
+    and mask kept."""
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    group = stack.layers[index]
+    if not group.is_group:
+        set_warning(f"'{group.name}' is not a group")
+        return
+    if stack.locked_by(index) is not None:
+        set_warning(f"'{group.name}' is locked")
+        return
+    if any(stack.layers[i].animated for i in stack.block(index)):
+        set_warning("A group with animated layers is not merged (it would lose frames)")
+        return
+    pixels = group_pixels(target, stack, index)
+    if pixels is None:
+        return
+    with _Op():
+        img = _new_image(target, stack, _image_name(target, group.name), pixels=pixels)
+        start = stack.block_start(index)
+        merged = Layer(uid=uid_of(img), name=group.name, opacity=group.opacity, blend=group.blend,
+                       visible=group.visible, mask=group.mask, mask_enabled=group.mask_enabled,
+                       parent=group.parent)
+        removed = stack.layers[start:index + 1]
+        stack.layers[start:index + 1] = [merged]
+        for gone in removed:
+            for uid in (*gone.frame_uids(), gone.mask if gone is not group else ""):
+                if uid:
+                    _orphan(uid)
+        stack.normalize()
+        stack.active = stack.index_of(merged.uid)
+        stack.edit_mask = False
+        _commit(target, stack, "Merge Group")
+    note = " (Pass Through: merged on its own)" if group.passthrough else ""
+    set_status(f"Merged the group '{group.name}' into one layer{note}")
+
+
+# ---- FX layers ------------------------------------------------------------------------------
+
+def add_fx(target, fx_id):
+    """A new FX layer above the active layer (in its group)."""
+    if layer_fx.get(fx_id) is None:
+        set_warning(f"Unknown filter '{fx_id}'")
+        return
+    stack = load(target)
+    if stack is None:
+        stack = enable(target)
+        stack = load(target) if stack is not None else None
+    if stack is None or not _editable(target):
+        return
+    if not stack.can_add():
+        set_warning(f"At most {ls.MAX_LAYERS} layers")
+        return
+    name = stack.unique_name(layer_fx.label(fx_id))
+    with _Op():
+        stack.insert(Layer(uid=ls.new_uid(), name=name, kind='FX', fx=fx_id,
+                           params=layer_fx.storable(layer_fx.defaults(fx_id))))
+        _commit(target, stack, "Add FX Layer", pixels_changed=False)
+    set_status(f"Added the FX layer '{name}': it changes the layers below it")
+
+
+def set_fx_param(target, index, key, value, push=True, later=False):
+    """Change a setting of the FX layer ``index`` and merge again. ``push=False``: no undo
+    step yet (a dragged slider: :func:`flush_pending_undo` once it is let go)."""
+    stack = load(target)
+    if stack is None or not 0 <= index < len(stack):
+        return
+    layer = stack.layers[index]
+    fx = layer_fx.get(layer.fx) if layer.is_fx else None
+    param = fx.param(key) if fx is not None else None
+    if param is None:
+        return
+    if stack.locked_by(index) is not None:
+        set_warning(f"Layer '{layer.name}' is locked")
+        return
+    value = layer_fx.clean_value(param, value)
+    current = layer.fx_params()
+    if current.get(key) == value:
+        return
+    current[key] = value
+    layer.params = layer_fx.storable(current)
+    message = f"FX {param.label}"
+    with _Op():
+        if push:
+            _commit(target, stack, message, later=later, pixels_changed=False)
+        else:
+            _store(target, stack)
+            remerge(target)
+            _later['message'] = message
 
 
 def select_layer(target, index, edit_mask=None):
@@ -397,6 +607,9 @@ def apply_mask(target, index=None):
         return
     index = stack.active if index is None else index
     layer = stack.layers[index]
+    if not layer.is_pixel:
+        set_warning("Only a pixel layer bakes its mask (a group / FX layer keeps it)")
+        return
     img, mask_img = find_image(layer.uid), find_image(layer.mask)
     if img is None or mask_img is None:
         return
@@ -454,9 +667,18 @@ def merge_down(target, index=None):
     index = stack.active if index is None else index
     lower_index = stack.merge_down_target(index)
     if lower_index is None:
-        set_warning("Nothing below to merge into")
+        set_warning("Nothing below in the same group to merge into")
         return
     upper, lower = stack.layers[index], stack.layers[lower_index]
+    if upper.is_group:
+        set_warning("Merge the group into one layer first (Merge Group)")
+        return
+    if not lower.is_pixel:
+        set_warning(f"'{lower.name}' is {'a group' if lower.is_group else 'an FX layer'}: nothing to merge into")
+        return
+    if stack.locked_by(lower_index) is not None:
+        set_warning(f"Layer '{lower.name}' is locked")
+        return
     if upper.animated or lower.animated:
         set_warning("Animated layers are not merged down (it would lose frames): copy the frame as a "
                     "layer, or make the layer still first")
@@ -469,7 +691,7 @@ def merge_down(target, index=None):
         return
     w, h = target.size
     lower_img = find_image(lower.uid)
-    upper_px = _layer_pixels(upper, w, h, baked=False)
+    upper_px = _layer_pixels(upper, w, h, baked=False) if upper.is_pixel else np.zeros((h, w, 4), np.float32)
     base = _layer_pixels(lower, w, h)
     if lower_img is None or upper_px is None or base is None:
         set_error("A layer image is missing")
@@ -480,7 +702,10 @@ def merge_down(target, index=None):
         if mask_img is not None:
             upper_mask = lc.mask_values(pixel_io.read(mask_img).reshape(h, w, 4))
     with _Op():
-        merged = lc.blend_over(base, upper_px, upper.blend, upper.opacity, upper_mask)
+        if upper.is_fx:     # the filter baked into the layer below
+            merged = lc.apply_fx(base, upper.fx, upper.params, upper.blend, upper.opacity, upper_mask)
+        else:
+            merged = lc.blend_over(base, upper_px, upper.blend, upper.opacity, upper_mask)
         _write_history(lower_img, merged, "Merge Down")
         if lower.mask:
             _orphan(lower.mask)
@@ -493,40 +718,58 @@ def merge_down(target, index=None):
 
 
 def merge_visible(target, discard_hidden=False):
-    """Merge the visible layers into the lowest visible one (Flatten: also drop the hidden
-    ones, leaving one layer)."""
+    """Merge the visible layers -- groups with everything in them, FX layers -- into one
+    pixel layer in the place of the lowest visible one (that layer itself when it is a
+    pixel layer). Flatten: also drop the hidden ones, leaving one layer."""
     stack = load(target)
     if stack is None:
         return
-    visible = [i for i, layer in enumerate(stack.layers) if layer.visible]
+    visible = [i for i, layer in enumerate(stack.layers) if layer.visible and not layer.parent]
     if not visible:
         set_warning("No visible layer")
         return
-    keep = stack.layers[visible[0]]
-    keep_img = find_image(keep.uid)
-    if keep_img is None:
-        set_error("A layer image is missing")
-        return
-    if keep.locked:
-        set_warning(f"Layer '{keep.name}' is locked")
-        return
+    first = stack.layers[visible[0]]
+    keep = first if first.is_pixel else None
+    keep_img = None
+    if keep is not None:
+        keep_img = find_image(keep.uid)
+        if keep_img is None:
+            set_error("A layer image is missing")
+            return
+        if keep.locked:
+            set_warning(f"Layer '{keep.name}' is locked")
+            return
     merged = merged_pixels(target)
     if merged is None:
         return            # a layer's image is missing: merging would lose it
     with _Op():
-        _write_history(keep_img, merged, "Merge Layers")
-        if keep.mask:
-            _orphan(keep.mask)
-        keep.mask, keep.opacity, keep.blend = "", 1.0, 'MIX'
-        for uid in keep.frames:           # the merged frame is all that is left of an animation
-            _orphan(uid)
-        keep.frames, keep.tiles = [], 0
+        if keep is None:  # the lowest visible is a group / FX layer: a new layer in its place
+            name = stack.unique_name("Merged")
+            keep_img = _new_image(target, stack, _image_name(target, name), pixels=merged)
+            keep = Layer(uid=uid_of(keep_img), name=name)
+            stack.layers.insert(stack.block_start(visible[0]), keep)
+        else:
+            _write_history(keep_img, merged, "Merge Layers")
+            if keep.mask:
+                _orphan(keep.mask)
+            keep.mask, keep.opacity, keep.blend = "", 1.0, 'MIX'
+            for uid in keep.frames:           # the merged frame is all that is left of an animation
+                _orphan(uid)
+            keep.frames, keep.tiles = [], 0
         for i in reversed(range(len(stack.layers))):
+            if i >= len(stack.layers):
+                continue
             layer = stack.layers[i]
-            if layer is keep:
+            if layer is keep or layer.parent:
                 continue
             if layer.visible or discard_hidden:
-                _drop(stack, i)
+                start = stack.block_start(i)
+                for gone in stack.layers[start:i + 1]:
+                    for uid in (*gone.frame_uids(), gone.mask):
+                        if uid:
+                            _orphan(uid)
+                del stack.layers[start:i + 1]
+        stack.normalize()
         stack.active = stack.index_of(keep.uid)
         stack.edit_mask = False
         _commit(target, stack, "Flatten Layers" if discard_hidden else "Merge Visible")

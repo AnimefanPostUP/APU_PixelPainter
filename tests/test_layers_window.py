@@ -72,6 +72,28 @@ class FakeActions:
         self.calls.append(('MOVE', src, dst))
         self.stack.move(src, dst)
 
+    def layer_drop(self, src, gap, into=None):
+        self.calls.append(('DROP', src, gap, into))
+        self.stack.move_to(src, gap, into)
+
+    def layer_fx_value(self, key):
+        layer = self.stack.active_layer if self.stack else None
+        return layer.fx_params().get(key) if layer is not None and layer.is_fx else None
+
+    def set_layer_fx_value(self, key, value, push=True):
+        self.calls.append(('FX_VALUE', key, value, push))
+        layer = self.stack.active_layer
+        layer.params = dict(layer.fx_params(), **{key: value})
+
+    def end_layer_fx_value(self):
+        self.calls.append(('FX_END',))
+
+    def layer_fx_brush_color(self, key):
+        self.calls.append(('FX_BRUSH', key))
+
+    def layer_fx_use_palette(self, key='palette'):
+        self.calls.append(('FX_PALETTE', key))
+
     def set_layer_opacity(self, value):
         self.calls.append(('OPACITY', value))
 
@@ -138,8 +160,8 @@ def build(count):
 class LayersWindowTest(unittest.TestCase):
     def test_popups_start_hidden(self):
         menu, _actions, _ = build(2)
-        self.assertEqual(len(menu.flyouts), 6)
-        self.assertEqual([f.visible for f in menu.flyouts], [False] * 6)
+        self.assertEqual(len(menu.flyouts), 7)
+        self.assertEqual([f.visible for f in menu.flyouts], [False] * 7)
 
     def test_without_layers_shows_enable(self):
         menu, actions, (w, h) = build(0)
@@ -210,9 +232,9 @@ class LayersWindowTest(unittest.TestCase):
         x, y = item.rect.cx, item.rect.cy
         item.drag_begin(x, y)
         item.drag_update(x, top.rect.y1 + 2.0)          # above the top row
-        self.assertEqual(menu.drag, (0, 4))
+        self.assertEqual(menu.drag, (0, 4, None))
         item.drag_end(x, top.rect.y1 + 2.0)
-        self.assertEqual(actions.calls[-1], ('MOVE', 0, 3))
+        self.assertEqual(actions.calls[-1], ('DROP', 0, 4, None))
         self.assertIsNone(menu.drag)
         self.assertEqual(actions.stack.layers[3].name, "Layer 0")
 
@@ -306,6 +328,18 @@ class LayersWindowTest(unittest.TestCase):
         actions.stack.active_layer.mask = "m"
         self.assertFalse(mask.is_enabled)                        # the layer has a mask already
 
+    def test_new_group_and_fx_popup(self):
+        menu, actions, _ = build(2)
+        menu.content.find('LAYERS_ADD').activate()
+        menu.add_flyout.find('LAYERS_NEW_GROUP').activate()
+        self.assertEqual(actions.calls[-1], ('ADD_GROUP', None))
+        menu.content.find('LAYERS_ADD').activate()
+        menu.add_flyout.find('LAYERS_NEW_FX').activate()
+        self.assertIs(menu.bar.flyout, menu.fx_flyout)
+        menu.fx_flyout.find('LAYERS_FX_QUANTIZE').activate()
+        self.assertEqual(actions.calls[-1], ('FX_QUANTIZE', None))
+        self.assertIsNone(menu.bar.flyout)
+
     def test_image_popup(self):
         menu, actions, _ = build(1)
         actions.images = [types.SimpleNamespace(name=f"Img {i}", size=(8, 8)) for i in range(win.IMAGE_ROWS + 2)]
@@ -332,6 +366,69 @@ class LayersWindowTest(unittest.TestCase):
         lines, label = menu.bar.confirmed[-1]
         self.assertEqual(label, "Delete")
         self.assertIn("Layer 1", lines[0])
+
+
+class GroupsAndFxWindowTest(unittest.TestCase):
+    def build_tree(self):
+        """bottom -> top: Layer 0, [Layer 2, Layer 1] in Group, FX (active)."""
+        menu, actions, size = build(3)
+        stack = actions.stack
+        stack.group(2, ls.Layer(uid="g", name="Group", kind='GROUP'))
+        stack.move_to(stack.index_of("l1"), 0, into=stack.index_of("g"))
+        stack.insert(ls.Layer(uid="fx", name="Blur", kind='FX', fx='BLUR'), len(stack))
+        stack.select(stack.index_of("fx"))
+        menu.content.arrange(kit.Rect.from_size(0.0, 0.0, *menu.content.measure(kit.Theme())), kit.Theme())
+        return menu, actions
+
+    def test_rows_follow_the_tree_and_fold(self):
+        menu, actions = self.build_tree()
+        stack = actions.stack
+        self.assertEqual([stack.layers[menu.slot_layer(k)].name for k in range(5)],
+                         ["Blur", "Group", "Layer 1", "Layer 2", "Layer 0"])
+        stack.layers[stack.index_of("g")].expanded = False
+        self.assertEqual(menu.row_count(), 3)
+        self.assertEqual(menu.slot_layer(2), stack.index_of("l0"))
+
+    def test_picture_of_a_group_folds_it(self):
+        menu, actions = self.build_tree()
+        item = menu.rows[1].children[2]
+        item.activate(on_picture=True)
+        self.assertEqual(actions.calls[-1], ('EXPAND', actions.stack.index_of("g")))
+
+    def test_fx_settings_show_for_the_active_fx(self):
+        menu, actions = self.build_tree()
+        self.assertTrue(menu.fx_settings.group.visible)
+        slider = menu.content.find('LAYERS_FXP_BLUR_RADIUS')
+        self.assertTrue(slider.visible)
+        self.assertFalse(menu.content.find('LAYERS_FXP_HSL_HUE').parent.visible)
+        self.assertTrue(slider.parent.visible)
+        r = slider.rect
+        slider.drag_begin(r.x1 - 1.0, r.cy)
+        slider.drag_end(r.x1 - 1.0, r.cy)
+        self.assertEqual(actions.calls[-2][:2], ('FX_VALUE', 'radius'))
+        self.assertEqual(actions.calls[-2][2], 8)
+        self.assertEqual(actions.calls[-1], ('FX_END',))
+        actions.stack.select(actions.stack.index_of("g"))
+        self.assertFalse(menu.fx_settings.group.visible)
+        self.assertTrue(menu.content.find('LAYERS_PASSTHROUGH').visible)
+
+    def test_drop_onto_a_group_goes_into_it(self):
+        menu, actions = self.build_tree()
+        group_row = menu.rows[1]
+        item = menu.rows[4].children[2]                   # Layer 0
+        item.drag_begin(item.rect.cx, item.rect.cy)
+        item.drag_update(item.rect.cx, group_row.rect.cy)
+        self.assertEqual(menu.drag[2], actions.stack.index_of("g"))
+        item.drag_end(item.rect.cx, group_row.rect.cy)
+        stack = actions.stack
+        self.assertEqual(stack.layers[stack.index_of("l0")].parent, "g")
+
+    def test_up_down_enabled_by_the_tree(self):
+        menu, actions = self.build_tree()
+        self.assertFalse(menu.content.find('LAYERS_UP').is_enabled)      # the top layer
+        self.assertTrue(menu.content.find('LAYERS_DOWN').is_enabled)
+        actions.stack.select(actions.stack.index_of("l2"))
+        self.assertFalse(menu.content.find('LAYERS_MERGE_DOWN').is_enabled)   # its group's bottom
 
 
 if __name__ == '__main__':

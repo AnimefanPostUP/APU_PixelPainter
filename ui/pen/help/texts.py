@@ -561,8 +561,29 @@ LAYERS = {
                       "go above it.", "The texture keeps showing (and saving) the merged result. "
                                       "A protected (linked) texture asks first, then uses a local "
                                       "copy of it with layers instead."),
-    'LAYERS_ADD': ("New", "Opens a popup: a new Pixel Layer, a Mask Layer on the active layer, or an "
-                          "existing image as a layer."),
+    'LAYERS_ADD': ("New", "Opens a popup: a new Pixel Layer, a Group, an FX Layer, a Mask Layer on the active "
+                          "layer, or an existing image as a layer."),
+    'LAYERS_NEW_GROUP': ("Group", "Adds an empty group above the active layer.",
+                         "Drag layers into it (onto the middle of its row), or use Layer > Put into a New Group. "
+                         "A group's mode, opacity and mask apply to all its layers."),
+    'LAYERS_NEW_FX': ("FX Layer", "Opens the list of filters: an FX layer changes the layers below it "
+                                  "(in its group) without changing their pixels.",
+                      "Its opacity, mode and mask set where and how much it shows. Hide it to compare, "
+                      "Merge Down bakes it into the layer below."),
+    'LAYERS_FX_*': ("FX Layer", "Adds this filter as an FX layer above the active layer.",
+                    "Adjust: color changes per pixel (Hue / Saturation, Levels, Posterize, Quantize to a "
+                    "palette, ...). Filter: looks at neighbouring pixels (Blur, Outline, Drop Shadow, ...)."),
+    'LAYERS_FXP_*': ("FX Setting", "A setting of the active FX layer: the texture updates while you change it.",
+                     "A color: tap to take the brush color. Quantize: Use Active Palette takes the palette's "
+                     "colors."),
+    'LAYERS_GROUP': ("Put into a New Group", "The active layer (a group with its layers) goes into a new group."),
+    'LAYERS_PASSTHROUGH': ("Pass Through",
+                           "On (new groups): the group's layers merge right onto the layers below it, so FX layers in the group "
+                           "change those too. Off: the group is merged on its own first.",
+                           "Either way the group's mask and opacity limit it."),
+    'LAYERS_UNGROUP': ("Ungroup", "Removes the group; its layers stay where they are (its mask goes)."),
+    'LAYERS_MERGE_GROUP': ("Merge Group", "The group becomes one pixel layer with what its layers show.",
+                           "Its mode, opacity and mask stay on the new layer."),
     'LAYERS_NEW_IMAGE': ("Image as Layer", "Lists the project's images: tap one to add a copy of it as a "
                                            "new layer.", "Images of the texture's size come first, the ones open in an editor "
                                                          "first; other sizes are scaled (nearest neighbour). "
@@ -597,8 +618,11 @@ LAYERS = {
                       "It is not a layer: save it with Image > Save As."),
     'LAYERS_OPEN_ANIMATION': ("Animation Window", "Opens the Animation window: play the animated layers, choose "
                                                   "the frame shown."),
-    'LAYERS_UP': ("Move Up", "Moves the active layer one step up."),
-    'LAYERS_DOWN': ("Move Down", "Moves the active layer one step down."),
+    'LAYERS_UP': ("Move Up", "Moves the active layer one step up.",
+                  "Next to an open group it goes into it; at the top of its group it leaves it. A group moves "
+                  "with its layers."),
+    'LAYERS_DOWN': ("Move Down", "Moves the active layer one step down.",
+                    "Next to an open group it goes into it; at the bottom of its group it leaves it."),
     'LAYERS_MERGE_DOWN': ("Merge Down",
                           "Merges the active layer into the one below (its mode, opacity and mask applied)."),
     'LAYERS_DELETE': ("Delete Layer", "Deletes the active layer (asks first; undoable)."),
@@ -616,8 +640,10 @@ LAYERS = {
                          "Press and drag up / down across other eyes: they all show / hide alike."),
     'LAYERS_LOCK_*': ("Lock", "Locks the layer's pixels: nothing paints on it.",
                       "Press and drag up / down across other padlocks: they all lock / unlock alike."),
-    'LAYERS_ROW_*': ("Layer", "Tap to paint on this layer.",
-                     "Drag it up or down to change the order: a line shows where it lands."),
+    'LAYERS_ROW_*': ("Layer", "Tap to paint on this layer (a group / FX layer: its mask).",
+                     "Drag it up or down to change the order: a line shows where it lands -- in the group of the "
+                     "layer below the line. Drop it on the middle of a group's row to put it into that group. "
+                     "A group's arrow shows / hides its layers."),
     'LAYERS_MASK_*': ("Layer Mask",
                       "Tap to paint the mask (black hides, white shows); tap again to paint the layer.",
                       "Without a mask: tap to add one."),

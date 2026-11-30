@@ -2,8 +2,9 @@
 texture (``layers/service.py``).
 
 * Without layers: *Enable Layers* (the texture's pixels become the Background layer).
-* Top: New (a popup: *Pixel Layer* -- a new empty layer --, *Mask Layer* -- a mask on the
-  active layer -- or *Image...* -- a project image as a new layer: a list with thumbnails,
+* Top: New (a popup: *Pixel Layer* -- a new empty layer --, *Group* -- an empty group --,
+  *FX Layer...* -- a filter of what lies below it, ``layer_fx.py`` --, *Mask Layer* -- a
+  mask on the active layer -- or *Image...* -- a project image as a new layer: a list with thumbnails,
   ``IMAGE_ROWS`` at a time: the texture's size first, the open ones first, no hidden '.'
   images; other sizes are scaled to the texture by nearest neighbour), Duplicate, Up / Down, Merge Down, Delete (asks first); the active layer's
   name (tap to rename) with its *Layer* button (a popup: Still / 2x2 / 3x3 / 4x4 / 5x5 / 6x6 / 8x8 --
@@ -20,7 +21,12 @@ texture (``layers/service.py``).
   setting *Show Layer Image* on, a tap on its picture also shows the layer's own image in
   the Image Editor, tapped again the texture) and its
   mask chip (tap: paint the mask / back to the layer; without a mask: add one).
+* Groups (``layer_list.py``): their layers listed below them, indented; the arrow / folder
+  shows / hides them; Up / Down and dragging move a group with its layers, into and out of
+  groups. While a group is active: Pass Through, Ungroup, Merge (into one pixel layer).
+* FX layers: while one is active, its settings (``layer_fx.py``).
 * Mask (only while the active layer has one): Edit, Use (on / off), Invert, Apply (into the layer's alpha), Delete.
+  A group's mask hides the whole group; an FX layer's mask limits its filter.
 * Title plate: the log button (``ui/pen/windows/log.py``, channel ``layers``): every
   message of the status line, with a dot -- orange blink on a warning, red on an error.
 * Bottom: the status line (the last message, also why a stroke did not paint: a locked /
@@ -31,14 +37,15 @@ texture (``layers/service.py``).
 
 from ...kit import MENU, Column, Grid, Label, Rect, Row, Slider, TextBlock, TextField
 from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, fmt_percent
-from ..icons.layers import (icon_check, icon_duplicate, icon_image, icon_mask, icon_merge_down, icon_move,
-                            icon_trash, paint_layers)
+from ..icons.layers import (icon_check, icon_duplicate, icon_fx, icon_group, icon_image, icon_mask,
+                            icon_merge_down, icon_move, icon_trash, paint_layers)
 from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
 from ..icons.animation import icon_sheet, paint_animation
 from ....model import blend_modes
 from ....model.layer_stack import TILE_CHOICES
 from ....model.text import fit
 from .parts import Pager
+from .layer_fx import FxSettings, build_fx_flyout
 from .layer_list import (INNER, PAGE_WIDTH, ROW_GAP, ROW_H, TEXT_COLOR, LayerList, LayerRow, LayerScrollArea,
                          LayerScrollBar, draw_image)
 
@@ -94,11 +101,10 @@ class LayersMenu:
         tools = Row([
             self._add_button(),
             self._duplicate_button(),
-            button("", 'LAYERS_UP', 'UP', icon_move(1), width=40.0,
-                   enabled=lambda: a.layer_active() < a.layer_count() - 1),
-            button("", 'LAYERS_DOWN', 'DOWN', icon_move(-1), width=40.0, enabled=lambda: a.layer_active() > 0),
+            button("", 'LAYERS_UP', 'UP', icon_move(1), width=40.0, enabled=lambda: self._can_step(1)),
+            button("", 'LAYERS_DOWN', 'DOWN', icon_move(-1), width=40.0, enabled=lambda: self._can_step(-1)),
             button("", 'LAYERS_MERGE_DOWN', 'MERGE_DOWN', icon_merge_down, width=40.0,
-                   enabled=lambda: a.layer_active() > 0),
+                   enabled=self._can_merge_down),
             button("", 'LAYERS_DELETE', self.delete, icon_trash, width=40.0, danger=True,
                    enabled=lambda: a.layer_count() > 1),
         ], gap=4.0)
@@ -128,7 +134,7 @@ class LayersMenu:
         scroll = LayerScrollArea(self, [self.list, self.scrollbar], gap=ROW_GAP, align='top')
         self.stack_group = stack_group = PlainGroup(
                                  lambda: f"Layers of {fit(a.layer_texture_name(), 26)}"
-                                         + (f"  ({self._page_text()})" if a.layer_count() > self.rows_shown() else ""),
+                                         + (f"  ({self._page_text()})" if self.row_count() > self.rows_shown() else ""),
                                  Column([tools, props, scroll], gap=6.0), painter=paint_layers,
                                  width=PAGE_WIDTH)
 
@@ -146,7 +152,18 @@ class LayersMenu:
         mask_group = Column([PlainGroup("Mask (black hides, white shows)", mask_on, width=PAGE_WIDTH)],
                                  visible=has_mask)
 
-        on = Column([stack_group, mask_group], gap=8.0, visible=has)
+        # ---- the active group / FX layer ----
+        is_group = lambda: bool(getattr(active(), 'is_group', False))
+        w3 = (INNER - 2 * 4.0) / 3.0
+        group_group = PlainGroup("Group", Row([
+            button("Pass Through", 'LAYERS_PASSTHROUGH', 'PASSTHROUGH', width=w3,
+                   selected=lambda: bool(getattr(active(), 'passthrough', False))),
+            button("Ungroup", 'LAYERS_UNGROUP', 'UNGROUP', width=w3),
+            button("Merge", 'LAYERS_MERGE_GROUP', 'MERGE_GROUP', width=w3),
+        ], gap=4.0), painter=icon_group, width=PAGE_WIDTH, visible=is_group)
+        self.fx_settings = FxSettings(self)
+
+        on = Column([stack_group, group_group, self.fx_settings.group, mask_group], gap=8.0, visible=has)
         # ---- bottom: status, More (Merge Visible / Flatten / Apply) bottom right ----
         status = TextBlock(lambda: [fit(a.layer_status(), 44)], size=9.0, width=PAGE_WIDTH - 58.0)
         more = self._opener("More", 'LAYERS_MORE', lambda: self.more_flyout, None, 52.0, enabled=has)
@@ -157,14 +174,16 @@ class LayersMenu:
         self.more_flyout = self._build_more_flyout()
         self.layer_flyout = self._build_layer_flyout()
         self.duplicate_flyout = self._build_duplicate_flyout()
+        self.fx_flyout = build_fx_flyout(self)
         self.flyouts = (self.blend_flyout, self.add_flyout, self.image_flyout, self.more_flyout,
-                        self.layer_flyout, self.duplicate_flyout)
+                        self.layer_flyout, self.duplicate_flyout, self.fx_flyout)
         for flyout in self.flyouts:     # popups: hidden until their button opens them
             flyout.visible = False
 
     def _add_button(self):
         self.add_button = self._opener("New", 'LAYERS_ADD', lambda: self.add_flyout, None, 44.0,
-                                       selected=lambda: self.bar.flyout in (self.add_flyout, self.image_flyout))
+                                       selected=lambda: self.bar.flyout in (self.add_flyout, self.image_flyout,
+                                                                            self.fx_flyout))
         return self.add_button
 
     def _opener(self, label, key, flyout, painter, width, **kwargs):
@@ -177,7 +196,25 @@ class LayersMenu:
         opener.on_click = lambda: self.bar.toggle_flyout(flyout(), opener)
         return opener
 
+    # ---- moving ----------------------------------------------------------------------
+
+    def _can_step(self, direction):
+        stack = self.a.layer_stack()
+        return stack is not None and stack.step_target(stack.active, direction) is not None
+
+    def _can_merge_down(self):
+        stack = self.a.layer_stack()
+        return stack is not None and stack.merge_down_target() is not None
+
     # ---- slots / paging --------------------------------------------------------------
+
+    def _rows(self):
+        """The layers listed, top first (``LayerStack.rows``: closed groups' layers left out)."""
+        stack = self.a.layer_stack()
+        return stack.rows() if stack is not None else []
+
+    def row_count(self):
+        return len(self._rows())
 
     def _offset(self):
         try:
@@ -187,7 +224,7 @@ class LayersMenu:
         return max(0, min(self._max_offset(), value))
 
     def _max_offset(self):
-        return max(0, self.a.layer_count() - self.rows_shown())
+        return max(0, self.row_count() - self.rows_shown())
 
     def rows_shown(self):
         """How many rows the list shows at most (the window's bottom bar sets it)."""
@@ -205,15 +242,15 @@ class LayersMenu:
 
     def length_enabled(self):
         """Only while there are more layers than the fewest rows (else nothing changes)."""
-        return self.a.layer_stack() is not None and self.a.layer_count() > MIN_ROWS
+        return self.a.layer_stack() is not None and self.row_count() > MIN_ROWS
 
     def length_begin(self):
-        self._length_start = min(self.rows_shown(), max(MIN_ROWS, self.a.layer_count()))
+        self._length_start = min(self.rows_shown(), max(MIN_ROWS, self.row_count()))
 
     def length_drag(self, dy, theme):
         step = max(1.0, theme.px(ROW_H + ROW_GAP))
         rows = self._length_start + int(round(-dy / step))
-        rows = max(MIN_ROWS, min(ROWS_LIMIT, max(MIN_ROWS, self.a.layer_count()), rows))
+        rows = max(MIN_ROWS, min(ROWS_LIMIT, max(MIN_ROWS, self.row_count()), rows))
         self.a.set_state('pen_layers_rows', rows)
 
     def length_end(self, cancelled):
@@ -227,15 +264,15 @@ class LayersMenu:
         self.a.set_state('pen_layers_scroll', max(0, min(self._max_offset(), int(offset))))
 
     def _page_text(self):
-        n = self.a.layer_count()
-        top = n - self._offset()
-        return f"{max(1, top - self.rows_shown() + 1)}-{top} of {n}"
+        n = self.row_count()
+        first = self._offset() + 1
+        return f"{first}-{min(n, first + self.rows_shown() - 1)} of {n}"
 
     def slot_layer(self, slot):
         """Index of the layer shown in row ``slot`` (0 = the top row), or None."""
-        n = self.a.layer_count()
-        index = n - 1 - (self._offset() + slot)
-        return index if 0 <= index < n and slot < self.rows_shown() else None
+        rows = self._rows()
+        k = self._offset() + slot
+        return rows[k] if 0 <= k < len(rows) and slot < self.rows_shown() else None
 
     # ---- eye / padlock sweeps -----------------------------------------------------------
 
@@ -276,17 +313,17 @@ class LayersMenu:
         if src is None:
             self.drag = None
             return
-        self.drag = (src, self.list.gap_at(y))
+        self.drag = (src, *self.list.drop_at(y))
 
     def drop(self):
+        """Drop the dragged row: into the gap (the group of the layer below it) or into a group."""
         drag, self.drag = self.drag, None
         stack = self.a.layer_stack()
         if drag is None or stack is None:
             return
-        src, gap = drag
-        dst = stack.drop_index(src, gap)
-        if dst != src:
-            self.a.layer_move(src, dst)
+        src, gap, into = drag
+        if stack.drop_changes(src, gap, into):
+            self.a.layer_drop(src, gap, into)
 
     # ---- confirmations ---------------------------------------------------------------
 
@@ -305,8 +342,13 @@ class LayersMenu:
         layer = self.a.layer(self.a.layer_active())
         if layer is None:
             return
-        self.bar.confirm([f"Delete the layer '{fit(layer.name, 24)}'?", "Undo brings it back."],
-                         lambda: self.a.layer_run('DELETE'), "Delete")
+        stack = self.a.layer_stack()
+        inner = len(stack.block(stack.active)) - 1 if stack is not None and layer.is_group else 0
+        what = "group" if layer.is_group else ("FX layer" if layer.is_fx else "layer")
+        lines = [f"Delete the {what} '{fit(layer.name, 24)}'?"]
+        if inner:
+            lines.append(f"Its {inner} layer(s) go with it.")
+        self.bar.confirm(lines + ["Undo brings it back."], lambda: self.a.layer_run('DELETE'), "Delete")
 
     def flatten(self):
         hidden = sum(1 for layer in self.a.layer_stack().layers if not layer.visible) if self.a.layer_stack() else 0
@@ -339,8 +381,13 @@ class LayersMenu:
         """'+': a new empty layer, or a mask on the active layer."""
         a = self.a
         no_mask = lambda: not getattr(a.layer(a.layer_active()), 'has_mask', True)
+        def open_fx():
+            self.bar.toggle_flyout(self.fx_flyout, self.add_button)
+
         return self._popup("New", [
             self._entry("Pixel Layer", 'LAYERS_NEW_PIXEL', paint_layers, lambda: a.layer_run('ADD')),
+            self._entry("Group", 'LAYERS_NEW_GROUP', icon_group, lambda: a.layer_run('ADD_GROUP')),
+            self._entry("FX Layer...", 'LAYERS_NEW_FX', icon_fx, open_fx),
             self._entry("Mask Layer", 'LAYERS_NEW_MASK', icon_mask, lambda: a.layer_run('ADD_MASK'),
                         enabled=no_mask),
             self._entry("Image...", 'LAYERS_NEW_IMAGE', icon_image, self.open_images),
@@ -463,13 +510,15 @@ class LayersMenu:
             self.bar.close_flyout()
             self.bar.open_window('animation')
 
+        is_pixel = lambda: bool(getattr(self._active_layer(), 'is_pixel', False))
         entries = [
-            Label("Animation (N x N tiles)", size=9.0),
-            grid,
+            self._entry("Put into a New Group", 'LAYERS_GROUP', icon_group, lambda: self.a.layer_run('GROUP')),
+            Column([Label("Animation (N x N tiles)", size=9.0), grid], gap=4.0, visible=is_pixel),
             self._entry("Copy Frame as Layer", 'LAYERS_COPY_FRAME', paint_layers,
                         lambda: self.a.layer_run('COPY_FRAME'), enabled=animated),
             self._entry(export_label, 'LAYERS_EXPORT', icon_sheet(lambda: self._tiles() or 2),
-                        lambda: self.a.layer_run('EXPORT')),
+                        lambda: self.a.layer_run('EXPORT'),
+                        enabled=lambda: not getattr(self._active_layer(), 'is_fx', False)),
             self._entry("Animation Window", 'LAYERS_OPEN_ANIMATION', paint_animation, open_animation),
         ]
         return self._popup("Layer", entries)

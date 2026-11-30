@@ -8,7 +8,9 @@ UI's Layers window calls the service directly).
 * ``PIXELPAINTER_UL_layers``: the N-panel's layer list -- the texture's property group
   ``Image.pixel_painter_stack`` itself (``layers/properties.py``), top layer first; below
   it the active layer's own properties, its image / mask references and IDs. Changes
-  made there go through the service's ``on_user_*`` callbacks.
+  made there go through the service's ``on_user_*`` callbacks. Groups list their layers
+  indented below them (the arrow folds them); a group shows *Pass Through*, an FX layer
+  its filter (its settings are edited in the pen menu's Layers window).
 """
 
 import bpy
@@ -17,7 +19,7 @@ from bpy.types import Operator, UIList
 
 from ...layers import service as layers
 from ...layers import storage
-from ...model import blend_modes
+from ...model import blend_modes, layer_fx
 from ...utils import blender_utils
 
 _DESCRIPTIONS = {a: d for a, _l, d in layers.ACTIONS}
@@ -101,7 +103,22 @@ def _set_blend(_self, value):
         layers.set_property(target, stack.active, 'blend', _BLEND_IDS[value], "Layer Blend Mode")
 
 
+def _get_add_fx(_self):
+    return 0
+
+
+def _set_add_fx(_self, value):
+    ids = layer_fx.ids()
+    if 0 <= value < len(ids):
+        target = shown_target(bpy.context)
+        layers.run(target, f'FX_{ids[value]}')
+        blender_utils.redraw_editors(bpy.context)
+
+
 _PROPS = {
+    'pixel_painter_layer_add_fx': lambda: EnumProperty(
+        name="Add FX Layer", description="Add an FX layer above the active layer",
+        items=[(fx.id, fx.label, fx.description) for fx in layer_fx.CATALOG], get=_get_add_fx, set=_set_add_fx),
     'pixel_painter_layer_opacity': lambda: FloatProperty(
         name="Opacity", description="Opacity of the active layer", min=0.0, max=1.0, subtype='FACTOR',
         get=_get_opacity, set=_set_opacity),
@@ -134,8 +151,19 @@ class PIXELPAINTER_UL_layers(UIList):
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_property, index=0, flt_flag=0):
         row = layout.row(align=True)
-        missing = item.image is None
-        row.prop(item, "name", text="", emboss=False, icon='ERROR' if missing else 'IMAGE_RGB_ALPHA')
+        for _ in range(_depth(data.layers, item)):
+            row.label(text="", icon='BLANK1')
+        kind = getattr(item, 'kind', 'PIXEL')
+        if kind == 'GROUP':
+            op = row.operator(PixelPainterLayerOperator.bl_idname, text="", emboss=False,
+                              icon='DISCLOSURE_TRI_DOWN' if item.expanded else 'DISCLOSURE_TRI_RIGHT')
+            op.action, op.index = 'EXPAND', index
+            row.prop(item, "name", text="", emboss=False, icon='FILE_FOLDER')
+        elif kind == 'FX':
+            row.prop(item, "name", text="", emboss=False, icon='SHADERFX')
+        else:
+            missing = item.image is None
+            row.prop(item, "name", text="", emboss=False, icon='ERROR' if missing else 'IMAGE_RGB_ALPHA')
         if item.mask is not None or item.mask_uid:
             row.prop(item, "mask_enabled", text="", emboss=False,
                      icon='MOD_MASK' if item.mask_enabled else 'GHOST_DISABLED')
@@ -143,8 +171,29 @@ class PIXELPAINTER_UL_layers(UIList):
         row.prop(item, "locked", text="", emboss=False, icon='LOCKED' if item.locked else 'UNLOCKED')
 
     def filter_items(self, context, data, propname):
-        n = len(getattr(data, propname))
-        return [self.bitflag_filter_item] * n, [n - 1 - i for i in range(n)]
+        refs = getattr(data, propname)
+        n = len(refs)
+        by_uid = {r.uid: r for r in refs if getattr(r, 'kind', 'PIXEL') == 'GROUP'}
+        flags = []
+        for ref in refs:            # members of folded groups: left out
+            shown, p, seen = True, getattr(ref, 'parent', ""), set()
+            while p and p in by_uid and p not in seen:
+                seen.add(p)
+                shown = shown and by_uid[p].expanded
+                p = by_uid[p].parent
+            flags.append(self.bitflag_filter_item if shown else 0)
+        return flags, [n - 1 - i for i in range(n)]
+
+
+def _depth(refs, item):
+    """How many groups ``item`` (a layer of the property group) is in."""
+    by_uid = {r.uid: r for r in refs if getattr(r, 'kind', 'PIXEL') == 'GROUP'}
+    depth, p, seen = 0, getattr(item, 'parent', ""), set()
+    while p and p in by_uid and p not in seen:
+        seen.add(p)
+        depth += 1
+        p = by_uid[p].parent
+    return depth
 
 
 def _draw_references(box, target, group):
@@ -156,6 +205,24 @@ def _draw_references(box, target, group):
     col = box.column(align=True)
     col.prop(ref, "blend", text="Mode")
     col.prop(ref, "opacity", slider=True)
+    kind = getattr(ref, 'kind', 'PIXEL')
+    if kind != 'PIXEL':
+        col = box.column(align=True)
+        if kind == 'GROUP':
+            col.prop(ref, "passthrough")
+            row = col.row(align=True)
+            op = PixelPainterLayerOperator.bl_idname
+            row.operator(op, text="Ungroup").action = 'UNGROUP'
+            row.operator(op, text="Merge Group").action = 'MERGE_GROUP'
+        else:
+            col.label(text=f"FX: {layer_fx.label(ref.fx)}", icon='SHADERFX')
+            col.label(text="Its settings: pen menu > Layers")
+        if ref.mask is not None or ref.mask_uid:
+            col.prop(ref, "mask", text="Mask")
+        sub = box.column(align=True)
+        sub.enabled = False
+        sub.label(text=f"Layer ID: {ref.uid or '-'}" + (f"   Mask ID: {ref.mask_uid}" if ref.mask_uid else ""))
+        return
     col = box.column(align=True)
     row = col.row(align=True)
     row.prop(ref, "image", text="Image")
@@ -235,9 +302,12 @@ def draw_layers_section(context, layout):
         row.prop(wm, "pixel_painter_layer_blend", text="")
         row.prop(wm, "pixel_painter_layer_opacity", text="Opacity", slider=True)
     row = box.row(align=True)
-    for action, icon in (('ADD', 'ADD'), ('DUPLICATE', 'DUPLICATE'), ('DELETE', 'REMOVE'),
-                         ('UP', 'TRIA_UP'), ('DOWN', 'TRIA_DOWN')):
+    for action, icon in (('ADD', 'ADD'), ('ADD_GROUP', 'NEWFOLDER'), ('GROUP', 'FILE_FOLDER'),
+                         ('DUPLICATE', 'DUPLICATE'), ('DELETE', 'REMOVE'), ('UP', 'TRIA_UP'), ('DOWN', 'TRIA_DOWN')):
         row.operator(op, text="", icon=icon).action = action
+    fx_row = box.row(align=True)
+    fx_row.label(text="Add FX:")
+    fx_row.prop_menu_enum(context.window_manager, "pixel_painter_layer_add_fx", text="Filter", icon='SHADERFX')
     row = box.row(align=True)
     row.operator(op, text="Merge Down").action = 'MERGE_DOWN'
     row.operator(op, text="Merge Visible").action = 'MERGE_VISIBLE'
@@ -255,7 +325,8 @@ def draw_layers_section(context, layout):
         row.operator(op, text="", icon='ARROW_LEFTRIGHT').action = 'INVERT_MASK'
         row.operator(op, text="", icon='CHECKMARK').action = 'APPLY_MASK'
         row.operator(op, text="", icon='X').action = 'DELETE_MASK'
-    _draw_animation(box, stack, layer, op)
+    if layer.is_pixel:
+        _draw_animation(box, stack, layer, op)
     box.prop(context.window_manager, "pixel_painter_layers_show_image")
     box.operator(op, text="Refresh / Repair IDs", icon='FILE_REFRESH').action = 'REFRESH'
     if layers.STATUS['text']:

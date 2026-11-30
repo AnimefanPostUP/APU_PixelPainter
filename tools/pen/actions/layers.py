@@ -180,6 +180,60 @@ class LayerActions:
             layers.set_error(f"Blend preview failed: {exc}")
         self._c().redraw()
 
+    def layer_drop(self, src, gap, into=None):
+        """Drag & drop of a row: into ``gap`` (0 = below the lowest layer) or ``into`` a group."""
+        layers.drop_layer(self.layer_target(), src, gap, into)
+        self._layers_changed()
+
+    # ---- FX layers ---------------------------------------------------------------------
+
+    def layer_fx_value(self, key):
+        """A setting of the active FX layer (None: no FX layer / no such setting)."""
+        stack = self.layer_stack()
+        layer = stack.active_layer if stack is not None else None
+        if layer is None or not layer.is_fx:
+            return None
+        return layer.fx_params().get(key)
+
+    def set_layer_fx_value(self, key, value, push=True):
+        """Change a setting of the active FX layer (``push=False``: a dragged slider, its undo
+        step comes with :meth:`end_layer_fx_value`)."""
+        target, stack = self.layer_target(), self.layer_stack()
+        if stack is None:
+            return
+        try:
+            layers.set_fx_param(target, stack.active, key, value, push=push)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            layers.set_error(f"FX change failed: {exc}")
+        self._c().redraw()
+
+    def end_layer_fx_value(self):
+        layers.flush_pending_undo()
+
+    def layer_fx_brush_color(self, key):
+        """The FX color setting ``key`` takes the brush (primary) color."""
+        ctx = self._c()
+        try:
+            rgb = tuple(ctx.settings.get_brush_rgb(ctx.context))[:3]
+        except Exception:
+            return
+        self.set_layer_fx_value(key, rgb)
+
+    def layer_fx_use_palette(self, key='palette'):
+        """The FX palette setting ``key`` takes the active palette's colors."""
+        try:
+            palette = self.active_palette()
+        except Exception:
+            palette = None
+        colors = [c for c in (palette or {}).get('colors', ()) if c is not None]
+        if not colors:
+            layers.set_warning("The active palette is empty")
+            return
+        self.set_layer_fx_value(key, colors)
+        layers.set_status(f"Quantize uses {len(colors)} colors of '{palette.get('name', 'Palette')}'")
+
     def layer_rename(self, text):
         target, stack = self.layer_target(), self.layer_stack()
         if stack is not None:

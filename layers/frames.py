@@ -53,6 +53,10 @@ def set_animation(target, index, tiles):
     if stack is None or not 0 <= index < len(stack):
         return
     layer = stack.layers[index]
+    if not layer.is_pixel:
+        set_warning(f"'{layer.name}' is {'a group' if layer.is_group else 'an FX layer'}: only pixel "
+                    f"layers are animated")
+        return
     if layer.locked:
         set_warning(f"Layer '{layer.name}' is locked")
         return
@@ -150,12 +154,78 @@ def copy_frame(target, index=None):
 
 def duplicate_layer(target, index=None, frames=True):
     """A copy of the layer above it; of an animated layer with every frame (``frames``),
-    else only the frame shown now, as a still layer."""
+    else only the frame shown now, as a still layer. A group: with copies of its layers."""
     stack = load(target)
-    if stack is None or not stack.can_add():
+    if stack is None:
         return
     index = stack.active if index is None else index
-    _duplicate(target, stack, index, frames)
+    if not 0 <= index < len(stack):
+        return
+    count = len(stack.block(index))
+    if not stack.can_add(count):
+        set_warning(f"At most {ls.MAX_LAYERS} layers")
+        return
+    if stack.layers[index].is_pixel:
+        _duplicate(target, stack, index, frames)
+    else:
+        _duplicate_block(target, stack, index)
+
+
+def _copy_one(target, stack, src, name, parent, uid=None):
+    """A copy of ``src`` named ``name`` in the group ``parent`` (new images for its frames
+    and mask; ``uid``: a group / FX layer's new uid), or None when an image is missing."""
+    layer = Layer(uid=uid or ls.new_uid(), name=name, opacity=src.opacity, blend=src.blend, visible=src.visible,
+                  locked=src.locked, mask_enabled=src.mask_enabled, kind=src.kind, parent=parent, fx=src.fx,
+                  params=dict(src.params), expanded=src.expanded, passthrough=src.passthrough)
+    if src.is_pixel:
+        new_uids = []
+        for k, uid in enumerate(src.frame_uids()):
+            img = find_image(uid)
+            if img is None:
+                return None
+            copy = _new_image(target, stack, _frame_name(target, name, k), pixels=pixel_io.read(img))
+            new_uids.append(uid_of(copy))
+        layer.uid = new_uids[0]
+        if len(new_uids) > 1:
+            layer.frames, layer.tiles = new_uids[1:], src.tiles
+    mask_img = find_image(src.mask) if src.mask else None
+    if mask_img is not None:
+        m = _new_image(target, stack, _image_name(target, name, True), pixels=pixel_io.read(mask_img),
+                       fill=(1.0, 1.0, 1.0, 1.0))
+        layer.mask = uid_of(m)
+    return layer
+
+
+def _duplicate_block(target, stack, index):
+    """A copy of the group / FX layer ``index`` (a group with copies of all its layers) above it."""
+    src = stack.layers[index]
+    start = stack.block_start(index)
+    with _Op():
+        uids = {stack.layers[k].uid: ls.new_uid() for k in range(start, index + 1)
+                if stack.layers[k].is_group}           # old group uid -> its copy's
+        copies = []
+        names = {layer.name for layer in stack.layers}
+        for k in range(start, index + 1):
+            old = stack.layers[k]
+            base = f"{old.name} copy"
+            name, n = base, 2
+            while name in names:
+                name, n = f"{base} {n}", n + 1
+            names.add(name)
+            parent = uids.get(old.parent, old.parent) if k != index else src.parent
+            layer = _copy_one(target, stack, old, name, parent, uids.get(old.uid))
+            if layer is None:
+                set_error(f"The image of '{old.name}' is missing")
+                return
+            _mark_frames(layer)
+            copies.append(layer)
+        stack.layers[index + 1:index + 1] = copies
+        stack.normalize()
+        stack.active = stack.index_of(copies[-1].uid)
+        stack.edit_mask = False
+        _commit(target, stack, "Duplicate Group" if src.is_group else "Duplicate Layer")
+    inner = len(copies) - 1
+    set_status(f"Duplicated '{src.name}'" + (f" with its {inner} layer(s)" if inner else ""))
 
 
 def _duplicate(target, stack, index, frames):
@@ -174,7 +244,7 @@ def _duplicate(target, stack, index, frames):
             copy = _new_image(target, stack, _frame_name(target, name, k), pixels=pixel_io.read(img))
             new_uids.append(uid_of(copy))
         layer = Layer(uid=new_uids[0], name=name, opacity=src.opacity, blend=src.blend,
-                      visible=src.visible, mask_enabled=src.mask_enabled)
+                      visible=src.visible, mask_enabled=src.mask_enabled, parent=src.parent)
         if len(new_uids) > 1:
             layer.frames, layer.tiles = new_uids[1:], src.tiles
         mask_img = find_image(src.mask) if src.mask else None
@@ -211,6 +281,15 @@ def export_layer(target, index=None):
     index = stack.active if index is None or not 0 <= index < len(stack) else index
     layer = stack.layers[index]
     w, h = target.size
+    if layer.is_fx:
+        set_warning(f"'{layer.name}' is an FX layer: it has no pixels to export")
+        return None
+    if layer.is_group:
+        from .operations import group_pixels
+        pixels = group_pixels(target, stack, index)
+        if pixels is None:
+            return None
+        return _new_export(target, layer, pixels, w, h, "export")
     frames = []
     for uid in layer.frame_uids():
         img = find_image(uid)
@@ -222,6 +301,10 @@ def export_layer(target, index=None):
         pixels, (ew, eh), what = sheet_pixels(frames, layer.tiles, w, h), (w * layer.tiles, h * layer.tiles), "sheet"
     else:
         pixels, (ew, eh), what = frames[0], (w, h), "export"
+    return _new_export(target, layer, pixels, ew, eh, what)
+
+
+def _new_export(target, layer, pixels, ew, eh, what):
     out = bpy.data.images.new(f"{target.name}.{layer.name}.{what}", ew, eh, alpha=True,
                               float_buffer=bool(target.is_float))
     try:

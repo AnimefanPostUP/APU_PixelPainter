@@ -15,6 +15,10 @@
             mask     -> the mask's image (None: no mask)
             tiles    N of an N x N tiled animation (0: still)
             frames[] frames 1 .. N x N - 1: uid, image -> the frame's image
+            kind     'PIXEL' / 'GROUP' / 'FX' (groups and FX layers: no image)
+            parent   the uid of the group the layer is in ("": the top level)
+            fx, fx_params   FX layers: the filter's id, its settings (JSON)
+            expanded, passthrough   groups: listed open, merged onto the layers below
         frame, fps   the animation frame shown, the playback speed
 
 The image references make the layers ordinary Blender data: appending / linking the
@@ -32,6 +36,9 @@ No ``bpy`` import: when the property group is not registered (the tests' fake ``
 has no RNA) :func:`write` keeps the JSON property, so everything works either way.
 """
 
+import json
+
+from ..model import layer_fx
 from ..model.layer_stack import STACK_KEY, UID_KEY, Layer, LayerStack
 
 ATTR = "pixel_painter_stack"
@@ -120,7 +127,10 @@ def read(img):
             layers.append(Layer.from_dict({
                 'uid': uid, 'name': ref.name, 'opacity': ref.opacity, 'blend': ref.blend,
                 'visible': ref.visible, 'locked': ref.locked, 'mask': mask_uid,
-                'mask_enabled': ref.mask_enabled, 'tiles': _attr(ref, 'tiles', 0), 'frames': frames}))
+                'mask_enabled': ref.mask_enabled, 'tiles': _attr(ref, 'tiles', 0), 'frames': frames,
+                'kind': _attr(ref, 'kind', 'PIXEL'), 'parent': _attr(ref, 'parent', ""),
+                'fx': _attr(ref, 'fx', ""), 'params': _params(_attr(ref, 'fx_params', "")),
+                'expanded': _attr(ref, 'expanded', True), 'passthrough': _attr(ref, 'passthrough', False)}))
         stack = LayerStack(layers=layers, edit_mask=bool(g.edit_mask), uid=stack_uid,
                            frame=int(_attr(g, 'frame', 0) or 0), fps=int(_attr(g, 'fps', 8) or 8))
         stack.active = stack.clamp(g.active)
@@ -134,6 +144,19 @@ def _attr(obj, name, default):
         return getattr(obj, name)
     except Exception:
         return default
+
+
+def _params(text):
+    try:
+        value = json.loads(text) if text else {}
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def params_text(params):
+    """An FX layer's settings as the JSON the property group keeps."""
+    return json.dumps(layer_fx.storable(params), separators=(',', ':'), sort_keys=True) if params else ""
 
 
 def _frames(ref):
@@ -201,7 +224,13 @@ def write(img, stack, resolve):
             _set(ref, 'locked', bool(layer.locked))
             _set(ref, 'mask_uid', layer.mask or "")
             _set(ref, 'mask_enabled', bool(layer.mask_enabled))
-            _set(ref, 'image', resolve(layer.uid))
+            _set(ref, 'image', resolve(layer.uid) if layer.is_pixel else None)
+            _set_if(ref, 'kind', layer.kind)
+            _set_if(ref, 'parent', layer.parent)
+            _set_if(ref, 'fx', layer.fx)
+            _set_if(ref, 'fx_params', params_text(layer.params))
+            _set_if(ref, 'expanded', bool(layer.expanded))
+            _set_if(ref, 'passthrough', bool(layer.passthrough))
             _set(ref, 'mask', resolve(layer.mask) if layer.mask else None)
             _write_frames(ref, layer, resolve)
         _set(g, 'active', int(stack.active))

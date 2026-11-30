@@ -25,11 +25,14 @@ model/                 pure domain data (no bpy): falloff, blend_modes, color_hi
                        color_palette, tertiary_color, value_curve (AO curve + presets),
                        curve_presets (every curve window's presets, JSON library),
                        custom_brushes (brush settings, records, library, pixel icons, icon color),
-                       numeric (clamp01), text (plural, fit, clean_name)
+                       numeric (clamp01), text (plural, fit, clean_name), layer_stack (the layers
+                       of a texture: kinds, groups as blocks), layer_fx (the FX catalog: ids,
+                       parameters, defaults)
 paint/                 pixel kernels, no tool logic: pixels (write / alpha), blending, smooth, special
                        (the special brushes: rust noise, noise blur, pull warp, heal, particle dents),
                        native_paths (C# fast paths of whole draw steps), region_paint (per-texel
-                       colors), edge_ramp (Edges band math)
+                       colors), edge_ramp (Edges band math), layer_composite (merging the layer
+                       tree), layer_fx (the FX layers' filters)
 overlays/              canvas drawing in the draw handlers: handler (add / remove), gpu_prims
                        (shared primitives), brush_outline, cursor, sub_modes (E / Shift+E / Ctrl
                        HUDs), selection, grid, view3d_outline, element_outline (hovered island / part)
@@ -70,7 +73,8 @@ ui/
                        mask, view, settings,
                        palettes, brushes (the Special window), tool_settings (the tool's options),
                        animation (animated layers), curve (the curve windows), dialog (ConfirmDialog),
-                       layers (the Layers window) + layer_list (its rows, scroll bar, thumbnails),
+                       layers (the Layers window) + layer_list (its rows, scroll bar, thumbnails) +
+                       layer_fx (the FX popup, the active FX layer's settings),
                        shapes (window backgrounds), custom_brushes (Brushes + Brush Edit)
     icons/             icon painters: menu, settings, palettes, windows, extras, brushes, custom_brushes,
                        animation, modifiers; common (ink_color, glyph_size)
@@ -946,6 +950,28 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
   only the changed box and uploads the composite (+ `update_tag` for the 3D Viewport).
   Structural edits re-merge everything (`refresh`); property edits re-merge from the cache
   (`remerge`).
+* **Groups and FX layers** (`model/layer_stack.py`, `model/layer_fx.py`, `paint/layer_fx.py`):
+  `Layer.kind` is `PIXEL`, `GROUP` or `FX`; only pixel layers own images (`frame_uids()` is
+  empty for the others, so everything that walks images -- cache, repair, bundles, packing
+  -- skips them), all kinds may have a mask. Groups stay a flat list: `Layer.parent` names
+  the group, a group's members lie contiguously right below it (its *block*,
+  `block_start(i) .. i`); `LayerStack.normalize` restores that shape after every edit and on
+  load. Editing moves blocks: `step` (Up / Down: into open neighbour groups, out at a group's
+  end), `move_to(src, gap, into)` (drag & drop: a gap lands in the group of the layer below
+  it; `into` = top member of a group), `group` / `ungroup` / `remove_block`. `rows()` is the
+  list the windows show (folded groups' members left out). Merging builds a tree of
+  `layer_composite.Part`s (`core._parts`): a group merges its parts from transparent and
+  blends the result like a layer, or -- *Pass Through*, the default for new groups --
+  merges them right onto what lies below, the change mixed in by opacity x mask; an FX
+  layer filters what lies below it in its scope and mixes the result in by blend mode,
+  opacity and mask. Filters anchor their patterns (dither, noise, pixelate blocks) to the
+  texture (`origin`), and a box merge takes in the sum of the shown FX layers' `reach`
+  around the box -- both the region read and the region written grow -- so a stroke merges
+  exactly what a whole merge would. FX settings are a dict (`Layer.params`, stored as JSON
+  in `fx_params`), always read through `layer_fx.normalize` (defaults, clamping).
+  Group / FX layers are never painted: `paint_target` gives their mask (`editing_mask()` is
+  on for them whenever they have one) or the composite, which `block_reason` refuses with
+  a reason; hidden / locked groups block their members (`shown`, `locked_by`).
 * **Undo**: layer pixels are ordinary history steps of the layer images. Structural edits
   push a global undo step (`history.push_undo`), which restores the property group; sliders push
   one step after `PUSH_DELAY` without changes. Removed layers' images are only orphaned (no

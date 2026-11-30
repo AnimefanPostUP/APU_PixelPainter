@@ -11,6 +11,7 @@ import numpy as np
 from ..model import layer_stack as ls, message_log
 from ..model.layer_stack import OWNER_KEY, UID_KEY
 from ..paint import layer_composite as lc
+from ..paint import layer_fx as fx_filters
 from ..utils import pixel_io
 from ..utils.blender_utils import redraw_editors
 from . import storage
@@ -211,13 +212,28 @@ def layer_of(img):
 
 def paint_target(img):
     """The image the tools paint when ``img`` is shown: its active layer (or that layer's
-    mask while editing it); ``img`` itself without layers."""
+    mask while editing it -- a group / an FX layer: always its mask); ``img`` itself
+    without layers, and while the active layer has nothing to paint (a group / an FX layer
+    without a mask: :func:`block_reason` says so)."""
     stack = peek(img)
     if stack is None:
         return img
     layer = stack.active_layer
-    uid = layer.mask if stack.editing_mask() else stack.shown_uid(layer)   # animated: its frame
+    if stack.editing_mask():
+        uid = layer.mask
+    elif layer.is_pixel:
+        uid = stack.shown_uid(layer)          # animated: its frame
+    else:
+        return img
     return find_image(uid) or img
+
+
+def _nothing_to_paint(stack):
+    layer = stack.active_layer
+    if layer is None or layer.is_pixel or stack.editing_mask():
+        return None
+    what = "a group" if layer.is_group else "an FX layer"
+    return f"'{layer.name}' is {what}: paint a pixel layer, or give it a mask to paint"
 
 
 def block_reason(img):
@@ -226,16 +242,23 @@ def block_reason(img):
     if img is None:
         return None
     if _raw(img):
-        return "This texture's layer image is missing (use Refresh / Apply in Layers)"
+        stack = peek(img)
+        reason = _nothing_to_paint(stack) if stack is not None else None
+        return reason or "This texture's layer image is missing (use Refresh / Apply in Layers)"
     found = layer_of(img)
     if found is None:
         return None
     _target, stack, index, _is_mask = found
     layer = stack.layers[index]
-    if layer.locked:
-        return f"Layer '{layer.name}' is locked"
+    lock = stack.locked_by(index)
+    if lock is not None:
+        other = stack.layers[lock]
+        return f"Layer '{layer.name}' is locked" if lock == index else f"Group '{other.name}' is locked"
     if not layer.visible:
         return f"Layer '{layer.name}' is hidden"
+    if not stack.shown(index):
+        group = next(stack.layers[g] for g in stack.ancestors(index) if not stack.layers[g].visible)
+        return f"Group '{group.name}' is hidden"
     return None
 
 
@@ -281,27 +304,54 @@ def _read(img, w, h):
     return arr.reshape(h, w, 4) if arr.size == w * h * 4 else None
 
 
-def _parts(stack, cache, box=None):
+def _parts(stack, cache, box=None, scope=""):
+    """The merge tree (``paint/layer_composite.Part``) of the layers in ``scope`` (a group's
+    uid; "" the top level), bottom to top, hidden ones left out."""
     sl = (slice(box[0], box[1]), slice(box[2], box[3])) if box else (slice(None), slice(None))
     parts = []
     for layer in stack.layers:
-        if not layer.visible or layer.opacity <= 0.0:
-            continue
-        px = cache.pixels.get(stack.shown_uid(layer))
-        if px is None:
+        if layer.parent != scope or not layer.visible or layer.opacity <= 0.0:
             continue
         mask = cache.masks.get(layer.mask) if (layer.mask and layer.mask_enabled) else None
-        parts.append((px[sl], layer.blend, layer.opacity, None if mask is None else mask[sl]))
+        mask = None if mask is None else mask[sl]
+        if layer.is_group:
+            inner = _parts(stack, cache, box, layer.uid)
+            parts.append(lc.Part('GROUP', inner, layer.blend, layer.opacity, mask, layer.passthrough))
+        elif layer.is_fx:
+            parts.append(lc.Part('FX', (layer.fx, layer.params), layer.blend, layer.opacity, mask))
+        else:
+            px = cache.pixels.get(stack.shown_uid(layer))
+            if px is not None:
+                parts.append(lc.Part('PIXEL', px[sl], layer.blend, layer.opacity, mask))
     return parts
 
 
+def _reach(stack):
+    """How far (px) the shown FX layers look at neighbours, all together: what a box merge
+    takes in around the box."""
+    total = 0
+    for i, layer in enumerate(stack.layers):
+        if layer.is_fx and stack.shown(i) and layer.opacity > 0.0:
+            total += fx_filters.reach(layer.fx, layer.params)
+    return total
+
+
 def _merge(stack, cache, box=None):
-    parts = _parts(stack, cache, box)
-    if not parts:
-        w, h = cache.size
-        shape = (box[1] - box[0], box[3] - box[2], 4) if box else (h, w, 4)
-        return np.zeros(shape, dtype=np.float32)
-    return lc.composite(parts)
+    """The merged pixels -- of the whole texture, or of ``box`` (y0, y1, x0, x1): merged
+    with the FX layers' reach around it, so filters see the same neighbours as a whole merge."""
+    w, h = cache.size
+    if box is None:
+        outer, origin = None, (0, 0)
+    else:
+        r = _reach(stack)
+        outer = (max(0, box[0] - r), min(h, box[1] + r), max(0, box[2] - r), min(w, box[3] + r))
+        origin = (outer[0], outer[2])
+    shape = (outer[1] - outer[0], outer[3] - outer[2], 4) if outer else (h, w, 4)
+    parts = _parts(stack, cache, outer)
+    out = lc.composite_parts(parts, shape, origin) if parts else np.zeros(shape, dtype=np.float32)
+    if outer is None:
+        return out
+    return out[box[0] - outer[0]:box[1] - outer[0], box[2] - outer[2]:box[3] - outer[2]]
 
 
 def _cache_for(target, stack):
@@ -325,6 +375,7 @@ def _cache_for(target, stack):
                     px = None
             if px is None:
                 needed = layer.visible and (uid != layer.mask or layer.mask_enabled)
+                needed = needed and all(stack.layers[g].visible for g in stack.ancestors(stack.index_of(layer.uid)))
                 if needed and layer.name not in cache.missing:
                     cache.missing.append(layer.name)
                     cache.unsaved = cache.unsaved or uid in _suspect
@@ -403,7 +454,9 @@ def on_upload(img, arr):
         old[sl] = new[sl]
         if uid in cache.masks:
             cache.masks[uid][sl] = lc.mask_values(new[sl])
-        cache.result[sl] = _merge(stack, cache, box)
+        r = _reach(stack)          # filters spread a change: the merged box grows by their reach
+        out = (max(0, box[0] - r), min(h, box[1] + r), max(0, box[2] - r), min(w, box[3] + r))
+        cache.result[out[0]:out[1], out[2]:out[3]] = _merge(stack, cache, out)
     if box is not None or built:
         _upload(target, cache)
 

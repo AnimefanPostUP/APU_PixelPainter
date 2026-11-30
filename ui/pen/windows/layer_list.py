@@ -1,5 +1,10 @@
 """The Layers window's list: a row per layer (eye, padlock, the layer with its thumbnail, the
-mask chip), dragged to reorder, swept to toggle; scrolled with a bar beside it."""
+mask chip), dragged to reorder, swept to toggle; scrolled with a bar beside it.
+
+Groups list their layers below them, indented (``INDENT`` per level); a group's picture
+is its open / closed arrow and folder (tap: show / hide its layers), an FX layer's a
+wand. A row dragged onto the middle of a group's row goes into the group (the row is
+ringed), elsewhere a line shows where it lands (into the group of the layer below it)."""
 
 import math
 
@@ -9,8 +14,8 @@ from ...kit.events import PRESS
 from ...kit.form import text_left
 from ...kit.theme import with_alpha
 from ..style import BUTTON_ROUND, CHECKER, PenButton, fmt_percent, pen_fill
-from ..icons.layers import icon_padlock, icon_plus, icon_visible
-from ....model import blend_modes
+from ..icons.layers import icon_disclosure, icon_fx, icon_group, icon_padlock, icon_plus, icon_visible
+from ....model import blend_modes, layer_fx
 from ....model.text import fit
 
 
@@ -24,6 +29,8 @@ SCROLL_W = 16.0               # the scrollbar right of the rows (wide enough to 
 ITEM_W = INNER - 2 * ICON_W - CHIP_W - SCROLL_W - 4 * ROW_GAP
 MIN_THUMB = 28.0              # unscaled px: the scrollbar thumb is never shorter
 DRAG_THRESHOLD = 6.0          # unscaled px before a press on a row becomes a drag
+INDENT = 9.0                  # unscaled px per group level
+INTO_ZONE = 0.3               # the middle of a group's row (share of its height either way): drop into it
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 
 
@@ -87,10 +94,16 @@ class LayerItem(Widget):
     def measure(self, theme):
         return theme.px(ITEM_W), theme.px(ROW_H)
 
+    def _depth(self):
+        stack = self.menu.a.layer_stack()
+        index = self.menu.slot_layer(self.slot)
+        return stack.depth(index) if stack is not None and index is not None else 0
+
     def picture_rect(self, theme):
-        """Where the layer's picture is drawn."""
+        """Where the layer's picture is drawn (indented by its group level)."""
         r, pad = self.rect, theme.px(4.0)
-        return Rect(r.x0 + pad * 2.0, r.y0 + pad, r.x0 + pad * 2.0 + r.height - 2 * pad, r.y1 - pad)
+        x0 = r.x0 + pad * 2.0 + theme.px(INDENT) * min(self._depth(), 4)
+        return Rect(x0, r.y0 + pad, x0 + r.height - 2 * pad, r.y1 - pad)
 
     def on_picture(self, x, y, theme):
         """``(x, y)`` taps the picture (with its margin up to the row's left edge)."""
@@ -101,7 +114,12 @@ class LayerItem(Widget):
         index = self.menu.slot_layer(self.slot)
         if index is None:
             return
-        if on_picture:
+        layer = self.menu.a.layer(index)
+        if on_picture and layer is not None and layer.is_group:
+            self.menu.a.layer_run('EXPAND', index)        # the arrow / folder: show / hide its layers
+        elif on_picture and layer is not None and layer.is_fx:
+            self.menu.a.layer_run('SELECT', index)
+        elif on_picture:
             self.menu.a.layer_tap_picture(index)
         else:
             self.menu.a.layer_run('SELECT', index)
@@ -152,13 +170,25 @@ class LayerItem(Widget):
         if t > 0.01:
             draw.rounded_rect_outline(r, radius, with_alpha(theme.accent, t * alpha), width=theme.px(1.5))
         thumb = self.picture_rect(theme)
-        draw_image(self.menu.a.layer_image(index), thumb)
+        if layer.is_group:
+            half = thumb.width * 0.5
+            icon_disclosure(layer.expanded)(dc, thumb.x0 + half * 0.45, thumb.cy, half * 1.4, alpha)
+            icon_group(dc, thumb.cx + half * 0.3, thumb.cy, thumb.width * 0.95, alpha)
+        elif layer.is_fx:
+            draw.rounded_rect(thumb, theme.px(3.0), with_alpha(theme.surface_pressed, 0.7 * alpha))
+            icon_fx(dc, thumb.cx, thumb.cy, thumb.width, alpha)
+        else:
+            draw_image(self.menu.a.layer_image(index), thumb)
         x = thumb.x1 + theme.px(6.0)
         size = theme.px(9.5)
         faded = 1.0 if layer.visible else 0.55
-        text_left(fit(layer.name, 22), x, r.cy + size * 0.55, size, with_alpha(theme.text, 0.95 * alpha * faded),
-                  theme.font_id)
+        text_left(fit(layer.name, max(8, 22 - 2 * self._depth())), x, r.cy + size * 0.55, size,
+                  with_alpha(theme.text, 0.95 * alpha * faded), theme.font_id)
         info = f"{blend_modes.label(layer.blend)}  {fmt_percent(layer.opacity)}"
+        if layer.is_group:
+            info = ("Pass Through" if layer.passthrough else "Group") + f"  {fmt_percent(layer.opacity)}"
+        elif layer.is_fx:
+            info = f"{layer_fx.summary(layer.fx, layer.params)}  {fmt_percent(layer.opacity)}"
         if layer.animated:
             info += f"  {layer.anim_label()} anim"
         if layer.locked:
@@ -260,42 +290,58 @@ class LayerList(Column):
         self.menu = menu
         self.rows = rows
 
-    def gap_at(self, y):
-        """The gap (0 = below the lowest layer) nearest to screen ``y``."""
+    def drop_at(self, y):
+        """``(gap, into)`` at screen ``y``: the gap (0 = below the lowest layer) nearest to it
+        -- below a row, below its whole block (a closed group's layers) -- or the group whose
+        row's middle it is on (``into``; else None)."""
+        stack = self.menu.a.layer_stack()
         last = None
         for row in self.rows:
             index = self.menu.slot_layer(row.slot)
             if index is None or not row.visible:
                 continue
+            layer = self.menu.a.layer(index)
+            if layer is not None and layer.is_group and abs(y - row.rect.cy) <= row.rect.height * INTO_ZONE:
+                return index + 1, index
             if y >= row.rect.cy:
-                return index + 1
-            last = index
-        return last if last is not None else 0
+                return index + 1, None
+            last = stack.block_start(index) if stack is not None else index
+        return (last if last is not None else 0), None
+
+    def gap_at(self, y):
+        """The gap (0 = below the lowest layer) nearest to screen ``y``."""
+        return self.drop_at(y)[0]
 
     def draw(self, dc):
         super().draw(dc)
         drag = self.menu.drag
         if drag is None or not self.visible:
             return
-        src, gap = drag
-        if self.menu.a.layer_stack() is None or self.menu.a.layer_stack().drop_index(src, gap) == src:
+        src, gap, into = drag
+        stack = self.menu.a.layer_stack()
+        if stack is None or not stack.drop_changes(src, gap, into):
             return
         theme = dc.theme
+        color = with_alpha(theme.accent, dc.alpha)
+        if into is not None:            # onto a group: its row ringed
+            for row in self.rows:
+                if row.visible and self.menu.slot_layer(row.slot) == into:
+                    item = row.children[2]
+                    draw.rounded_rect_outline(item.rect, theme.px(BUTTON_ROUND), color, width=theme.px(2.5))
+            return
         half = theme.px(ROW_GAP) * 0.5
         y = None
-        for row in self.rows:
-            index = self.menu.slot_layer(row.slot)
-            if index is None:
-                continue
-            if index == gap:            # the layer right above the gap
-                y = row.rect.y0 - half
-            elif index == gap - 1:      # ... or right below it
-                y = row.rect.y1 + half
-                break
+        below = [(self.menu.slot_layer(row.slot), row) for row in self.rows
+                 if row.visible and self.menu.slot_layer(row.slot) is not None]
+        above_rows = [row for index, row in below if index >= gap]
+        under_rows = [row for index, row in below if index < gap]
+        if under_rows:
+            y = under_rows[0].rect.y1 + half     # the first row below the gap: its top
+        elif above_rows:
+            y = above_rows[-1].rect.y0 - half
         if y is None:
             return
         x0, x1 = self.rect.x0, self.rect.x1
-        color = with_alpha(theme.accent, dc.alpha)
         draw.rounded_rect(Rect(x0, y - theme.px(1.5), x1, y + theme.px(1.5)), theme.px(1.5), color)
         draw.circle(x0, y, theme.px(3.5), color, segments=12)
 
@@ -316,14 +362,14 @@ class LayerScrollBar(Widget):
         return self.menu._max_offset() > 0
 
     def measure(self, theme):
-        n = min(self.menu.a.layer_count(), self.menu.rows_shown())
+        n = min(self.menu.row_count(), self.menu.rows_shown())
         h = n * theme.px(ROW_H) + max(0, n - 1) * theme.px(ROW_GAP)
         return theme.px(SCROLL_W), max(h, 0.0)
 
     def thumb(self, theme):
         """``(top, height)`` of the thumb in screen px."""
         r = self.rect
-        count = max(1, self.menu.a.layer_count())
+        count = max(1, self.menu.row_count())
         h = max(theme.px(MIN_THUMB), r.height * min(1.0, self.menu.rows_shown() / count))
         h = min(h, r.height)
         span = max(1, self.menu._max_offset())

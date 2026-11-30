@@ -76,6 +76,18 @@ class PixelPainterLayerRef(PropertyGroup):
     tiles: IntProperty(name="Animation Tiles", default=0, min=0, max=8, options={'HIDDEN'},
                        description="N of an N x N tiled animation (0: a still layer)")
     frames: CollectionProperty(type=PixelPainterFrameRef, name="Frames")
+    kind: StringProperty(name="Kind", default='PIXEL', options={'HIDDEN'},
+                         description="PIXEL (an image), GROUP (holds layers) or FX (a filter)")
+    parent: StringProperty(name="Group ID", default="", options={'HIDDEN'},
+                           description="The uid of the group the layer is in (empty: the top level)")
+    fx: StringProperty(name="Filter", default="", options={'HIDDEN'}, description="FX layers: the filter")
+    fx_params: StringProperty(name="Filter Settings", default="", options={'HIDDEN'},
+                              description="FX layers: the filter's settings (JSON)")
+    expanded: BoolProperty(name="Expanded", default=True, options={'HIDDEN'},
+                           description="Groups: the layer lists show the group's layers")
+    passthrough: BoolProperty(name="Pass Through", default=False, update=_edited,
+                              description="Groups: merge the group's layers right onto the layers below "
+                                          "(its FX layers reach them too) instead of on their own")
 
 
 class PixelPainterLayerStack(PropertyGroup):

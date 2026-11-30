@@ -144,3 +144,37 @@ def icon_image(dc, x, y, size, alpha):
     draw.rect_outline(Rect(x - s, y - s * 0.8, x + s, y + s * 0.8), ink, lw)
     draw.triangle((x - s * 0.8, y - s * 0.6), (x - s * 0.15, y + s * 0.3), (x + s * 0.5, y - s * 0.6), ink)
     draw.circle(x + s * 0.45, y + s * 0.35, s * 0.18, ink, segments=12)
+
+
+def icon_group(dc, x, y, size, alpha):
+    """A folder: a group of layers."""
+    s = size * 0.3
+    ink = ink_color(dc, alpha)
+    lw = _width(dc, size)
+    draw.rect(Rect(x - s, y + s * 0.55, x - s * 0.1, y + s * 0.8), ink)
+    draw.rect_outline(Rect(x - s, y - s * 0.75, x + s, y + s * 0.55), ink, lw)
+    draw.rect(Rect(x - s, y - s * 0.75, x + s, y + s * 0.15), with_alpha(ink, ink[3] * 0.45))
+
+
+def icon_fx(dc, x, y, size, alpha):
+    """An FX layer: a wand with sparkles."""
+    s = size * 0.3
+    ink = ink_color(dc, alpha)
+    lw = max(1.5, _width(dc, size) * 1.3)
+    draw.polyline([(x - s, y - s), (x + s * 0.3, y + s * 0.3)], ink, lw)
+    for cx, cy, r in ((x + s * 0.6, y + s * 0.6, s * 0.32), (x - s * 0.35, y + s * 0.75, s * 0.2),
+                      (x + s * 0.85, y - s * 0.25, s * 0.18)):
+        draw.polyline([(cx - r, cy), (cx + r, cy)], ink, lw * 0.8)
+        draw.polyline([(cx, cy - r), (cx, cy + r)], ink, lw * 0.8)
+
+
+def icon_disclosure(expanded):
+    """A group's open / closed arrow (pointing down while its layers are listed)."""
+    def paint(dc, x, y, size, alpha):
+        s = size * 0.22
+        ink = ink_color(dc, alpha, 0.9)
+        if _resolve(expanded, True):
+            draw.triangle((x - s, y + s * 0.5), (x + s, y + s * 0.5), (x, y - s * 0.7), ink)
+        else:
+            draw.triangle((x - s * 0.5, y + s), (x - s * 0.5, y - s), (x + s * 0.7, y), ink)
+    return paint

@@ -29,8 +29,15 @@ above it):
   there calls :func:`on_user_edit` / :func:`on_user_rename` / :func:`on_user_reference`
   (a layer's image swapped for another one of the same size), which check it and merge.
 
+* **Groups and FX layers** (``model/layer_stack.py``, ``model/layer_fx.py``): a group holds
+  layers (merged on their own, or *Pass Through* right onto the layers below), an FX layer
+  filters what lies below it in its group. Neither has an image; both may have a mask (a
+  group mask hides the whole group, an FX mask limits the filter). They merge as a tree
+  (``paint/layer_composite.composite_parts``); a box merge (a stroke) takes in the FX
+  layers' reach around the box, so filters that look at neighbours stay exact.
 * **Painting**: :func:`paint_target` turns the shown texture into the image the tools
-  paint (the active layer, or its mask while *Edit Mask* is on); ``get_paint_image``
+  paint (the active layer, or its mask while *Edit Mask* is on -- a group / FX layer: only
+  its mask); ``get_paint_image``
   (``utils/blender_utils.py``) goes through it, so every tool paints on the active layer
   without knowing about layers. A locked or hidden layer cannot be painted
   (:func:`block_reason`, checked by the stroke / Filling / selection paths).
@@ -57,12 +64,13 @@ above it):
   work away: its pixels become the top layer *Recovered* instead (:func:`_recover_drifted`).
 """
 
-from ..model import layer_stack as ls
+from ..model import layer_fx, layer_stack as ls
 from .core import (composite_of, invalidate, load, missing_layers, peek, refresh, set_status, set_warning,
                    _Op, _push_now, _store, _suspect)
-from .operations import (add_layer, add_mask, apply_layers, apply_mask, delete_layer, delete_mask, enable,
-                         invert_mask, make_local_copy, merge_down, merge_visible, move_layer, select_layer,
-                         set_edit_mask, toggle_property)
+from .operations import (add_fx, add_group, add_layer, add_mask, apply_layers, apply_mask, delete_layer,
+                         delete_mask, drop_layer, enable, group_layer, invert_mask, make_local_copy, merge_down,
+                         merge_group, merge_visible, move_layer, select_layer, set_edit_mask, set_fx_param,
+                         step_layer, toggle_expanded, toggle_property, ungroup)
 from .focus import focus_layer, follow_focus
 from .frames import copy_frame, duplicate_layer, export_layer, set_animation, set_frame
 from .repair import repair
@@ -93,6 +101,13 @@ ACTIONS = (   # (id, label, description)
     ('LOCAL_COPY', "Local Copy with Layers",
      "The texture is protected (linked): use a local copy of it instead and give that layers"),
     ('ADD', "New Layer", "Add an empty layer above the active one"),
+    ('ADD_GROUP', "New Group", "Add an empty group above the active layer"),
+    ('GROUP', "Group Layer", "Put the active layer into a new group"),
+    ('UNGROUP', "Ungroup", "Remove the group; its layers stay"),
+    ('MERGE_GROUP', "Merge Group", "Merge the group's layers into one pixel layer"),
+    ('PASSTHROUGH', "Pass Through", "The group's layers merge right onto the layers below (its FX reach them)"),
+    ('EXPAND', "Expand", "Show / hide the group's layers in the list"),
+    *((f'FX_{fx.id}', f"FX: {fx.label}", f"Add an FX layer: {fx.description}") for fx in layer_fx.CATALOG),
     ('DUPLICATE', "Duplicate", "Copy the active layer (with its mask)"),
     ('DELETE', "Delete", "Delete the layer"),
     ('UP', "Move Up", "Move the layer one step up"),
@@ -138,7 +153,7 @@ def run(target, action, index=None):
 
 
 # Actions on the texture itself (it needs no layers yet).
-_TEXTURE_ACTIONS = {'LOCAL_COPY': make_local_copy, 'ENABLE': enable, 'ADD': add_layer}
+_TEXTURE_ACTIONS = {'LOCAL_COPY': make_local_copy, 'ENABLE': enable, 'ADD': add_layer, 'ADD_GROUP': add_group}
 
 # Actions on one layer: ``fn(target, index)``.
 _LAYER_ACTIONS = {
@@ -148,8 +163,13 @@ _LAYER_ACTIONS = {
     'EXPORT': export_layer,
     'ANIM_STILL': lambda target, index: set_animation(target, index, 0),
     'DELETE': delete_layer,
-    'UP': lambda target, index: move_layer(target, index, index + 1),
-    'DOWN': lambda target, index: move_layer(target, index, index - 1),
+    'UP': lambda target, index: step_layer(target, index, 1),
+    'DOWN': lambda target, index: step_layer(target, index, -1),
+    'GROUP': group_layer,
+    'UNGROUP': ungroup,
+    'MERGE_GROUP': merge_group,
+    'PASSTHROUGH': lambda target, index: toggle_property(target, index, 'passthrough'),
+    'EXPAND': toggle_expanded,
     'SELECT': select_layer,
     'VISIBLE': lambda target, index: toggle_property(target, index, 'visible'),
     'LOCK': lambda target, index: toggle_property(target, index, 'locked'),
@@ -172,6 +192,9 @@ def _run(target, action, index=None):
         return
     if action in _TEXTURE_ACTIONS:
         _TEXTURE_ACTIONS[action](target)
+        return
+    if action.startswith('FX_') and layer_fx.get(action[3:]) is not None:
+        add_fx(target, action[3:])
         return
     stack = peek(target)
     if stack is None:
