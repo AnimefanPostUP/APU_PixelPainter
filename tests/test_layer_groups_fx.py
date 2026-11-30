@@ -76,6 +76,15 @@ class TreeTest(unittest.TestCase):
         self.assertEqual(stack.layers[2].frame_uid(3), "f")
         self.assertFalse(stack.layers[1].animated)
 
+    def test_tree_lines(self):
+        # bottom -> top: BG, [A, [F on B], B] in G, Top
+        stack = stack_of(L("BG"), L("A", parent="g"), L("F", 'FX', fx='BLUR', parent="b"), L("B", parent="g"),
+                         L("G", 'GROUP'), L("Top"))
+        self.assertEqual(stack.tree_lines(stack.index_of("top")), [])
+        self.assertEqual(stack.tree_lines(stack.index_of("b")), [True])       # A is below it: a tee
+        self.assertEqual(stack.tree_lines(stack.index_of("f")), [True, False])  # G's line goes on; F: an elbow
+        self.assertEqual(stack.tree_lines(stack.index_of("a")), [False])      # the last in G: an elbow
+
     def test_rows_hide_collapsed_groups(self):
         stack = self.sample()
         self.assertEqual(stack.rows(), [4, 3, 2, 1, 0])

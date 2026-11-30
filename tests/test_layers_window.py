@@ -242,6 +242,29 @@ class LayersWindowTest(unittest.TestCase):
         menu, _actions, _ = build(3)
         self.assertFalse(menu.content.find('LAYERS_SCROLL').draggable)
 
+    def test_rows_fill_the_width(self):
+        """Without a mask (no chip) and without a scrollbar the layer bar takes their place:
+        every row ends at the same right edge as the toolbar / name field."""
+        def right_edges(count, masked=()):
+            actions = FakeActions(count)
+            for i in masked:
+                actions.stack.layers[i].mask = f"m{i}"
+            menu = win.LayersMenu(FakeBar(actions))
+            theme = kit.Theme()
+            menu.content.arrange(kit.Rect.from_size(0.0, 0.0, *menu.content.measure(theme)), theme)
+            rows = [r for r in menu.rows if r.visible]
+            return [round(r.children[-1].rect.x1, 3) for r in rows], round(menu.name_field.rect.x1, 3), menu
+
+        edges, name_right, menu = right_edges(3, masked=(1,))
+        self.assertEqual(len(set(edges)), 1)                       # with and without a mask: one edge
+        self.assertAlmostEqual(edges[0], name_right, places=2)     # as far right as the name field
+        self.assertFalse(menu.content.find('LAYERS_SCROLL').visible)
+        edges, _name, menu = right_edges(win.MAX_ROWS + 2)
+        self.assertEqual(len(set(edges)), 1)
+        self.assertTrue(menu.content.find('LAYERS_SCROLL').visible)
+        bar = menu.content.find('LAYERS_SCROLL')
+        self.assertAlmostEqual(bar.rect.x1, menu.name_field.rect.x1, places=2)   # the scrollbar ends there
+
     def test_drag_moves_a_layer(self):
         menu, actions, _ = build(4)
         rows = menu.rows

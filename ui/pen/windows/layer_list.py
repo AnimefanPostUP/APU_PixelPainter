@@ -8,6 +8,11 @@ opens the FX Settings window on them. Their rows are tinted in their category's 
 layer): listed indented under it with a hook, the layer gets an arrow (tap: show / hide
 them) and "+N FX". Dragging an FX row onto the middle of a pixel layer's row puts it there.
 
+The hierarchy is drawn like a tree (:meth:`LayerItem._draw_tree`): every level indented by
+``INDENT``, a vertical line per level that goes on below the row, an elbow / tee into each
+member's picture, a stem down from an open group's (a layer's with FX) picture to its first
+member; an FX layer's connector to its layer in its category's color.
+
 Groups list their layers below them, indented (``INDENT`` per level); a group's picture
 is its open / closed arrow and folder (tap: show / hide its layers), an FX layer's a
 wand. A row dragged onto the middle of a group's row goes into the group (the row is
@@ -21,7 +26,7 @@ from ...kit.events import PRESS
 from ...kit.form import text_left
 from ...kit.theme import with_alpha
 from ..style import BUTTON_ROUND, CHECKER, PenButton, fmt_percent, pen_fill
-from ..icons.layers import (icon_disclosure, icon_fx_category, icon_group, icon_hook, icon_padlock,
+from ..icons.layers import (icon_disclosure, icon_fx_category, icon_group, icon_padlock,
                             icon_visible)
 from ...kit.widget import _resolve
 from ..metrics import FX_TINTS, TINT_FX
@@ -41,7 +46,9 @@ ITEM_W = INNER - 2 * ICON_W - CHIP_W - MORE_W - SCROLL_W - 5 * ROW_GAP
 FX_TINT_AMOUNT = 0.38         # how strongly an FX row takes its category's color
 MIN_THUMB = 28.0              # unscaled px: the scrollbar thumb is never shorter
 DRAG_THRESHOLD = 6.0          # unscaled px before a press on a row becomes a drag
-INDENT = 9.0                  # unscaled px per group level
+INDENT = 11.0                 # unscaled px per hierarchy level
+TREE_LINE = 1.2               # unscaled px: the hierarchy lines' width
+TREE_ALPHA = 0.45             # ... their opacity (the text's muted color)
 INTO_ZONE = 0.3               # the middle of a group's row (share of its height either way): drop into it
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 
@@ -111,7 +118,15 @@ class LayerItem(Widget):
         return stack is not None and index == stack.active
 
     def measure(self, theme):
-        return theme.px(ITEM_W), theme.px(ROW_H)
+        """As wide as the row allows: it also takes the mask chip's place (no mask) and the
+        scrollbar's (nothing to scroll), so every row ends at the same right edge."""
+        width = ITEM_W
+        layer = self.menu.a.layer(self.menu.slot_layer(self.slot))
+        if not getattr(layer, 'has_mask', False):
+            width += CHIP_W + ROW_GAP
+        if self.menu._max_offset() <= 0:
+            width += SCROLL_W + ROW_GAP
+        return theme.px(width), theme.px(ROW_H)
 
     def _depth(self):
         """The indent level: the groups / the pixel layer the layer is in."""
@@ -134,6 +149,46 @@ class LayerItem(Widget):
         r, pad = self.rect, theme.px(4.0)
         x0 = r.x0 + pad * 2.0 + theme.px(INDENT) * (min(self._depth(), 5) + (1 if self._fx_owner() else 0))
         return Rect(x0, r.y0 + pad, x0 + r.height - 2 * pad, r.y1 - pad)
+
+    def _level_x(self, theme, level):
+        """Screen x of the hierarchy line of ``level`` (0: the top level's members)."""
+        pad = theme.px(4.0)
+        return self.rect.x0 + pad * 2.0 + theme.px(INDENT) * (level + 0.5)
+
+    def _draw_tree(self, dc, index, layer, thumb, alpha):
+        """The row's part of the hierarchy lines: for each level the line going on below it,
+        its own elbow / tee into its picture, and -- an open group / a layer with FX -- the
+        stem down to its first member. Lines reach into the gaps between rows (they join)."""
+        stack = self.menu.a.layer_stack()
+        if stack is None:
+            return
+        theme = dc.theme
+        r = self.rect
+        half_gap = theme.px(ROW_GAP) * 0.5
+        top, bottom = r.y1 + half_gap, r.y0 - half_gap
+        width = max(1.0, theme.px(TREE_LINE))
+        color = with_alpha(theme.text_muted, TREE_ALPHA * alpha)
+        lines = stack.tree_lines(index)
+        depth = len(lines)
+        for level, more in enumerate(lines[:-1]):          # the outer levels: through the row
+            if more:
+                x = self._level_x(theme, level)
+                draw.polyline([(x, top), (x, bottom)], color, width)
+        if depth:                                          # its own connector
+            own = color
+            tint = fx_tint(layer) if stack.owner(index) is not None else None
+            if tint is not None:                           # an FX on a layer: in its color
+                own = with_alpha((*tint[:3], 1.0), 0.85 * alpha)
+            x = self._level_x(theme, depth - 1)
+            draw.polyline([(x, top), (x, r.cy if not lines[-1] else bottom)], color, width)
+            end = thumb.x0 - theme.px(2.0)
+            if self._fx_owner():
+                end -= theme.px(INDENT)                    # stop before its arrow
+            draw.polyline([(x, r.cy), (max(x, end), r.cy)], own, width * (1.4 if own is not color else 1.0))
+        if (layer.is_group or self._fx_owner()) and layer.expanded and stack.has_members(index):
+            x = self._level_x(theme, depth)                # the stem down to its members
+            y = thumb.y0 if layer.is_group else r.cy - theme.px(INDENT) * 0.5
+            draw.polyline([(x, y), (x, bottom)], color, width)
 
     def on_arrow(self, x, theme):
         """``x`` taps the arrow of a layer with FX layers (left of its picture)."""
@@ -208,6 +263,7 @@ class LayerItem(Widget):
         if t > 0.01:
             draw.rounded_rect_outline(r, radius, with_alpha(theme.accent, t * alpha), width=theme.px(1.5))
         thumb = self.picture_rect(theme)
+        self._draw_tree(dc, index, layer, thumb, alpha)
         if layer.is_group:
             half = thumb.width * 0.5
             icon_disclosure(layer.expanded)(dc, thumb.x0 + half * 0.45, thumb.cy, half * 1.4, alpha)
@@ -215,10 +271,6 @@ class LayerItem(Widget):
         elif layer.is_fx:
             draw.rounded_rect(thumb, theme.px(3.0), with_alpha((*tint[:3], 1.0), 0.55 * alpha))
             icon_fx_category(layer_fx.category(layer.fx))(dc, thumb.cx, thumb.cy, thumb.width, alpha)
-            stack = self.menu.a.layer_stack()
-            if stack is not None and stack.owner(index) is not None:      # on a layer: a hook
-                hook = theme.px(INDENT)
-                icon_hook(dc, thumb.x0 - hook * 0.6, thumb.cy, thumb.height * 0.7, alpha)
         else:
             if self._fx_owner():
                 arrow = theme.px(INDENT)
@@ -252,7 +304,8 @@ class MaskChip(PenButton):
     painted); empty without a mask (the row's *...* menu adds one)."""
 
     def __init__(self, menu, slot, **kwargs):
-        super().__init__("", layout='icon', size=(CHIP_W, ROW_H), enabled=self._has_mask, **kwargs)
+        super().__init__("", layout='icon', size=(CHIP_W, ROW_H), enabled=self._has_mask, visible=self._has_mask,
+                         **kwargs)
         self.menu = menu
         self.slot = slot
         self.on_click = self._click
@@ -453,6 +506,7 @@ class LayerScrollBar(Widget):
     interactive = True
 
     def __init__(self, menu, **kwargs):
+        kwargs.setdefault('visible', lambda: menu._max_offset() > 0)   # nothing to scroll: the rows take its place
         super().__init__(**kwargs)
         self.menu = menu
         self._grab = None      # pointer y minus the thumb's top while dragging the thumb

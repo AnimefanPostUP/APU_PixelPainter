@@ -345,6 +345,19 @@ class LayerStack:
                 return i
         return None
 
+    def tree_lines(self, index):
+        """The hierarchy lines of ``index``'s row (lists are drawn top layer first): per level
+        1 .. depth (outermost first), whether that level's line goes on below the row -- the
+        layer on the row's path at that level has a sibling below it (a lower index). The
+        last entry is the row's own connector: True a tee (more siblings below), False an
+        elbow (the last one)."""
+        path = [*reversed(self.ancestors(index)), index][1:]      # the nodes at depth 1 .. depth
+        out = []
+        for node in path:
+            parent = self.parent_index(node)
+            out.append(parent is not None and any(m < node for m in self.members(parent)))
+        return out
+
     def owner(self, index):
         """The pixel layer the FX layer ``index`` belongs to (it filters only that one), or None."""
         p = self.parent_index(index)
