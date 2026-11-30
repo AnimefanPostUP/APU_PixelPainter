@@ -309,6 +309,11 @@ class ColorSelector(Widget):
 
     # ---- pointer following (mouse hosts, e.g. the E key selector) -------------
 
+    @property
+    def follow_px(self):
+        """The follow margin in screen px (as laid out)."""
+        return self._follow_px
+
     def follows(self, x, y):
         """Whether the pointer at ``x``/``y`` sets the main part's color (hover selection):
         over the main part, or within ``follow_margin`` of it and over no other part (the
@@ -346,6 +351,18 @@ class ColorSelector(Widget):
                 return False   # same spot (float noise): keep the color exactly
             self._commit(color)
             return True
+        bar = self._hover_bar(x, y)
+        if bar is not None:
+            # A bar that follows too (shape.hover_bars): coming from the main part, the color
+            # from where the pointer rested there; the bar sets only its own channel.
+            base = f['rest'] if f['inside'] else current
+            f['inside'] = False
+            color = tuple(self.shape.tap(bar, x, y, base))
+            f['rest'] = color              # deliberate: kept when the pointer moves on
+            if self._same_color(color, current):
+                return False
+            self._commit(color)
+            return True
         if not f['inside']:
             return False
         f['inside'] = False
@@ -353,6 +370,16 @@ class ColorSelector(Widget):
             return False
         self._commit(f['rest'])
         return True
+
+    def _hover_bar(self, x, y):
+        """The hover bar (``shape.hover_bars``) under ``x``/``y``, its ends and outer side
+        extended by the follow margin (its values clamp there), or None."""
+        m = self._follow_px
+        for part in self.shape.hover_bars:
+            r = self.parts.get(part)
+            if r is not None and r.x0 - m <= x <= r.x1 + m and r.y0 - m <= y <= r.y1 + m:
+                return part
+        return None
 
     def _same_color(self, a, b):
         """Equal but for float noise (hue compared around the circle: 0 == 1)."""

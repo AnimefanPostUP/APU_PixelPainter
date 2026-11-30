@@ -238,6 +238,11 @@ class SettingsMenu:
                           on_click=lambda: a.wm_set('color_selector_sliders', set()))
         sliders = Row([none] + [self._flag('color_selector_sliders', s, s, size=(62.0, 26.0))
                                 for s in ('RGB', 'HSV', 'HSL')], gap=6.0)
+        e_menu = Column([Row([self._choice('color_pick_mode', m, label, size=(130.0, 26.0))
+                              for m, label in (('FULL', "Full"), ('QUICK', "Quick"))], gap=6.0),
+                         self._hint(("Quick: the hue loops around the sheet, the",
+                                     "saturation bar above it is set by hovering.",
+                                     "Tab inside the E menu switches."))], gap=6.0)
         preview = Column([self._toggle('pen_color_preview', "Preview only", size=(150.0, 28.0), painter=icon_eye),
                           self._hint(("On: the selector only previews; tap the old / new",
                                       "bubble to apply. Off: applies when the pen lifts."))], gap=6.0)
@@ -261,6 +266,7 @@ class SettingsMenu:
             self._group("Layout", layouts, tint, paint_color_wheel(None)),
             self._group("Color Model", model, tint),
             self._group("Channel Sliders", sliders, tint),
+            self._group("E Menu", e_menu, tint),
             self._group("Pen Color Selector", preview, tint, icon_eye),
             self._group("Palette (top right)", palette, tint),
         ]

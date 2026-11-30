@@ -117,6 +117,7 @@ class ColorShape:
 
     id = ''
     main = None            # the 2D part that can follow the pointer (hover hosts)
+    hover_bars = ()        # bars that follow the pointer too (hover hosts): their channel only
     free_channel = None    # the channel the main part does not set (wheel over the main part)
     part_channels = {}     # 1D part -> channel index it sets (wheel over that part)
 
@@ -269,6 +270,76 @@ class SheetShape(ColorShape):
         _handle_h(hue, h, alpha, theme)
         _handle_v(val, t, alpha, theme)
         _handle_v(sat, s, alpha, theme)
+        _cursor(sheet.x0 + h * sheet.width, sheet.y0 + t * sheet.height, _rgba(model, color, alpha),
+                grabbed == self.SHEET, alpha, theme)
+
+
+class QuickSheetShape(ColorShape):
+    """[ thin saturation bar ]  over  [ hue -> / tone ^ sheet ]: a quick layout for hover hosts
+    (the E menu's Quick mode; not among :data:`LAYOUTS`). Hovering the sheet picks hue and tone,
+    hovering the bar picks the saturation; the gap between them leaves room past the sheet's top
+    (the follow margin), so the brightest tones stay easy to reach. A host may loop the hue (its
+    pointer wrapped around the sheet's left / right end)."""
+
+    id = 'QUICK_SHEET'
+    SHEET, SATURATION = 'SHEET', 'SATURATION'
+    main = SHEET
+    hover_bars = (SATURATION,)
+    free_channel = S
+    part_channels = {SATURATION: S}
+    BAR_SCALE = 0.5        # the saturation bar: half as thick as the other layouts' bars
+
+    def main_point(self, color):
+        sheet = self.parts[self.SHEET]
+        return sheet.x0 + color[H] * sheet.width, sheet.y0 + color[T] * sheet.height
+
+    def natural_size(self):
+        sel = self.sel
+        return sel.area[0], sel.area[1] + sel.gap + sel.bar * self.BAR_SCALE
+
+    def arrange(self, rect, theme):
+        bar = self._px(theme, self.sel.bar * self.BAR_SCALE)
+        gap = self._px(theme, self.sel.gap)
+        self.parts = {
+            self.SHEET: Rect(rect.x0, rect.y0, rect.x1, rect.y1 - bar - gap),
+            self.SATURATION: Rect(rect.x0, rect.y1 - bar, rect.x1, rect.y1),
+        }
+        return self.parts
+
+    def part_at(self, x, y):
+        sheet, sat = self.parts[self.SHEET], self.parts[self.SATURATION]
+        return self.SATURATION if y > (sheet.y1 + sat.y0) * 0.5 else self.SHEET
+
+    def swipe(self, part, color, x, y, dx, dy, data, gain):
+        h, s, t = color
+        sheet = self.parts[self.SHEET]
+        if part == self.SATURATION:
+            return h, clamp01(s + dx * gain / max(1.0, self.parts[self.SATURATION].width)), t
+        return (h + dx * gain / max(1.0, sheet.width)) % 1.0, s, clamp01(t + dy * gain / max(1.0, sheet.height))
+
+    def tap(self, part, x, y, color):
+        h, s, t = color
+        r = self.parts[part]
+        fx = clamp01((x - r.x0) / max(1.0, r.width))
+        if part == self.SATURATION:
+            return h, fx, t
+        return min(fx, HUE_END), s, clamp01((y - r.y0) / max(1.0, r.height))
+
+    def draw(self, dc, color, grabbed, original):
+        theme, alpha, model = dc.theme, dc.alpha, self.model
+        h, s, t = color
+        sheet, sat = self.parts[self.SHEET], self.parts[self.SATURATION]
+        corner = self._px(theme, SHEET_ROUND)
+        _grid(sheet, lambda fx, fy: _rgba(model, (fx, s, fy), alpha), 24, 8, corner)
+        _grid(sat, lambda fx, fy: _rgba(model, (h, fx, t), alpha), 12, 1)
+        _outline(sheet, grabbed == self.SHEET, alpha, theme, corner)
+        _outline(sat, grabbed == self.SATURATION, alpha, theme)
+        if original is not None:
+            oh, os_, ot = original
+            faint = _faint(alpha)
+            _cross(sheet.x0 + oh * sheet.width, sheet.y0 + ot * sheet.height, faint, theme)
+            _tick_h(sat, os_, faint, theme)
+        _handle_h(sat, s, alpha, theme)
         _cursor(sheet.x0 + h * sheet.width, sheet.y0 + t * sheet.height, _rgba(model, color, alpha),
                 grabbed == self.SHEET, alpha, theme)
 
@@ -602,4 +673,4 @@ class TriangleShape(ColorShape):
         _cursor(px, py, _rgba(model, color, alpha), tri_grab, alpha, theme)
 
 
-SHAPES = {cls.id: cls for cls in (SheetShape, SquareShape, TriangleShape, WheelShape)}
+SHAPES = {cls.id: cls for cls in (SheetShape, SquareShape, TriangleShape, WheelShape, QuickSheetShape)}

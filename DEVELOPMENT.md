@@ -386,6 +386,10 @@ confirms; ESC/RMB cancel; actions run after the close animation.
   clicked or swiped; the wheel (`ColorSelector.wheel`) changes the bar under the mouse or
   the channel the main area does not set; Shift slows the mouse (the cursor is warped to
   the slowed point, so picking, drags and taps all get precise); RMB / Esc restore,
+  Tab = Full / Quick mode (`pixel_painter_color_pick_mode`; Quick: the kit's
+  `QuickSheetShape`, a hue / brightness sheet and a thin saturation bar above it that
+  follows the hover too (`ColorShape.hover_bars`), the hue looping as the cursor is
+  warped around the sheet's ends -- the E menu only, not the pen bar's selector),
   E = primary / secondary; it commits once, on release. It edits
   the color the pen paints. With *Preview* on (`pixel_painter_pen_color_preview`,
   settings popup > Color Selector) the pad is `live` (commits every step).

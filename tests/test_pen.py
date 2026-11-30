@@ -285,8 +285,9 @@ def pointer(type_, value, x, y, shift=False):
 
 
 class ColorPickTests(unittest.TestCase):
-    def open(self, layout='SQUARE', x=1000, y=1000):
+    def open(self, layout='SQUARE', x=1000, y=1000, mode='FULL'):
         self.ctx = PickerCtx(layout)
+        self.ctx.wm.pixel_painter_color_pick_mode = mode
         self.host = framework.ToolFrame()
         self.picker = self.host.add_subtool(color_pick.ColorPickTool())
         self.now = [0.0]
@@ -349,7 +350,7 @@ class ColorPickTests(unittest.TestCase):
     def test_past_the_edge_picks_the_edge_color(self):
         self.open()
         sq, hue = self.sel.parts['SQUARE'], self.sel.parts['HUE']
-        margin = self.sel._follow_px
+        margin = self.sel.follow_px
         self.assertGreater(margin, 0.0)
         self.move(sq.x0 + sq.width * 0.5, sq.y1 + margin * 0.5)    # above the square
         self.assertAlmostEqual(self.ctx.state['sub_color_v'], 1.0)
@@ -367,12 +368,67 @@ class ColorPickTests(unittest.TestCase):
     def test_hue_end_does_not_flip_to_the_start(self):
         self.open('SHEET')
         sheet = self.sel.parts['SHEET']
-        self.move(sheet.x1 + self.sel._follow_px * 0.5, sheet.cy)   # past the right (hue) end
+        self.move(sheet.x1 + self.sel.follow_px * 0.5, sheet.cy)   # past the right (hue) end
         px, _py = self.sel.main_point()
         self.assertAlmostEqual(px, sheet.x1, places=3)                # the marker stays there
         r, g, b = self.ctx.settings.rgb
         self.assertAlmostEqual(g, 0.0)                                # still red
         self.assertAlmostEqual(b, 0.0, places=4)
+
+    def test_quick_mode_is_sheet_and_saturation_bar(self):
+        self.open('WHEEL', mode='QUICK')
+        self.ctx.wm.pixel_painter_color_selector_sliders = {'RGB'}
+        self.assertEqual(self.sel.layout_id, 'QUICK_SHEET')
+        self.assertEqual(set(self.sel.parts), {'SHEET', 'SATURATION'})
+
+    def test_quick_hovering_the_bar_sets_only_saturation(self):
+        self.open(mode='QUICK')
+        sheet, bar = self.sel.parts['SHEET'], self.sel.parts['SATURATION']
+        self.assertGreater(bar.y0, sheet.y1)                         # the bar is above the sheet
+        x, y = sheet.x0 + sheet.width * 0.3, sheet.y0 + sheet.height * 0.6
+        self.move(x, y)
+        self.move(x, y, dt=0.5)                                      # pause: this hue / brightness
+        self.move(x, sheet.y1 - 1.0)                                 # on the way up ...
+        self.move(bar.x0 + bar.width * 0.8, bar.cy)                  # ... onto the bar
+        state = self.ctx.state
+        self.assertAlmostEqual(state['sub_color_h'], 0.3, places=3)
+        self.assertAlmostEqual(state['sub_color_v'], 0.6, places=3)
+        self.assertAlmostEqual(state['sub_color_s'], 0.8, places=3)
+        self.move(sheet.x0 + sheet.width * 0.5, sheet.y1 + self.sel.follow_px * 0.5)   # just above the sheet
+        self.assertAlmostEqual(state['sub_color_v'], 1.0)              # the top is reachable
+        self.assertAlmostEqual(state['sub_color_s'], 0.8, places=3)    # the saturation stays
+
+    def test_quick_hue_loops_and_moves_the_cursor(self):
+        self.open(mode='QUICK')
+        sheet = self.sel.parts['SHEET']
+        self.move(sheet.x1 - 2.0, sheet.cy)
+        self.move(sheet.x1 + 6.0, sheet.cy)                          # past the right end
+        warp_x, _warp_y = self.ctx.warps[-1]
+        self.assertAlmostEqual(warp_x, round(sheet.x0 + 6.0), delta=1)  # back in at the left
+        self.assertLess(self.ctx.state['sub_color_h'], 0.05)          # hue looped round to red
+        self.move(sheet.x0 + 6.0, sheet.cy)                          # (the warp's move)
+        self.move(sheet.x0 - 4.0, sheet.cy)                          # past the left end
+        self.assertGreater(self.ctx.state['sub_color_h'], 0.95)
+        self.assertTrue(self.picker.is_active)
+
+    def test_quick_does_not_loop_above_the_sheet_or_from_outside(self):
+        self.open(mode='QUICK')
+        sheet, bar = self.sel.parts['SHEET'], self.sel.parts['SATURATION']
+        self.move(bar.cx, bar.cy)
+        warps = len(self.ctx.warps)
+        self.move(bar.x1 + 30.0, bar.cy)                             # off the bar's end: no loop
+        self.move(sheet.x1 + 80.0, sheet.cy)                         # outside, beside the sheet
+        self.move(sheet.x1 + 60.0, sheet.cy)
+        self.assertEqual(len(self.ctx.warps), warps)
+
+    def test_tab_switches_the_mode(self):
+        self.open('WHEEL')
+        self.send('TAB', 'PRESS', 1000, 1000)
+        self.assertEqual(self.ctx.wm.pixel_painter_color_pick_mode, 'QUICK')
+        self.assertEqual(self.picker.selector.layout_id, 'QUICK_SHEET')
+        self.send('TAB', 'PRESS', 1000, 1000)
+        self.assertEqual(self.picker.selector.layout_id, 'WHEEL')
+        self.assertTrue(self.picker.is_active)
 
     def test_bar_click_and_drag(self):
         self.open()

@@ -723,6 +723,11 @@ SETTINGS = {
     'SETTINGS_TAB_PERFORMANCE': ("Performance", "Settings page: the C# backend."),
     'SETTINGS_TAB_SHORTCUTS': ("Shortcuts", "Settings page: the keyboard shortcuts."),
     'SET_SLIDERS_NONE': ("No Sliders", "Hides every channel slider of the color selector."),
+    'SET_COLOR_PICK_MODE_FULL': ("E Menu: Full", "The E key opens the color selector with its layout, bars and "
+                                                 "sliders. Tab inside it switches to Quick."),
+    'SET_COLOR_PICK_MODE_QUICK': ("E Menu: Quick", "The E key opens a hue / brightness sheet whose hue loops (the "
+                                                   "cursor wraps around its ends) and a thin saturation bar "
+                                                   "above it, set by hovering. Tab inside it switches to Full."),
     'SET_CLEAR_PALETTE': ("Clear Palette", "Empties the active palette."),
     'SET_GLOBAL_*': ("Global",
                      "On: this value is shared by every tool. Off: the active tool keeps its own."),

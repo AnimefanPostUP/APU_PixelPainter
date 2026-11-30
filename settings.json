@@ -301,6 +301,7 @@
     "MUL"
   ],
   "pixel_painter_circle_falloff": "SHAPE",
+  "pixel_painter_color_pick_mode": "QUICK",
   "pixel_painter_color_selector_layout": "SHEET",
   "pixel_painter_color_selector_model": "HSV",
   "pixel_painter_color_selector_sliders": [],
@@ -373,7 +374,7 @@
   "pixel_painter_save_image_blend": true,
   "pixel_painter_save_image_folder": "//textures/",
   "pixel_painter_save_image_method": "AUTO",
-  "pixel_painter_settings_tab": "PEN",
+  "pixel_painter_settings_tab": "COLOR",
   "pixel_painter_sharp_angle": 43.0,
   "pixel_painter_smear_falloff": "CONSTANT",
   "pixel_painter_smooth_falloff": "CONSTANT",

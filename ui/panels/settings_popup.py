@@ -68,6 +68,13 @@ def _draw_color(layout, context):
         "Every part is swiped like a touchpad (pen friendly); a tap jumps.",
         "Sliders: RGB / HSV / HSL channel bars under the selector (any combination).",
     ))
+    row = layout.row(align=True)
+    row.label(text="E Menu")
+    row.prop(wm, "pixel_painter_color_pick_mode", expand=True)
+    _hints(layout, (
+        "Quick: hue / brightness sheet (the hue loops around), saturation bar above it.",
+        "Tab inside the E menu switches.",
+    ))
 
     layout.separator()
     layout.label(text="Pen Color Selector")

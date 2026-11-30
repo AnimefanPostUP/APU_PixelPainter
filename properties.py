@@ -360,6 +360,12 @@ def _pen_properties():
             name="Show Color Sliders",
             description="Fold out the channel sliders, their input fields and the hex code under the pen color selector",
             default=False, update=_persist),
+        'color_pick_mode': bpy.props.EnumProperty(
+            name="E Menu", description="The color selector the E key opens (Tab inside it switches)",
+            items=[('FULL', "Full", "The color selector with its layout, bars and channel sliders"),
+                   ('QUICK', "Quick", "A hue / brightness sheet whose hue loops (the cursor wraps around its "
+                                      "left / right end) and a thin saturation bar above it, set by hovering")],
+            default='FULL', update=_persist),
     }
 
 

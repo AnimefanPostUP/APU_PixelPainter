@@ -19,6 +19,11 @@ spot under the cursor.
   the main area does not set (Sheet: saturation, Square / Triangle: hue,
   Wheel: value / lightness). Shift: fine steps.
 * E: switch between the primary and secondary color.
+* Two modes (``pixel_painter_color_pick_mode``; Tab switches): *Full* -- the selector
+  above --, and *Quick*: only a hue / brightness sheet and a thin saturation bar above
+  it (``QuickSheetShape``). Hovering the bar sets the saturation (the hue / brightness
+  from where the mouse paused on the sheet stay); past the sheet's left / right end the
+  cursor comes back in at the other end, so the hue loops.
 * Click outside the selector / Enter / Space: done.
 * Right-click / Esc: restore the colors from before and close (during a drag:
   only discard that drag).
@@ -79,6 +84,7 @@ class ColorPickTool(ToolFrame):
 
     def on_register(self):
         self.bind(Shortcut('E'), self._toggle_target)
+        self.bind(Shortcut('TAB'), self._toggle_mode)
         self.bind(Shortcut('WHEELUPMOUSE', None), lambda ctx, ev: self._adjust_saturation(ctx, ev, +1))
         self.bind(Shortcut('WHEELDOWNMOUSE', None), lambda ctx, ev: self._adjust_saturation(ctx, ev, -1))
         self.bind(Shortcut(('RET', 'NUMPAD_ENTER', 'SPACE')), self._confirm)
@@ -125,16 +131,22 @@ class ColorPickTool(ToolFrame):
         except Exception:
             return default
 
+    @staticmethod
+    def _quick(ctx):
+        """The Quick mode is on (``pixel_painter_color_pick_mode``)."""
+        return getattr(ctx.wm, 'pixel_painter_color_pick_mode', 'FULL') == 'QUICK'
+
     def _build(self, ctx, event):
         state = ctx.state
+        quick = self._quick(ctx)
         self.selector = ColorSelector(
             lambda: (state['sub_color_h'], state['sub_color_s'], state['sub_color_v']),
             lambda h, s, v: self._set_hsv(ctx, h, s, v),
             original=lambda: (state['sub_color_start_h'], state['sub_color_start_s'], state['sub_color_start_v']),
             live=True,
-            layout=self._setting(ctx, 'layout', 'SHEET'),
+            layout='QUICK_SHEET' if quick else self._setting(ctx, 'layout', 'SHEET'),
             model=self._setting(ctx, 'model', 'HSV'),
-            sliders=set(self._setting(ctx, 'sliders', set()) or ()),
+            sliders=() if quick else set(self._setting(ctx, 'sliders', set()) or ()),
             gain=_GAIN, gap=BAR_GAP, follow_margin=FOLLOW_MARGIN, key='COLOR_SELECTOR')
         bubble = ColorBubble(lambda: self._bubble_colors(ctx), True, lambda: True, radius=13.0)
         bubble.interactive = False
@@ -233,13 +245,32 @@ class ColorPickTool(ToolFrame):
         self._last_real = (tx, ty)
         return self._pointer
 
+    def _loop_hue(self, ctx, event, before, x, y):
+        """Quick mode: a pointer crossing the sheet's left / right end (from ``before``, inside
+        it, beside the sheet) comes back in at the other end -- the cursor moves along --, so
+        the hue loops. Above / below the sheet, or coming from outside, nothing loops."""
+        sheet = self.selector.parts.get('SHEET') if self._quick(ctx) else None
+        if sheet is None or self.overlay.dragging is not None or sheet.width <= 1.0:
+            return x, y
+        margin = self.selector.follow_px
+        if not (sheet.x0 <= before[0] <= sheet.x1 and sheet.y0 - margin <= y <= sheet.y1 + margin):
+            return x, y
+        if sheet.x0 <= x <= sheet.x1:
+            return x, y
+        x = sheet.x0 + (x - sheet.x0) % sheet.width
+        self._warp(ctx, event, x, y)
+        self._pointer = (x, y)
+        self._last_real = (int(round(x)), int(round(y)))
+        return x, y
+
     # ---- events ----------------------------------------------------------------------
 
     def on_event(self, ctx, event):
         overlay = self.overlay
         if overlay is None:
             return
-        x, y = self._track(ctx, event)
+        before = self._pointer
+        x, y = self._loop_hue(ctx, event, before, *self._track(ctx, event))
         selector = self.selector
         was_dragging = overlay.dragging is not None
         if (not was_dragging and event.type == 'LEFTMOUSE' and event.value == 'PRESS'
@@ -286,6 +317,17 @@ class ColorPickTool(ToolFrame):
             return
         step = _WHEEL_STEP_FINE if event.shift else _WHEEL_STEP
         self.selector.wheel(*self._track(ctx, event), direction * step)
+        ctx.redraw()
+
+    def _toggle_mode(self, ctx, event):
+        """Tab: Full <-> Quick (saved as the setting); the menu is built again around the cursor."""
+        if self.overlay is not None and self.overlay.dragging is not None:
+            return
+        try:
+            ctx.wm.pixel_painter_color_pick_mode = 'FULL' if self._quick(ctx) else 'QUICK'
+        except Exception:
+            return
+        self._build(ctx, event)
         ctx.redraw()
 
     def _toggle_target(self, ctx, event):
