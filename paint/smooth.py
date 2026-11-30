@@ -21,16 +21,9 @@ def smooth_buffer(arr, w, h, pixels, smooth_radius, opacity, pixel_weights=None,
     if native.enabled():
         if native.smooth(arr, w, h, pixels, pixel_weights, smooth_radius, opacity, valid=valid) is not None:
             return
-    arr_4ch = arr.reshape(h, w, 4)
+    arr_4ch, valid_2d = arr.reshape(h, w, 4), _valid_grid(valid, w, h)
     updates = {}   # (py, px) -> new RGB; written after the loop (every read sees the input)
-    valid_2d = None if valid is None else np.asarray(valid, dtype=bool).reshape(h, w)
-
-    if pixel_weights is None:
-        pixel_weights = [1.0] * len(pixels)
-
-    for (px, py), weight in zip(pixels, pixel_weights):
-        if not (0 <= px < w and 0 <= py < h) or weight <= 0.0:
-            continue
+    for px, py, weight in _targets(pixels, pixel_weights, w, h):
         x0 = max(0, px - smooth_radius)
         x1 = min(w - 1, px + smooth_radius)
         y0 = max(0, py - smooth_radius)
@@ -53,6 +46,18 @@ def smooth_buffer(arr, w, h, pixels, smooth_radius, opacity, pixel_weights=None,
     _write_updates(arr_4ch, updates)
 
 
+def _valid_grid(valid, w, h):
+    return None if valid is None else np.asarray(valid, dtype=bool).reshape(h, w)
+
+
+def _targets(pixels, pixel_weights, w, h):
+    """``(px, py, weight)`` of the pixels inside the image with a weight above 0."""
+    weights = pixel_weights if pixel_weights is not None else [1.0] * len(pixels)
+    for (px, py), weight in zip(pixels, weights):
+        if 0 <= px < w and 0 <= py < h and weight > 0.0:
+            yield px, py, weight
+
+
 def _write_updates(arr_4ch, updates):
     """Store the ``{(py, px): rgb}`` results (later entries of a pixel win, like the
     full-copy version did)."""
@@ -71,15 +76,9 @@ def smear_buffer(arr, w, h, pixels, dx, dy, smear_reach, opacity, pixel_weights=
         if native.smear(arr, w, h, pixels, pixel_weights, dx, dy, smear_reach, opacity,
                         valid=valid) is not None:
             return
-    arr_4ch = arr.reshape(h, w, 4)
+    arr_4ch, valid_2d = arr.reshape(h, w, 4), _valid_grid(valid, w, h)
     updates = {}   # (py, px) -> new RGB; written after the loop (every read sees the input)
-    valid_2d = None if valid is None else np.asarray(valid, dtype=bool).reshape(h, w)
-    if pixel_weights is None:
-        pixel_weights = [1.0] * len(pixels)
-
-    for (px, py), weight in zip(pixels, pixel_weights):
-        if not (0 <= px < w and 0 <= py < h) or weight <= 0.0:
-            continue
+    for px, py, weight in _targets(pixels, pixel_weights, w, h):
         src_x = int(round(px - dx * smear_reach))
         src_y = int(round(py - dy * smear_reach))
         if valid_2d is not None:

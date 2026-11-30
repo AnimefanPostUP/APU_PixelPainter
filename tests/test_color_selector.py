@@ -157,7 +157,8 @@ class TriangleTests(_SelectorCase):
     start = (0.25, 0.5, 0.5)
 
     def test_parts(self):
-        tri, ring = self.sel.parts['TRIANGLE'], self.sel.parts['RING']
+        self.assertIn('TRIANGLE', self.sel.parts)
+        ring = self.sel.parts['RING']
         self.assertEqual(self.sel.part_at(ring.cx, ring.cy), 'TRIANGLE')
         self.assertEqual(self.sel.part_at(ring.x1 - 2, ring.cy), 'RING')
 
@@ -310,7 +311,7 @@ class SliderFieldTests(_SelectorCase):
         self.assertEqual(self.hsv, self.start)
 
     def test_hue_in_degrees_wraps_and_tab_moves_on(self):
-        f = self._edit('HSV_H')
+        self._edit('HSV_H')
         type_text(self.ui, '450')
         self.ui.handle(key('TAB'))
         self.assertAlmostEqual(self.hsv[0], 0.25)

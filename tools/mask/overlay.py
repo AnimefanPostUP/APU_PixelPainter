@@ -10,6 +10,7 @@ import gpu
 import numpy as np
 from gpu_extras.batch import batch_for_shader
 
+from ...overlays.gpu_prims import draw_uniform, overlay_state
 from . import geometry as geo
 from . import data
 from .data import active, allowed
@@ -253,17 +254,12 @@ def draw_hint(context, text=PICK_HINT):
     tw, th = blf.dimensions(font, text)
     x, y = (region.width - tw) * 0.5, 40.0 * context.preferences.system.ui_scale
     pad = 6.0
-    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
     box = [(x - pad, y - pad), (x + tw + pad, y - pad), (x + tw + pad, y + th + pad), (x - pad, y + th + pad)]
-    gpu.state.blend_set('ALPHA')
-    batch = batch_for_shader(shader, 'TRI_FAN', {"pos": box})
-    shader.bind()
-    shader.uniform_float("color", (0.1, 0.1, 0.1, 0.85))
-    batch.draw(shader)
-    blf.position(font, x, y, 0)
-    blf.color(font, 1.0, 1.0, 1.0, 1.0)
-    blf.draw(font, text)
-    gpu.state.blend_set('NONE')
+    with overlay_state():
+        draw_uniform('TRI_FAN', box, (0.1, 0.1, 0.1, 0.85))
+        blf.position(font, x, y, 0)
+        blf.color(font, 1.0, 1.0, 1.0, 1.0)
+        blf.draw(font, text)
 
 
 def draw_edit_frame(context):

@@ -11,16 +11,14 @@
   Brushes window's tiles).
 """
 
-import math
-
 from ...kit import RingSegment
 from ...kit import draw
 from ...kit.theme import with_alpha
 from ...kit.widget import _resolve
 from ..icons.custom_brushes import paint_brush
 from ..icons.extras import paint_ao, paint_edges, paint_fill
-from ..metrics import DRAG_THRESHOLD
 from ..style import PenButton
+from .drag import PayloadDrag
 from ....tools.pen.actions.brushes import FILLING_TOOLS
 
 
@@ -40,10 +38,8 @@ def item_painter(bar, item_fn):
     return paint
 
 
-class ItemDrag:
+class ItemDrag(PayloadDrag):
     """Drag a tool / brush item (see the module docs)."""
-
-    bar = None
 
     def drag_item(self):
         return None
@@ -58,26 +54,8 @@ class ItemDrag:
         except Exception:
             return False
 
-    def drag_begin(self, x, y):
-        self._press = (x, y)
-        self._carry = ('tool', self.drag_item(), self.drag_origin())
-        self._moved = False
-
-    def drag_update(self, x, y):
-        if not self._moved:
-            reach = self.bar.overlay.theme.px(DRAG_THRESHOLD)
-            self._moved = math.hypot(x - self._press[0], y - self._press[1]) >= reach
-        if self._moved:
-            self.bar.drag_preview = (self._carry, x, y, self)
-
-    def drag_end(self, x, y, cancelled=False):
-        self.bar.drag_preview = None
-        if cancelled:
-            return
-        if self._moved:
-            self.bar.drop(self._carry, x, y, self)
-        else:
-            self.activate()
+    def drag_payload(self):
+        return 'tool', self.drag_item(), self.drag_origin()
 
 
 class ToolSlot(ItemDrag, RingSegment):

@@ -6,6 +6,8 @@ of its UV island; each stamp is clipped to the island under its center.
 
 import numpy as np
 
+from ...utils.math_utils import neighbour_shifts
+
 from . import mesh
 
 
@@ -96,18 +98,11 @@ def _dilate_labels(labels, w, h):
     """Unlabelled texels next to a labelled one (8-neighbourhood) take its label."""
     src = labels.reshape(h, w)
     out = src.copy()
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
-            if dx == 0 and dy == 0:
-                continue
-            ty = slice(max(0, -dy), h - max(0, dy))
-            tx = slice(max(0, -dx), w - max(0, dx))
-            sy = slice(max(0, dy), h - max(0, -dy))
-            sx = slice(max(0, dx), w - max(0, -dx))
-            target = out[ty, tx]
-            nb = src[sy, sx]
-            fill = (target < 0) & (nb >= 0)
-            target[fill] = nb[fill]
+    for ty, tx, sy, sx in neighbour_shifts(w, h):
+        target = out[ty, tx]
+        nb = src[sy, sx]
+        fill = (target < 0) & (nb >= 0)
+        target[fill] = nb[fill]
     return out.reshape(-1)
 
 

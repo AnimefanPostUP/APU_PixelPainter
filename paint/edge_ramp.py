@@ -26,6 +26,7 @@ the same on both sides of the edge:
 import numpy as np
 
 from ..utils import native
+from ..utils.math_utils import texel_ranges
 
 
 EDGE_MODES = ('ANGLE', 'ALL', 'MARKED')
@@ -145,12 +146,8 @@ def segment_distance(seg_px, seg_label, labels, w, h, reach):
             return result
     lo = np.minimum(seg[:, 0], seg[:, 1]) - reach
     hi = np.maximum(seg[:, 0], seg[:, 1]) + reach
-    x0 = np.clip(np.ceil(lo[:, 0] - 0.5), 0, w).astype(np.int64)
-    x1 = np.clip(np.floor(hi[:, 0] - 0.5), -1, w - 1).astype(np.int64)
-    y0 = np.clip(np.ceil(lo[:, 1] - 0.5), 0, h).astype(np.int64)
-    y1 = np.clip(np.floor(hi[:, 1] - 0.5), -1, h - 1).astype(np.int64)
-    nx, ny = np.maximum(0, x1 - x0 + 1), np.maximum(0, y1 - y0 + 1)
-    n = nx * ny
+    x0, x1, y0, y1, n = texel_ranges(lo, hi, w, h)
+    nx = np.maximum(0, x1 - x0 + 1)
     todo = np.flatnonzero(n > 0)
     start = 0
     while start < len(todo):

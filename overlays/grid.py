@@ -5,6 +5,7 @@ import gpu_extras.batch
 import numpy as np
 
 from ..utils import blender_utils
+from .gpu_prims import draw_uniform, overlay_state
 
 
 def _grid_vertices(sx_min, px_width, w, x_step, left, right, sy_min, py_height, h, y_step, bot, top):
@@ -69,21 +70,11 @@ def draw_pixel_grid_overlay(context, grid_opacity):
     x_step = max(1, int((min_spacing / abs(px_width)) + 0.999999)) if px_width != 0 else 1
     y_step = max(1, int((min_spacing / abs(py_height)) + 0.999999)) if py_height != 0 else 1
 
-    gpu.state.blend_set('ALPHA')
-    gpu.state.depth_test_set('NONE')
-    gpu.state.line_width_set(1.0)
-
     vertices = _grid_vertices(sx_min, px_width, w, x_step, screen_left, screen_right,
                               sy_min, py_height, h, y_step, screen_bot, screen_top)
-
     if len(vertices):
-        shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-        batch = gpu_extras.batch.batch_for_shader(shader, 'LINES', {"pos": vertices})
-        shader.uniform_float("color", (1.0, 1.0, 1.0, grid_opacity * 0.6))
-        batch.draw(shader)
-
-    gpu.state.blend_set('NONE')
-    gpu.state.depth_test_set('LESS_EQUAL')
+        with overlay_state(line_width=1.0):
+            draw_uniform('LINES', vertices, (1.0, 1.0, 1.0, grid_opacity * 0.6))
 
 
 # ---- 3D Viewport -------------------------------------------------------------------

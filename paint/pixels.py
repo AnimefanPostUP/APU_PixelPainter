@@ -3,7 +3,6 @@ mode (:func:`write_pixels_to_image`), blend alpha (:func:`set_pixels_alpha`).
 Each tries the C# backend first (utils/native.py) and falls back to NumPy.
 """
 
-
 import numpy as np
 
 from ..utils import native
@@ -35,48 +34,35 @@ def write_pixels_to_image(img, pixels, color, base_buffer=None,
             protect_transparent):
         return
     w, h = img.size
-    arr  = base_buffer.copy() if base_buffer is not None else pixel_io.read(img)
-
-    # Flat RGBA base indices and per-pixel weights of the coordinates inside the image.
+    arr = base_buffer.copy() if base_buffer is not None else pixel_io.read(img)
     xy = native.coords(pixels)
-    inside = (xy[:, 0] >= 0) & (xy[:, 0] < w) & (xy[:, 1] >= 0) & (xy[:, 1] < h)
+    inside, base = _inside(xy, w, h)
     if not inside.any():
         return
-    flat_idx = (xy[inside, 1].astype(np.int64) * w + xy[inside, 0]) * 4
-    weights = (np.ones(int(inside.sum()), dtype=np.float32) if pixel_weights is None
+    weights = (np.ones(len(base), dtype=np.float32) if pixel_weights is None
                else native.weights_array(pixel_weights, len(xy))[inside])
-
     if protect_transparent:
-        alpha_mask = arr[flat_idx + 3] > 1e-6
-        if not np.any(alpha_mask):
+        keep = arr[base + 3] > 1e-6
+        if not keep.any():
             return
-        flat_idx = flat_idx[alpha_mask]
-        weights = weights[alpha_mask]
+        base, weights = base[keep], weights[keep]
 
-    src = np.array([color[0], color[1], color[2]], dtype=np.float32)
-
-    # Destination RGB as [N, 3]
-    dst = np.stack([arr[flat_idx], arr[flat_idx + 1], arr[flat_idx + 2]], axis=1)
-
-
-
-    # Farbmischung: Stärke * Falloff (weight) pro Pixel
-    per_pixel_opacity = opacity * weights
-    per_pixel_opacity = np.clip(per_pixel_opacity, 0.0, 1.0)
-    out = np.clip(draw_blending._apply_blend(dst, src, blend, per_pixel_opacity[:, None]), 0.0, 1.0)
-
-    arr[flat_idx]     = out[:, 0]
-    arr[flat_idx + 1] = out[:, 1]
-    arr[flat_idx + 2] = out[:, 2]
-
-    # Alpha blend wie gehabt: opacity * falloff (weight)
+    # Color: blended by strength x falloff per pixel; alpha moves toward alpha_opacity as much.
+    mix = np.clip(opacity * weights, 0.0, 1.0)
+    rgb = base[:, None] + np.arange(3)
+    src = np.asarray(color[:3], dtype=np.float32)
+    arr[rgb] = np.clip(draw_blending._apply_blend(arr[rgb], src, blend, mix[:, None]), 0.0, 1.0)
     alpha_target = float(max(0.0, min(1.0, alpha_opacity)))
-    alpha_dst = arr[flat_idx + 3]
-    alpha_mix = per_pixel_opacity
-    arr[flat_idx + 3] = alpha_dst + (alpha_target - alpha_dst) * alpha_mix
+    alpha = arr[base + 3]
+    arr[base + 3] = alpha + (alpha_target - alpha) * mix
+    pixel_io.write(img, arr)    # uploads and redraws the editors showing the image
 
-    # Uploads and tags every VIEW_3D / IMAGE_EDITOR showing the image for redraw.
-    pixel_io.write(img, arr)
+
+def _inside(xy, w, h):
+    """``(mask, base)``: which coordinates lie inside the image, and the flat RGBA index
+    of the first channel of each of those."""
+    inside = (xy[:, 0] >= 0) & (xy[:, 0] < w) & (xy[:, 1] >= 0) & (xy[:, 1] < h)
+    return inside, (xy[inside, 1].astype(np.int64) * w + xy[inside, 0]) * 4
 
 
 def _write_pixels_native(img, pixels, color, base_buffer, blend, opacity, alpha_opacity,
@@ -89,13 +75,12 @@ def _write_pixels_native(img, pixels, color, base_buffer, blend, opacity, alpha_
         return True
     # Like the Python path: nothing (not even the base buffer) is written
     # when no pixel is inside the image / visible.
-    inside = (xy[:, 0] >= 0) & (xy[:, 0] < w) & (xy[:, 1] >= 0) & (xy[:, 1] < h)
+    inside, base = _inside(xy, w, h)
     if not inside.any():
         return True
     if protect_transparent:
         alpha_src = base_buffer if base_buffer is not None else pixel_io.buffer(img)
-        idx = (xy[inside, 1].astype(np.int64) * w + xy[inside, 0]) * 4 + 3
-        if not np.any(alpha_src[idx] > np.float32(1e-6)):
+        if not np.any(alpha_src[base + 3] > np.float32(1e-6)):
             return True
     arr = pixel_io.buffer(img)
     if base_buffer is not None:
@@ -133,8 +118,8 @@ def _blend_alpha(arr, w, h, pixels, pixel_weights, alpha, mix, protect):
     xy = native.coords(pixels)
     weights = (np.ones(len(xy), dtype=np.float64) if pixel_weights is None
                else native.weights_array(pixel_weights, len(xy)).astype(np.float64))
-    inside = (xy[:, 0] >= 0) & (xy[:, 0] < w) & (xy[:, 1] >= 0) & (xy[:, 1] < h)
-    idx = (xy[inside, 1].astype(np.int64) * w + xy[inside, 0]) * 4 + 3
+    inside, base = _inside(xy, w, h)
+    idx = base + 3
     weights = weights[inside]
     if len(idx) == 0:
         return

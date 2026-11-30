@@ -481,7 +481,7 @@ class LayerServiceTest(unittest.TestCase):
     def test_image_choices(self):
         self.service.enable(self.tex)
         b = self.bpy.data.images.new("B", 4, 3)
-        a = self.bpy.data.images.new("a", 4, 3)
+        self.bpy.data.images.new("a", 4, 3)
         self.bpy.data.images.new("Small", 2, 3)                   # other size
         self.bpy.data.images.new(".hidden", 4, 3)                 # starts with '.'
         render = self.bpy.data.images.new("Render Result", 4, 3)
@@ -1329,7 +1329,7 @@ class LayerServiceTest(unittest.TestCase):
         self.assertIn("frame 2", self.service.peek(self.tex).layers[2].name)
 
     def test_export_sprite_sheet(self):
-        layer = self._animated(2)
+        self._animated(2)
         for k in range(4):
             self.service.set_frame(self.tex, k)
             self.paint(self.target_paint_image(), 0, 0, (k / 4.0, 0.0, 0.0, 1.0))

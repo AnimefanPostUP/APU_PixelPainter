@@ -5,6 +5,27 @@ import random
 import numpy as np
 
 
+def neighbour_shifts(w, h):
+    """The 8 neighbour offsets of an ``h x w`` grid as slice pairs: ``(ty, tx, sy, sx)`` --
+    ``grid[ty, tx]`` and ``grid[sy, sx]`` are every cell and its neighbour at that offset."""
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dx == 0 and dy == 0:
+                continue
+            yield (slice(max(0, -dy), h - max(0, dy)), slice(max(0, -dx), w - max(0, dx)),
+                   slice(max(0, dy), h - max(0, -dy)), slice(max(0, dx), w - max(0, -dx)))
+
+
+def texel_ranges(lo, hi, w, h):
+    """The texels whose centers lie in the boxes ``lo`` .. ``hi`` ((N, 2) pixel units):
+    ``(x0, x1, y0, y1, count)`` per box (inclusive ranges inside the image; count 0: none)."""
+    x0 = np.clip(np.ceil(lo[:, 0] - 0.5), 0, w).astype(np.int64)
+    x1 = np.clip(np.floor(hi[:, 0] - 0.5), -1, w - 1).astype(np.int64)
+    y0 = np.clip(np.ceil(lo[:, 1] - 0.5), 0, h).astype(np.int64)
+    y1 = np.clip(np.floor(hi[:, 1] - 0.5), -1, h - 1).astype(np.int64)
+    return x0, x1, y0, y1, np.maximum(0, x1 - x0 + 1) * np.maximum(0, y1 - y0 + 1)
+
+
 def get_pixels_in_shape(cx, cy, radius, mode):
     """Return set of (px, py) image pixels covered by the brush shape.
 

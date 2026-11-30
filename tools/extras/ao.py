@@ -16,6 +16,7 @@ import math
 import numpy as np
 
 from ...utils import native
+from ...utils.math_utils import neighbour_shifts, texel_ranges
 
 
 MAX_CANDIDATES = 1 << 22     # (triangle, texel) pairs tested per rasterization chunk
@@ -47,12 +48,8 @@ def texel_surface(cache, w, h, targets):
     pts = uv * np.array((w, h), dtype=np.float64)                  # (T, 3, 2) pixel units
     normals = _face_normals(cache.tri_pos)
     lo, hi = pts.min(axis=1), pts.max(axis=1)
-    x0 = np.clip(np.ceil(lo[:, 0] - 0.5), 0, w).astype(np.int64)
-    x1 = np.clip(np.floor(hi[:, 0] - 0.5), -1, w - 1).astype(np.int64)
-    y0 = np.clip(np.ceil(lo[:, 1] - 0.5), 0, h).astype(np.int64)
-    y1 = np.clip(np.floor(hi[:, 1] - 0.5), -1, h - 1).astype(np.int64)
-    nx, ny = np.maximum(0, x1 - x0 + 1), np.maximum(0, y1 - y0 + 1)
-    n = nx * ny
+    x0, x1, y0, y1, n = texel_ranges(lo, hi, w, h)
+    nx = np.maximum(0, x1 - x0 + 1)
     e1, e2 = pts[:, 1] - pts[:, 0], pts[:, 2] - pts[:, 0]
     det = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
     tris = np.flatnonzero((n > 0) & (np.abs(det) > 1e-12))
@@ -92,18 +89,11 @@ def texel_surface(cache, w, h, targets):
         gpos, gnrm = pos.reshape(h, w, 3), nrm.reshape(h, w, 3)
         new_has = grid_has.copy()
         miss = missing.reshape(h, w)
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if dx == 0 and dy == 0:
-                    continue
-                ty = slice(max(0, -dy), h - max(0, dy))
-                tx = slice(max(0, -dx), w - max(0, dx))
-                sy = slice(max(0, dy), h - max(0, -dy))
-                sx = slice(max(0, dx), w - max(0, -dx))
-                take = miss[ty, tx] & ~new_has[ty, tx] & grid_has[sy, sx]
-                gpos[ty, tx][take] = gpos[sy, sx][take]
-                gnrm[ty, tx][take] = gnrm[sy, sx][take]
-                new_has[ty, tx] |= take
+        for ty, tx, sy, sx in neighbour_shifts(w, h):
+            take = miss[ty, tx] & ~new_has[ty, tx] & grid_has[sy, sx]
+            gpos[ty, tx][take] = gpos[sy, sx][take]
+            gnrm[ty, tx][take] = gnrm[sy, sx][take]
+            new_has[ty, tx] |= take
         has = new_has.reshape(-1)
     return pos[targets], nrm[targets], has[targets]
 

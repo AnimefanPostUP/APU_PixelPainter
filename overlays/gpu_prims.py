@@ -1,7 +1,12 @@
 """Small GPU drawing primitives shared by the canvas overlays (POST_PIXEL, screen space).
+
+``draw_uniform`` / ``draw_sector`` draw with the GPU state the caller set (an
+``overlay_state()`` block: alpha blending, no depth test); the ``draw_*`` helpers that
+draw one thing set that state themselves.
 """
 
 import math
+from contextlib import contextmanager
 
 import gpu
 import gpu_extras.batch
@@ -11,19 +16,52 @@ from ..utils import blender_utils
 
 
 # ---------------------------------------------------------------------------
-# Internal GPU helpers
+# Building blocks
+# ---------------------------------------------------------------------------
+
+@contextmanager
+def overlay_state(line_width=None):
+    """Alpha blending, no depth test (and ``line_width``) inside the block; Blender's
+    defaults after it."""
+    gpu.state.blend_set('ALPHA')
+    gpu.state.depth_test_set('NONE')
+    if line_width is not None:
+        gpu.state.line_width_set(line_width)
+    try:
+        yield
+    finally:
+        gpu.state.blend_set('NONE')
+        gpu.state.depth_test_set('LESS_EQUAL')
+        if line_width is not None:
+            gpu.state.line_width_set(1.0)
+
+
+def draw_uniform(prim, vertices, color):
+    """``vertices`` as ``prim`` ('LINES', 'LINE_STRIP', 'TRIS', 'TRI_FAN') in one color."""
+    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+    batch = gpu_extras.batch.batch_for_shader(shader, prim, {"pos": vertices})
+    shader.uniform_float("color", color)
+    batch.draw(shader)
+
+
+def arc_points(cx, cy, radius, a0=0.0, a1=math.tau, steps=40):
+    """``steps + 1`` points on the circle from angle ``a0`` to ``a1`` (radians)."""
+    return [(cx + radius * math.cos(a0 + (a1 - a0) * i / steps), cy + radius * math.sin(a0 + (a1 - a0) * i / steps))
+            for i in range(steps + 1)]
+
+
+def draw_sector(cx, cy, radius, color, a0=0.0, a1=math.tau, steps=40):
+    """A filled circle (or the pie slice ``a0`` .. ``a1``)."""
+    draw_uniform('TRI_FAN', [(cx, cy), *arc_points(cx, cy, radius, a0, a1, steps)], color)
+
+
+# ---------------------------------------------------------------------------
+# Shapes
 # ---------------------------------------------------------------------------
 
 def draw_lines(vertices, color):
-    gpu.state.blend_set('ALPHA')
-    gpu.state.depth_test_set('NONE')
-    gpu.state.line_width_set(1.5)
-    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-    batch  = gpu_extras.batch.batch_for_shader(shader, 'LINES', {"pos": vertices})
-    shader.uniform_float("color", color)
-    batch.draw(shader)
-    gpu.state.blend_set('NONE')
-    gpu.state.depth_test_set('LESS_EQUAL')
+    with overlay_state(line_width=1.5):
+        draw_uniform('LINES', vertices, color)
 
 
 def view_to_region_affine(v2d):
@@ -100,72 +138,29 @@ def draw_precision_pixel_guide(context, px, py, color=(1.0, 1.0, 1.0, 0.85)):
         (right, top - hy), (right, top),
     ]
 
-    gpu.state.blend_set('ALPHA')
-    gpu.state.depth_test_set('NONE')
-    gpu.state.line_width_set(1.0)
-    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-    batch = gpu_extras.batch.batch_for_shader(shader, 'LINES', {"pos": verts})
-    shader.uniform_float("color", color)
-    batch.draw(shader)
-    gpu.state.blend_set('NONE')
-    gpu.state.depth_test_set('LESS_EQUAL')
+    with overlay_state(line_width=1.0):
+        draw_uniform('LINES', verts, color)
 
 
 def draw_wide_circle_outline(cx, cy, radius, rgba, width=2.0, steps=60):
-    """Draw a thin circle outline."""
-    steps = max(8, int(steps))
-    verts = []
-    for i in range(steps):
-        a0 = 2 * math.pi * i / steps
-        a1 = 2 * math.pi * (i + 1) / steps
-        verts.append((cx + radius * math.cos(a0), cy + radius * math.sin(a0)))
-        verts.append((cx + radius * math.cos(a1), cy + radius * math.sin(a1)))
+    """A circle outline ``width`` px wide (draws with the caller's GPU state)."""
+    pts = arc_points(cx, cy, radius, steps=max(8, int(steps)))
     gpu.state.line_width_set(width)
-    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-    batch  = gpu_extras.batch.batch_for_shader(shader, 'LINES', {"pos": verts})
-    shader.uniform_float("color", rgba)
-    batch.draw(shader)
+    draw_uniform('LINES', [p for a, b in zip(pts, pts[1:]) for p in (a, b)], rgba)
 
 
 def draw_filled_circle(cx, cy, radius, color, segments=40):
-    verts = [(cx, cy)]
-    for index in range(segments + 1):
-        angle = (2.0 * math.pi * index) / segments
-        verts.append((cx + math.cos(angle) * radius, cy + math.sin(angle) * radius))
-    gpu.state.blend_set('ALPHA')
-    gpu.state.depth_test_set('NONE')
-    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-    batch = gpu_extras.batch.batch_for_shader(shader, 'TRI_FAN', {"pos": verts})
-    shader.uniform_float("color", color)
-    batch.draw(shader)
-    gpu.state.blend_set('NONE')
-    gpu.state.depth_test_set('LESS_EQUAL')
+    with overlay_state():
+        draw_sector(cx, cy, radius, color, steps=segments)
 
 
 def draw_circle_outline(cx, cy, radius, color, segments=40):
-    verts = []
-    for index in range(segments + 1):
-        angle = (2.0 * math.pi * index) / segments
-        verts.append((cx + math.cos(angle) * radius, cy + math.sin(angle) * radius))
-    gpu.state.blend_set('ALPHA')
-    gpu.state.depth_test_set('NONE')
-    gpu.state.line_width_set(1.5)
-    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-    batch = gpu_extras.batch.batch_for_shader(shader, 'LINE_STRIP', {"pos": verts})
-    shader.uniform_float("color", color)
-    batch.draw(shader)
-    gpu.state.blend_set('NONE')
-    gpu.state.depth_test_set('LESS_EQUAL')
+    with overlay_state(line_width=1.5):
+        draw_uniform('LINE_STRIP', arc_points(cx, cy, radius, steps=segments), color)
 
 
 def draw_fill(vertices, color):
-    gpu.state.blend_set('ALPHA')
-    gpu.state.depth_test_set('NONE')
-    shader = gpu.shader.from_builtin('UNIFORM_COLOR')
-    batch = gpu_extras.batch.batch_for_shader(shader, 'TRI_FAN', {"pos": vertices})
-    shader.uniform_float("color", color)
-    batch.draw(shader)
-    gpu.state.blend_set('NONE')
-    gpu.state.depth_test_set('LESS_EQUAL')
+    with overlay_state():
+        draw_uniform('TRI_FAN', vertices, color)
 
 

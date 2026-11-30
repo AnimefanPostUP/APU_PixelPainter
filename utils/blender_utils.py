@@ -83,19 +83,15 @@ def get_window_region_and_v2d(area):
 
 
 def get_brush_image_radius(context):
-    """Map brush screen-pixel size [1-512] linearly to image pixel radius [0-64]."""
+    """The brush radius in image pixels: the active tool's size (0..64), else the radius of
+    Blender's brush size (:func:`get_raw_brush_image_radius`)."""
     try:
         wm = context.window_manager
         if hasattr(wm, 'pixel_painter_active_size'):
             return max(0, min(64, int(wm.pixel_painter_active_size)))
-
-        ups   = context.tool_settings.unified_paint_settings
-        brush = context.tool_settings.image_paint.brush
-        size  = ups.size if ups.use_unified_size else (brush.size if brush else 1)
     except Exception:
-        size = 1
-    size = max(1, min(512, size))
-    return round((size - 1) * 64 / 64)
+        pass
+    return get_raw_brush_image_radius(context)
 
 
 BRUSH_SIZE_MAX = 5000  # Blender's hard limit for brush / unified size
@@ -126,15 +122,10 @@ def set_raw_brush_size(context, size):
 
 
 def get_raw_brush_image_radius(context):
-    """Map raw brush/unified size [1-512] to image radius [0-64], ignoring routed tool size."""
-    try:
-        ups = context.tool_settings.unified_paint_settings
-        brush = context.tool_settings.image_paint.brush
-        size = ups.size if ups.use_unified_size else (brush.size if brush else 1)
-    except Exception:
-        size = 1
-    size = max(1, min(512, size))
-    return round((size - 1) * 64 / 64)
+    """The image radius of Blender's brush size (unified or per brush; the tools' own size
+    ignored): the size minus one, the size clamped to 1..512 (the tools write size =
+    radius + 1)."""
+    return max(1, min(512, get_raw_brush_size(context))) - 1
 
 
 def get_brush_blend_mode(context):

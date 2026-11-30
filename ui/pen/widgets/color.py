@@ -10,22 +10,19 @@ from ...kit import draw
 from ...kit.geometry import best_circle, ring_segment_points
 from ...kit.theme import with_alpha
 from ...kit.widget import _resolve
-from ..metrics import DRAG_THRESHOLD, GRADIENT_MARKER, MIX_BUBBLE_MARGIN
+from ..metrics import GRADIENT_MARKER, MIX_BUBBLE_MARGIN
+from .drag import PayloadDrag
 
 
-class ColorDrag:
-    """Drag & drop for pen menu widgets (mixin, before the widget class).
+class ColorDrag(PayloadDrag):
+    """Drag & drop of colors / palettes for pen menu widgets (mixin, before the widget class).
 
     A drag carries a payload: ``('color', rgb, origin)`` or ``('palette', palette,
     origin)``; ``origin`` names where it came from (``('palette_color', i)``,
     ``('project', i)``, ``('library', i)`` or None). ``drag_payload()`` gives it
-    (default: ``drag_color()`` as a color); None: nothing to drag. A press that
-    moves less than ``DRAG_THRESHOLD`` is a tap (``activate``); a longer move
-    carries the payload, shown under the pen, and the release drops it
-    (:meth:`PenBar.drop`). Targets define ``accepts(payload)`` and
+    (default: ``drag_color()`` as a color); None: nothing to drag (:class:`.drag.PayloadDrag`:
+    tap or drag). Targets define ``accepts(payload)`` and
     ``accept_drop(payload, source)``. Off with the *Drag Colors* setting."""
-
-    bar = None
 
     def drag_color(self):
         return None
@@ -43,27 +40,6 @@ class ColorDrag:
 
     def accepts(self, payload):
         return False
-
-    def drag_begin(self, x, y):
-        self._press = (x, y)
-        self._carry = self.drag_payload()
-        self._moved = False
-
-    def drag_update(self, x, y):
-        if not self._moved:
-            reach = self.bar.overlay.theme.px(DRAG_THRESHOLD)
-            self._moved = math.hypot(x - self._press[0], y - self._press[1]) >= reach
-        if self._moved:
-            self.bar.drag_preview = (self._carry, x, y, self)
-
-    def drag_end(self, x, y, cancelled=False):
-        self.bar.drag_preview = None
-        if cancelled:
-            return
-        if self._moved:
-            self.bar.drop(self._carry, x, y, self)
-        else:
-            self.activate()
 
 
 class ColorCorner(ColorDrag, CornerSegment):
