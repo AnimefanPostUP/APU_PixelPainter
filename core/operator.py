@@ -21,6 +21,7 @@ from ..ui.kit import anim
 from ..overlays import brush_outline, cursor as cursor_overlays, handler as draw_handler
 from ..overlays import grid as draw_gridoverlay
 from ..overlays import element_outline
+from ..tools.mask import editmode as mask_editmode
 from ..tools.mask import overlay as mask_overlay
 from ..tools import pickers
 from ..brushes import service as brush_service
@@ -493,9 +494,9 @@ class PixelPainterOperator(Operator):
                 # (the new session owns the state, handlers and cursor).
                 return {'CANCELLED', 'PASS_THROUGH'}
 
-            if not _supported_space(context):
+            if not _supported_space(context) or mask_editmode.blocking(context):
                 self._cleanup()
-                return {'CANCELLED'}
+                return {'CANCELLED', 'PASS_THROUGH'} if mask_editmode.running() else {'CANCELLED'}
 
             self._set_modal_cursor(context)
 
@@ -532,6 +533,8 @@ class PixelPainterOperator(Operator):
             return {'CANCELLED'}
 
     def invoke(self, context, event):
+        if mask_editmode.blocking(context):
+            return {'PASS_THROUGH'}     # choosing mask faces in Edit Mode: the click is Blender's
         if not _supported_space(context):
             return {'CANCELLED'}
 

@@ -325,6 +325,9 @@ class MaskChip(PenButton):
         layer = self.menu.layer(index)
         if layer is None or not layer.has_mask:
             return
+        if hasattr(self.menu, 'edit_mask'):
+            self.menu.edit_mask(index)       # a model mask opens the Mask window
+            return
         self.menu.a.layer_run('EDIT_MASK', index)
 
     def draw_self(self, dc):
@@ -339,6 +342,10 @@ class MaskChip(PenButton):
         side = min(r.width, r.height) - 2 * pad
         box = Rect.from_center(r.cx, r.cy, side, side)
         draw_image(self.menu.a.layer_image(index, mask=True), box)
+        if getattr(layer, 'has_model_mask', False):    # a model mask: a small triangle in the corner
+            t = side * 0.32
+            draw.triangle((box.x1 - t, box.y0), (box.x1, box.y0), (box.x1, box.y0 + t),
+                          (1.0, 0.55, 0.15, dc.alpha))
         if not layer.mask_enabled:   # crossed out while the mask is off
             draw.polyline([(box.x0, box.y0), (box.x1, box.y1)], (0.95, 0.3, 0.3, dc.alpha), max(1.0, theme.px(1.5)))
         if self._editing():

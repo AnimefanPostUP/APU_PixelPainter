@@ -15,7 +15,7 @@ from mathutils.bvhtree import BVHTree
 class MeshCache:
     __slots__ = ('key', 'bvh', 'tri_verts', 'tri_loops', 'verts', 'uvs', 'density',
                  'tri_uv', 'tri_pos', 'uv_min', 'uv_max', 'uv_sign', 'uv_ok', 'version', '_adj', '_nbrs', '_centroids',
-                 'edges', 'edge_marked')
+                 'edges', 'edge_marked', 'tri_poly')
 
     def __init__(self, key, bvh, tri_verts, tri_loops, verts, uvs, density):
         self.key = key
@@ -43,6 +43,7 @@ class MeshCache:
         self._centroids = None
         self.edges = None            # (E, 2) vertex indices of the mesh's real edges (no triangulation diagonals)
         self.edge_marked = None      # (E,) bool: marked sharp, or None
+        self.tri_poly = None         # (T,) polygon of each loop triangle (of the evaluated mesh), or None
 
 
 _cache_version = 0
@@ -108,6 +109,9 @@ def _build(context, obj, uv_name, key):
         mesh.loop_triangles.foreach_get('loops', tri_loops)
         tri_loops = tri_loops.reshape(-1, 3)
 
+        tri_poly = np.empty(n_tris, dtype=np.int32)
+        mesh.loop_triangles.foreach_get('polygon_index', tri_poly)
+
         uvs = np.empty(n_loops * 2, dtype=np.float32)
         uv_layer.data.foreach_get('uv', uvs)
         uvs = uvs.reshape(-1, 2)
@@ -140,6 +144,7 @@ def _build(context, obj, uv_name, key):
     cache = MeshCache(key, bvh, tri_verts, tri_loops, verts, uvs, density)
     cache.edges = edges
     cache.edge_marked = edge_marked
+    cache.tri_poly = tri_poly
     return cache
 
 

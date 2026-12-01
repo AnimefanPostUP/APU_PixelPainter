@@ -74,6 +74,8 @@ def _cleanup_runtime():
         _module('core.history').unregister()
         if f"{__package__}.layers.service" in sys.modules:
             _module('layers.service').unregister()
+        if f"{__package__}.tools.mask.editmode" in sys.modules:
+            _module('tools.mask.editmode').unregister()   # its Finish buttons' draw handlers
         core.STATE['running'] = False
         core.STATE['current_cx'] = None
         core.STATE['current_cy'] = None
@@ -112,6 +114,7 @@ def register():
     _module('ui.icons.tool_icons').register()
     for cls in _classes():
         bpy.utils.register_class(cls)
+    _module('tools.mask.editmesh').register()      # Edit Mode's Select menu entry
     for tool in _module('ui.workspace_tool').TOOLS:
         bpy.utils.register_tool(tool)
 
@@ -157,6 +160,10 @@ def unregister():
             bpy.utils.unregister_tool(tool)
         except Exception:
             pass
+    try:
+        _module('tools.mask.editmesh').unregister()
+    except Exception:
+        pass
     for cls in reversed(_classes()):
         try:
             bpy.utils.unregister_class(cls)

@@ -55,6 +55,7 @@ BASE_NAME = "Background"
 VERSION = 1
 KINDS = ('PIXEL', 'GROUP', 'FX')
 MAX_DEPTH = 4                           # groups inside groups
+MAX_MODEL_GROW = 16                     # model masks: pixels added around the faces
 
 _BLENDS = frozenset(blend_modes.ids())
 
@@ -77,6 +78,40 @@ def _tiles(value):
 
 def _fps(value):
     return max(1, min(MAX_FPS, _int(value, DEFAULT_FPS)))
+
+
+def model_mask(value):
+    """A model mask's settings, complete: ``{'faces': {object name: [face, ...]}, 'grow':
+    pixels, 'invert': bool}`` -- or ``{}`` (no model mask: ``value`` is not a dict).
+
+    A model mask is a layer mask whose pixels come from chosen mesh faces (white on them,
+    black elsewhere). The mask image stays an ordinary mask image (merging, saving and
+    the backup use it unchanged); *Bake* drops these settings and it is painted again."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value) if value else None
+        except (TypeError, ValueError):
+            value = None
+    if not isinstance(value, dict):
+        return {}
+    faces = {}
+    raw = value.get('faces')
+    if isinstance(raw, dict):
+        for name, items in raw.items():
+            try:
+                kept = sorted({int(f) for f in items if int(f) >= 0})
+            except (TypeError, ValueError):
+                continue
+            if kept:
+                faces[str(name)] = kept
+    return {'faces': faces, 'grow': max(0, min(MAX_MODEL_GROW, _int(value.get('grow', 0), 0))),
+            'invert': bool(value.get('invert', False))}
+
+
+def model_mask_text(value):
+    """``value`` (a model mask) as stored: compact JSON, "" for none."""
+    value = model_mask(value) if value else {}
+    return json.dumps(value, sort_keys=True, separators=(',', ':')) if value else ""
 
 
 def tile_count(tiles):
@@ -103,6 +138,7 @@ class Layer:
     expanded: bool = True     # groups: the Layers window lists their members
     passthrough: bool = False  # groups: merged right onto the layers below (FX inside reach them)
     hooked: bool = False      # older files: an FX "hooked" onto the layer below (normalize makes it a child)
+    mask_model: dict = field(default_factory=dict)    # a model mask: its faces (see model_mask()); {}: none
 
     @classmethod
     def from_dict(cls, data):
@@ -122,7 +158,8 @@ class Layer:
                    fx=str(data.get('fx') or "") if kind == 'FX' else "",
                    params=dict(params) if (kind == 'FX' and isinstance(params, dict)) else {},
                    expanded=bool(data.get('expanded', True)), passthrough=bool(data.get('passthrough', False)),
-                   hooked=bool(data.get('hooked', False)) and kind == 'FX')
+                   hooked=bool(data.get('hooked', False)) and kind == 'FX',
+                   mask_model=model_mask(data.get('mask_model')) if data.get('mask') else {})
 
     @property
     def is_pixel(self):
@@ -139,6 +176,11 @@ class Layer:
     @property
     def has_mask(self):
         return bool(self.mask)
+
+    @property
+    def has_model_mask(self):
+        """The mask is a *model mask*: chosen mesh faces, rendered into the mask image."""
+        return bool(self.mask) and bool(self.mask_model)
 
     @property
     def animated(self):

@@ -236,6 +236,10 @@ def _nothing_to_paint(stack):
     return f"'{layer.name}' is {what}: paint a pixel layer, or give it a mask to paint"
 
 
+MODEL_MASK_BLOCK = ("'{name}' has a Model Mask: choose its faces with the Mask window's selection tools "
+                    "(or Bake it to a texture mask to paint it)")
+
+
 def block_reason(img):
     """Why ``img`` may not be painted (a locked / hidden layer, or a composite whose layer
     image is missing), or None."""
@@ -248,8 +252,10 @@ def block_reason(img):
     found = layer_of(img)
     if found is None:
         return None
-    _target, stack, index, _is_mask = found
+    _target, stack, index, is_mask = found
     layer = stack.layers[index]
+    if is_mask and layer.has_model_mask:
+        return MODEL_MASK_BLOCK.format(name=layer.name)
     lock = stack.locked_by(index)
     if lock is not None:
         other = stack.layers[lock]

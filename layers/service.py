@@ -67,7 +67,8 @@ above it):
 from ..model import layer_fx, layer_stack as ls
 from .core import (composite_of, invalidate, load, missing_layers, peek, refresh, set_status, set_warning,
                    _Op, _push_now, _store, _suspect)
-from .operations import (add_fx, attach_fx, add_group, add_layer, add_mask, apply_layers, apply_mask, delete_layer,
+from .operations import (add_fx, attach_fx, add_group, add_layer, add_mask, add_model_mask, apply_layers, apply_mask,
+                         bake_model_mask, delete_layer, set_model_mask,
                          delete_mask, drop_layer, enable, group_layer, invert_mask, make_local_copy, merge_down,
                          merge_group, merge_visible, move_layer, reset_fx, select_layer, set_edit_mask, set_fx_param,
                          step_layer, toggle_expanded, toggle_property, ungroup)
@@ -123,6 +124,12 @@ ACTIONS = (   # (id, label, description)
     ('FLATTEN', "Flatten", "Merge everything into a single layer (hidden layers are dropped)"),
     ('APPLY', "Apply Layers", "Keep the merged result as the texture and remove the layers"),
     ('ADD_MASK', "Add Mask", "Add a mask to the layer (white shows, black hides)"),
+    ('ADD_MODEL_MASK', "Add Model Mask",
+     "Add a mask made of mesh faces: the chosen faces show the layer. It starts with the paint mask's "
+     "choice (or every face) and is edited with the Mask window's selection tools"),
+    ('BAKE_MODEL_MASK', "Bake to Texture Mask",
+     "Turn the model mask into an ordinary mask image that is painted by hand"),
+    ('UPDATE_MODEL_MASK', "Update Model Mask", "Draw the model mask again from its faces (after mesh / UV edits)"),
     ('EDIT_MASK', "Edit Mask", "Paint the layer's mask instead of its pixels"),
     ('MASK_ENABLED', "Use Mask", "Turn the layer's mask on / off"),
     ('INVERT_MASK', "Invert Mask", "Invert the layer's mask"),
@@ -187,8 +194,21 @@ _LAYER_ACTIONS = {
     'INVERT_MASK': invert_mask,
     'APPLY_MASK': apply_mask,
     'DELETE_MASK': delete_mask,
+    'BAKE_MODEL_MASK': bake_model_mask,
+    'ADD_MODEL_MASK': lambda target, index: _model_mask_action('ADD', target, index),
+    'UPDATE_MODEL_MASK': lambda target, index: _model_mask_action('UPDATE', target, index),
     'FOCUS': lambda target, index: focus_layer(target, index),    # (defined further down)
 }
+
+
+def _model_mask_action(kind, target, index):
+    """Model masks are drawn from the mesh (``tools/mask/target.py``, which needs the context)."""
+    import bpy
+    from ..tools.mask import target as mask_target
+    if kind == 'ADD':
+        mask_target.add_model_mask(bpy.context, target, index)
+    else:
+        mask_target.update_model_mask(bpy.context, target, index)
 
 
 def _run(target, action, index=None):

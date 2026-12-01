@@ -129,11 +129,20 @@ def _draw_flat(batch, shader, context):
 
 
 def _blocked_for_draw(context, image):
-    """Cached paintable pixels for drawing (no mesh access), or None."""
+    """``(key, unstriped pixels)`` for drawing (cached data only, no mesh access), or None.
+    While a layer's model mask is edited: the pixels it shows (:mod:`.target`), else the
+    paint mask's paintable pixels."""
     wm = context.window_manager
-    if not active(wm) or not getattr(wm, 'pixel_painter_mask_show', True):
+    if not getattr(wm, 'pixel_painter_mask_show', True):
         return None
-    return allowed(context, image, refresh_data=False)
+    from . import target
+    view = target.view_for_draw(context, image)
+    if view is not None:
+        return view
+    if not active(wm):
+        return None
+    pixels = allowed(context, image, refresh_data=False)
+    return None if pixels is None else (data.allowed_key(), pixels)
 
 
 def draw_2d(context, v2d, image):
@@ -141,12 +150,13 @@ def draw_2d(context, v2d, image):
     global _batch2d
     if v2d is None or image is None:
         return
-    allowed_pixels = _blocked_for_draw(context, image)
-    if allowed_pixels is None:
+    view = _blocked_for_draw(context, image)
+    if view is None:
         return
+    view_key, allowed_pixels = view
     w, h = image.size
     shader = _flat_shader()
-    if _batch2d[0] != data.allowed_key():
+    if _batch2d[0] != view_key:
         rows, starts, ends = geo.blocked_runs(~allowed_pixels.reshape(h, w))
         verts = geo.run_triangles(rows, starts, ends)
         batch = None
@@ -154,7 +164,7 @@ def draw_2d(context, v2d, image):
             verts3 = np.zeros((len(verts), 3), dtype=np.float32)
             verts3[:, :2] = verts
             batch = batch_for_shader(shader, 'TRIS', {"pos": verts3})
-        _batch2d = (data.allowed_key(), batch)
+        _batch2d = (view_key, batch)
     batch = _batch2d[1]
     if batch is None:
         return
@@ -183,9 +193,10 @@ def draw_3d(context, image):
     """3D Viewport: red stripes over mesh triangles whose UV center is protected (POST_VIEW)."""
     global _batch3d
     from ...core.view3d import mesh as v3d_mesh
-    allowed_pixels = _blocked_for_draw(context, image)
-    if allowed_pixels is None:
+    view = _blocked_for_draw(context, image)
+    if view is None:
         return
+    view_key, allowed_pixels = view
     cache = v3d_mesh.cached_mesh()
     rv3d = getattr(context, 'region_data', None)
     if cache is None or rv3d is None:
@@ -198,7 +209,7 @@ def draw_3d(context, image):
     if shader is None:
         _draw_3d_fallback(cache, allowed_pixels, w, h, obj, rv3d, stripe_colors(context)[0])
         return
-    key = (cache.version, data.allowed_key())
+    key = (cache.version, view_key)
     if _batch3d[0] != key:
         local = _blocked_triangles(cache, allowed_pixels, w, h)
         batch = (batch_for_shader(shader, 'TRIS', {"pos": local.reshape(-1, 3).astype(np.float32)})

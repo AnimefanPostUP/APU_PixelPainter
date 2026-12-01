@@ -334,6 +334,7 @@ def draw_layers_section(context, layout):
     row = box.row(align=True)
     if not layer.has_mask:
         row.operator(op, text="Add Mask", icon='MOD_MASK').action = 'ADD_MASK'
+        row.operator(op, text="Model Mask", icon='MESH_DATA').action = 'ADD_MODEL_MASK'
     else:
         row.operator(op, text="Edit Mask", depress=stack.edit_mask, icon='BRUSH_DATA').action = 'EDIT_MASK'
         row.operator(op, text="", icon='CHECKBOX_HLT' if layer.mask_enabled else 'CHECKBOX_DEHLT').action = \
@@ -341,6 +342,12 @@ def draw_layers_section(context, layout):
         row.operator(op, text="", icon='ARROW_LEFTRIGHT').action = 'INVERT_MASK'
         row.operator(op, text="", icon='CHECKMARK').action = 'APPLY_MASK'
         row.operator(op, text="", icon='X').action = 'DELETE_MASK'
+        if layer.has_model_mask:
+            faces = sum(len(v) for v in layer.mask_model.get('faces', {}).values())
+            row = box.row(align=True)
+            row.label(text=f"Model Mask: {faces} faces", icon='MESH_DATA')
+            row.operator(op, text="Update", icon='FILE_REFRESH').action = 'UPDATE_MODEL_MASK'
+            row.operator(op, text="Bake", icon='TEXTURE').action = 'BAKE_MODEL_MASK'
     if layer.is_pixel:
         _draw_animation(box, stack, layer, op)
     box.prop(context.window_manager, "pixel_painter_layers_show_image")

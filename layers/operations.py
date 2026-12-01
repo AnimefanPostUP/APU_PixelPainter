@@ -386,7 +386,7 @@ def merge_group(target, index=None):
         start = stack.block_start(index)
         merged = Layer(uid=uid_of(img), name=group.name, opacity=group.opacity, blend=group.blend,
                        visible=group.visible, mask=group.mask, mask_enabled=group.mask_enabled,
-                       parent=group.parent)
+                       parent=group.parent, mask_model=dict(group.mask_model))
         removed = stack.layers[start:index + 1]
         stack.layers[start:index + 1] = [merged]
         for gone in removed:
@@ -671,9 +671,72 @@ def delete_mask(target, index=None):
     with _Op():
         _orphan(layer.mask)
         layer.mask = ""
+        layer.mask_model = {}
         if index == stack.active:
             stack.edit_mask = False
         _commit(target, stack, "Delete Layer Mask")
+
+
+def add_model_mask(target, index=None, model=None, pixels=None):
+    """A *model mask* on the layer: the mask image holds ``pixels`` (flat RGBA, white on
+    the chosen faces -- ``tools/mask/target.py`` draws them), ``model`` its faces / grow /
+    invert (:func:`model.layer_stack.model_mask`). Edit Mask turns on: the Mask window's
+    selection tools then edit it. Returns True when it was added."""
+    stack = load(target)
+    if stack is None:
+        return False
+    index = stack.active if index is None else index
+    layer = stack.layers[index]
+    if layer.has_mask:
+        set_warning(f"'{layer.name}' already has a mask")
+        return False
+    with _Op():
+        img = _new_image(target, stack, _image_name(target, layer.name, True), pixels=pixels,
+                         fill=(1.0, 1.0, 1.0, 1.0))
+        layer.mask = uid_of(img)
+        layer.mask_enabled = True
+        layer.mask_model = ls.model_mask(model or {}) or ls.model_mask({'faces': {}})
+        stack.select(index)
+        stack.edit_mask = True
+        _commit(target, stack, "Add Model Mask")
+    set_status("Model mask added: choose its faces with the Mask window's selection tools")
+    return True
+
+
+def set_model_mask(target, index, model, message="Edit Model Mask", pixels=None, later=False):
+    """Store the model mask's new settings (``pixels``: its new image content, recorded as
+    a history step; None: already written by the caller)."""
+    stack = load(target)
+    if stack is None:
+        return False
+    layer = stack.layers[index] if 0 <= index < len(stack.layers) else None
+    if layer is None or not layer.has_mask:
+        return False
+    with _Op():
+        if pixels is not None:
+            img = find_image(layer.mask)
+            if img is not None:
+                _write_history(img, pixels, message)
+        layer.mask_model = ls.model_mask(model) or ls.model_mask({'faces': {}})
+        _commit(target, stack, message, later=later)
+    return True
+
+
+def bake_model_mask(target, index=None):
+    """The model mask becomes a texture mask: its image stays, its faces are forgotten --
+    it is painted by hand from now on."""
+    stack = load(target)
+    if stack is None:
+        return
+    index = stack.active if index is None else index
+    layer = stack.layers[index]
+    if not layer.has_model_mask:
+        set_warning(f"'{layer.name}' has no model mask")
+        return
+    with _Op():
+        layer.mask_model = {}
+        _commit(target, stack, "Bake Model Mask", pixels_changed=False)
+    set_status("Baked to a texture mask: paint it (black hides, white shows)")
 
 
 def set_edit_mask(target, on):
@@ -682,7 +745,10 @@ def set_edit_mask(target, on):
         return
     stack.edit_mask = bool(on) and stack.active_layer.has_mask
     _store(target, stack)
-    set_status("Painting the mask (black hides, white shows)" if stack.edit_mask else "Painting the layer")
+    if stack.edit_mask and stack.active_layer.has_model_mask:
+        set_status("Editing the model mask: choose faces with the Mask window's selection tools")
+    else:
+        set_status("Painting the mask (black hides, white shows)" if stack.edit_mask else "Painting the layer")
 
 
 def invert_mask(target, index=None):
@@ -690,10 +756,13 @@ def invert_mask(target, index=None):
     if stack is None:
         return
     index = stack.active if index is None else index
-    img = find_image(stack.layers[index].mask)
+    layer = stack.layers[index]
+    img = find_image(layer.mask)
     if img is None:
         return
     with _Op():
+        if layer.has_model_mask:      # stays a model mask: drawn inverted from now on
+            layer.mask_model = dict(layer.mask_model, invert=not layer.mask_model.get('invert', False))
         arr = pixel_io.read(img).reshape(-1, 4)
         value = 1.0 - np.clip(arr[:, :3].mean(axis=1) * arr[:, 3], 0.0, 1.0)
         arr[:, 0] = arr[:, 1] = arr[:, 2] = value
@@ -729,6 +798,7 @@ def apply_mask(target, index=None):
                     _write_history(frame_img, lc.bake_layer(px, 1.0, mask), "Apply Layer Mask")
         _orphan(layer.mask)
         layer.mask = ""
+        layer.mask_model = {}
         stack.edit_mask = False
         _commit(target, stack, "Apply Layer Mask")
 

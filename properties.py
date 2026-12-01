@@ -435,6 +435,7 @@ def _mask_properties():
                 ('MESH_PART', "Mesh Parts", "Choose connected mesh parts (loose parts are separate)"),
                 ('SHARP', "Sharp Areas", "Choose areas between sharp edges (faces meeting at more than "
                                          "the Sharp Angle)"),
+                ('FACE', "Faces", "Choose single faces"),
             ],
             default='UV_ISLAND', update=_redraw_mask),
         'sharp_angle': bpy.props.FloatProperty(
@@ -452,6 +453,9 @@ def _mask_properties():
         'mask_opacity': bpy.props.FloatProperty(
             name="Mask Opacity", description="How strongly the red stripes cover the protected area",
             min=0.0, max=1.0, default=0.15, subtype='FACTOR', update=_redraw_mask),
+        'mask_brush_size': bpy.props.IntProperty(
+            name="Mask Brush Size", description="Radius of the mask's Add / Remove brush circle (screen pixels)",
+            min=2, max=400, soft_max=200, default=30, update=_redraw_mask),
     }
 
 
@@ -652,8 +656,12 @@ SCENE_PROPERTIES = {
         name="Pixel Painter Palettes", description="The project's color palettes (JSON, see tools/color_palette.py)",
         default="", options={'HIDDEN'}),
     'mask_selection': lambda: bpy.props.StringProperty(
-        name="Pixel Painter Mask", description="Chosen mask islands / parts (JSON, see tools/mask.py)",
+        name="Pixel Painter Mask", description="Chosen mask faces (JSON, see tools/mask/data.py)",
         default="", options={'HIDDEN'}),
+    'mask_exact': lambda: bpy.props.BoolProperty(
+        name="Pixel Painter Mask Exact",
+        description="The mask's faces are exactly the chosen ones (older files: one face per island)",
+        default=False, options={'HIDDEN'}),
     'pen_layout': lambda: bpy.props.StringProperty(
         name="Pixel Painter Pen Layout",
         description="Pen menu windows: open, position, scale, lock (JSON, see tools/pen_layout.py)",

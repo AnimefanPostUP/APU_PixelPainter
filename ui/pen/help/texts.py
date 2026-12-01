@@ -430,10 +430,30 @@ COLOR = {
 
 # ---- Mask --------------------------------------------------------------------------------
 
+MODEL_MASK_TEXT = ("A mask made of mesh faces: the layer shows on the chosen faces only. It starts with "
+                   "the paint mask's choice (or every face).")
+MODEL_MASK_NOTE = ("Edit Mask on: the Mask window's Pick, Add / Remove and Edit Mode tools change its faces. "
+                   "Bake to Texture turns it into a mask you paint.")
+
 MASK = {
-    'MASKWIN_EDIT': ("Edit",
+    'MASKWIN_EDIT': ("Pick",
                      "Choose islands / parts: tap them on the canvas, drag across several.",
-                     "ESC or right click ends choosing."),
+                     "ESC or right click ends choosing. While a layer's model mask is edited (Edit Mask), "
+                     "every tool here changes that mask instead of the paint mask."),
+    'MASKWIN_ADD': ("Add Brush",
+                    "Paint faces on: every face under the circle (on screen) is chosen -- with the source, "
+                    "its whole island / part.",
+                    "Only faces you can see. [ / ] or Size: the circle's size. ESC ends."),
+    'MASKWIN_REMOVE': ("Remove Brush",
+                       "Paint faces off: every face under the circle (on screen) is dropped -- with the source, "
+                       "its whole island / part.",
+                       "Only faces you can see. [ / ] or Size: the circle's size. ESC ends."),
+    'MASKWIN_BRUSH_SIZE': ("Brush Size", "Radius of the Add / Remove circle in screen pixels.",
+                           "Its first half covers up to about 80 px for fine control."),
+    'MASKWIN_EDIT_MODE': ("Edit Mode",
+                          "Switches the mesh to Edit Mode with the mask's faces selected: choose faces with any "
+                          "Blender selection tool, then press Finish (top of the viewport) to come back.",
+                          "Cancel drops the change. Your own mesh selection and mode are put back."),
     'MASKWIN_MASK': ("Mask On / Off", "Only the chosen islands / parts get paint while it is on."),
     'MASKWIN_OPACITY': ("Stripe Opacity",
                         "How visible the red stripes over protected pixels are.",
@@ -443,8 +463,8 @@ MASK = {
     'MASKWIN_GROW': ("Grow", "Extra pixels around each chosen island / part (covers seams)."),
     'MASKWIN_CLEAR': ("Reset", "Forgets all chosen islands / parts (asks first)."),
     'MASKWIN_SOURCE': ("Source",
-                       "What you choose: UV islands, connected mesh parts or sharp areas (split at "
-                       "edges sharper than the Sharp angle). A tap steps."),
+                       "What you choose: UV islands, connected mesh parts, sharp areas (split at "
+                       "edges sharper than the Sharp angle) or single faces. A tap steps."),
     'MASKWIN_SHARP_ANGLE': ("Sharp Angle", "Edges sharper than this split the mesh into sharp areas."),
 }
 
@@ -680,7 +700,15 @@ LAYERS = {
     'LAYERS_MENU_HOOK': ("Apply Only to Layer Below",
                          "The FX layer becomes a child of the pixel layer right below it and filters only that "
                          "layer; on a layer already: Apply to All Below (out of it again)."),
-    'LAYERS_EDIT_MASK': ("Edit Mask", "Paint the mask instead of the layer: black hides, white shows."),
+    'LAYERS_MENU_ADD_MODEL_MASK': ("Add Model Mask", MODEL_MASK_TEXT, MODEL_MASK_NOTE),
+    'LAYERS_NEW_MODEL_MASK': ("Model Mask", MODEL_MASK_TEXT, MODEL_MASK_NOTE),
+    'LAYERS_BAKE_MODEL_MASK': ("Bake to Texture",
+                               "The model mask becomes an ordinary mask image: its faces are forgotten and you "
+                               "paint it by hand (black hides, white shows)."),
+    'LAYERS_UPDATE_MODEL_MASK': ("Update", "Draws the model mask again from its faces -- after you changed the "
+                                           "mesh or its UVs."),
+    'LAYERS_EDIT_MASK': ("Edit Mask", "Paint the mask instead of the layer: black hides, white shows.",
+                         "A model mask is edited with the Mask window's selection tools instead (it opens)."),
     'LAYERS_USE_MASK': ("Use Mask", "Turns the mask on / off without deleting it."),
     'LAYERS_INVERT_MASK': ("Invert Mask", "Swaps shown and hidden parts."),
     'LAYERS_APPLY_MASK': ("Apply Mask", "Bakes the mask into the layer's transparency and removes it."),

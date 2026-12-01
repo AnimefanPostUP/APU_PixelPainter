@@ -19,9 +19,10 @@ def paint_edit(dc, x, y, size, alpha):
 
 
 SOURCE_NAMES = {'UV_ISLAND': "UV Islands", 'MESH_PART': "Mesh Parts", 'SHARP': "Sharp Areas"}
+MASK_SOURCES = ('UV_ISLAND', 'MESH_PART', 'SHARP', 'FACE')    # the mask also chooses single faces
 
 
-SOURCE_SHORT = {'UV_ISLAND': "UV", 'MESH_PART': "Mesh", 'SHARP': "Sharp"}
+SOURCE_SHORT = {'UV_ISLAND': "UV", 'MESH_PART': "Mesh", 'SHARP': "Sharp", 'FACE': "Faces"}
 
 
 def paint_source_name(source_id):
@@ -33,10 +34,10 @@ def paint_source_name(source_id):
     return paint
 
 
-def source_options(source):
+def source_options(source, order=None):
     """``(count, index)`` of ``source`` among the sources (the source arc's option dots;
-    same order as the cycle a tap steps through)."""
-    order = list(SOURCE_NAMES)
+    same order as the cycle a tap steps through; ``order``: the mask's, with Faces)."""
+    order = list(order or SOURCE_NAMES)
     return len(order), order.index(source) if source in order else 0
 
 
@@ -205,6 +206,41 @@ def icon_perspective(persp):
         draw.polyline([(x - s, y - s), (x + s, y - s), (x + top, y + s), (x - top, y + s)], color, w, closed=True)
         draw.polyline([(x, y - s), (x, y + s)], color, w)
     return paint
+
+
+def paint_mask_brush(add):
+    """The mask's screen brush: a circle with a plus (Add: faces on) or a minus (Remove)."""
+    def paint(dc, x, y, size, alpha):
+        from .menu import draw_caption
+        theme = dc.theme
+        r = min(size * 0.2, theme.px(8.0))
+        cy = y + r * 0.45
+        color = with_alpha(theme.text, 0.92 * alpha)
+        w = _stroke(theme)
+        draw.circle_outline(x, cy, r, color, width=w * 1.2)
+        arm = r * 0.55
+        thick_line((x - arm, cy), (x + arm, cy), w * 1.6, color)
+        if add:
+            thick_line((x, cy - arm), (x, cy + arm), w * 1.6, color)
+        draw_caption(dc, x, cy - r - theme.px(6.0), "Add" if add else "Remove", alpha)
+    return paint
+
+
+def paint_edit_mode(dc, x, y, size, alpha):
+    """Edit Mode: a small mesh -- a quad split in two, one half selected (filled)."""
+    from .menu import draw_caption
+    theme = dc.theme
+    s = min(size * 0.4, theme.px(15.0))
+    cy = y + s * 0.25
+    color = with_alpha(theme.text, 0.92 * alpha)
+    w = _stroke(theme)
+    a, b, c, d = (x - s * 0.5, cy - s * 0.4), (x + s * 0.5, cy - s * 0.4), (x + s * 0.5, cy + s * 0.4),         (x - s * 0.5, cy + s * 0.4)
+    draw.triangle(a, b, c, (1.0, 0.55, 0.15, 0.75 * alpha))
+    draw.polyline([a, b, c, d], color, w, closed=True)
+    draw.polyline([a, c], color, w)
+    for px, py in (a, b, c, d):
+        draw.circle(px, py, max(1.5, w * 1.3), color, segments=10)
+    draw_caption(dc, x, cy - s * 0.4 - theme.px(7.0), "Edit Mode", alpha)
 
 
 def icon_mask_title(dc, x, y, size, alpha):

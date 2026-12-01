@@ -155,8 +155,10 @@ def _draw_mask(layout, context):
     row.operator("image.pixel_painter_mask_pick", text="Done Editing" if picking else "Edit on Canvas",
                  icon='RESTRICT_SELECT_OFF', depress=picking)
     row.operator("image.pixel_painter_mask_clear", text="Clear", icon='X')
+    layout.operator("object.pixel_painter_mask_edit_mode", text="Select in Edit Mode", icon='EDITMODE_HLT')
     _hints(layout, (
-        "Edit: tap islands / parts on the canvas to toggle them (drag: several).",
+        "Edit: tap islands / parts on the canvas to toggle them (drag: several);",
+        "Select in Edit Mode: choose faces with Blender's tools, then Finish.",
         "Only the chosen ones are painted; Invert protects them instead.",
         "Uses the active and the selected mesh objects. Chosen parts are saved",
         "in the .blend. Grow: extra pixels around each island (edge pixels).",

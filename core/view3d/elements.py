@@ -21,7 +21,7 @@ import numpy as np
 from . import islands, mesh
 
 
-SOURCES = ('UV_ISLAND', 'MESH_PART', 'SHARP')
+SOURCES = ('UV_ISLAND', 'MESH_PART', 'SHARP', 'FACE')
 
 
 class ElementMap:
@@ -198,8 +198,14 @@ def outline_from(edges, eye=None, direction=None):
 
 def tri_labels(cache, source, angle=30.0):
     """Element per loop triangle: UV islands (shared edges with equal UVs), mesh parts
-    (triangles sharing vertices) or sharp areas (joined across edges whose faces meet at
-    no more than ``angle`` degrees)."""
+    (triangles sharing vertices), sharp areas (joined across edges whose faces meet at
+    no more than ``angle`` degrees) or single faces (the triangles of one polygon)."""
+    if source == 'FACE':
+        tri_poly = getattr(cache, 'tri_poly', None)
+        if tri_poly is None:
+            return np.arange(len(cache.tri_verts), dtype=np.int64)
+        _, compact = np.unique(np.asarray(tri_poly), return_inverse=True)
+        return compact.reshape(-1).astype(np.int64)
     if source == 'SHARP':
         from ...tools.mask import geometry as mask_geometry
         return mask_geometry.sharp_labels(cache.tri_verts, cache.tri_pos, angle)

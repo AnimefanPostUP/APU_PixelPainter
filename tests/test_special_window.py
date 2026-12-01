@@ -226,6 +226,19 @@ class MaskActions:
     def mask_source(self):
         return self.wm_get('mask_source', 'UV_ISLAND')
 
+    def mask_tool(self):
+        return self.wm.get('tool')
+
+    def toggle_mask_tool(self, tool):
+        self.wm['tool'] = None if self.wm.get('tool') == tool else tool
+        self.picking = self.wm['tool'] is not None
+
+    def mask_grow_range(self):
+        return 0, 8
+
+    def mask_target_label(self):
+        return "Model Mask: Paint"
+
     def __getattr__(self, name):        # toggles / selected states
         return lambda *args: False
 
@@ -274,6 +287,24 @@ class MaskWindowTest(unittest.TestCase):
         angle = self.group.find('MASKWIN_SHARP_ANGLE')
         self.assertAlmostEqual(angle.rect.cy, source.rect.cy)
         self.assertGreater(angle.rect.x0, source.rect.x1)
+
+    def test_selection_tools_line(self):
+        self.layout()
+        tools = [self.group.find(f'MASKWIN_{k}') for k in ('ADD', 'REMOVE', 'BRUSH_SIZE', 'EDIT_MODE')]
+        self.assertEqual(len({round(w.rect.cy) for w in tools}), 1)
+        self.assertLess(tools[0].rect.cy, self.group.find('MASKWIN_GROW').rect.cy)    # below the others
+        self.assertIsInstance(tools[2], knob.Knob)
+        tools[0].activate()
+        self.assertEqual(self.a.mask_tool(), 'ADD')
+        self.assertTrue(tools[0].is_selected)
+        self.assertFalse(self.group.find('MASKWIN_EDIT').is_selected)
+        tools[0].activate()                       # tapped again: off
+        self.assertIsNone(self.a.mask_tool())
+
+    def test_title_names_the_layer_while_its_model_mask_is_edited(self):
+        self.assertEqual(self.group.title(), "Mask")
+        self.a.mask_target_is_layer = lambda: True
+        self.assertEqual(self.group.title(), "Model Mask: Paint")
 
     def test_opacity_knee(self):
         opacity = self.group.find('MASKWIN_OPACITY')

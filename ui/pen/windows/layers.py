@@ -44,6 +44,7 @@ from contextlib import contextmanager
 from ...kit import MENU, Column, Grid, Label, Rect, Row, Slider, TextBlock, TextField
 from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, fmt_percent
 from ..icons.layers import (icon_check, icon_duplicate, icon_fx, icon_group, icon_hook, icon_image, icon_mask,
+                            icon_model_mask,
                             icon_merge_down, icon_move, icon_trash, paint_layers)
 from ..metrics import BLEND_ENTRY_SIZE, BLEND_GROUPS
 from ..icons.animation import icon_sheet, paint_animation
@@ -166,7 +167,7 @@ class LayersMenu:
         # ---- mask (only while the active layer has one: the row's '+' chip adds it) ----
         w5 = (INNER - 4 * 4.0) / 5.0
         mask_on = Row([
-            button("Edit", 'LAYERS_EDIT_MASK', 'EDIT_MASK', width=w5,
+            button("Edit", 'LAYERS_EDIT_MASK', self.edit_mask, width=w5,
                    selected=lambda: bool(self.stack() and self.stack().editing_mask())),
             button("Use", 'LAYERS_USE_MASK', 'MASK_ENABLED', width=w5,
                    selected=lambda: getattr(active(), 'mask_enabled', False)),
@@ -174,8 +175,17 @@ class LayersMenu:
             button("Apply", 'LAYERS_APPLY_MASK', 'APPLY_MASK', width=w5),
             button("", 'LAYERS_DELETE_MASK', 'DELETE_MASK', icon_trash, width=w5, danger=True),
         ], gap=4.0)
-        mask_group = Column([PlainGroup("Mask (black hides, white shows)", mask_on, width=PAGE_WIDTH)],
-                                 visible=has_mask)
+        # a model mask (faces drawn into the mask): Edit opens the Mask window's selection tools
+        is_model = lambda: bool(getattr(active(), 'has_model_mask', False))
+        w2 = (INNER - 4.0) / 2.0
+        model_row = Row([
+            button("Bake to Texture", 'LAYERS_BAKE_MODEL_MASK', 'BAKE_MODEL_MASK', width=w2),
+            button("Update", 'LAYERS_UPDATE_MODEL_MASK', 'UPDATE_MODEL_MASK', width=w2),
+        ], gap=4.0, visible=is_model)
+        mask_title = lambda: ("Model Mask (chosen faces show; Edit: Mask window)" if is_model()
+                              else "Mask (black hides, white shows)")
+        mask_group = Column([PlainGroup(mask_title, Column([mask_on, model_row], gap=4.0), width=PAGE_WIDTH)],
+                            visible=has_mask)
 
         # ---- the active group / FX layer ----
         is_group = lambda: bool(getattr(active(), 'is_group', False))
@@ -467,6 +477,17 @@ class LayersMenu:
             return
         self.a.layer_run('ENABLE')
 
+    def edit_mask(self, index=None):
+        """Edit Mask on / off (``index``: that layer's, it becomes active); a model mask is
+        edited with the Mask window's selection tools, so that window opens."""
+        self.a.layer_run('EDIT_MASK', index)
+        stack = self.stack()
+        layer = stack.active_layer if stack is not None else None
+        if layer is not None and layer.has_model_mask and stack.editing_mask():
+            open_window = getattr(self.bar, 'open_window', None)
+            if open_window is not None:
+                open_window('mask')
+
     def delete(self, index=None):
         """Delete the layer ``index`` (default: the active one) -- asks first."""
         index = self.active_index() if index is None else index
@@ -518,6 +539,8 @@ class LayersMenu:
             self._entry("Group", 'LAYERS_NEW_GROUP', icon_group, lambda: a.layer_run('ADD_GROUP')),
             self._entry("Mask Layer", 'LAYERS_NEW_MASK', icon_mask, lambda: a.layer_run('ADD_MASK'),
                         enabled=no_mask),
+            self._entry("Model Mask", 'LAYERS_NEW_MODEL_MASK', icon_model_mask,
+                        lambda: a.layer_run('ADD_MODEL_MASK'), enabled=no_mask),
             self._entry("Image...", 'LAYERS_NEW_IMAGE', icon_image, self.open_images),
         ])
 
@@ -655,6 +678,9 @@ class LayersMenu:
 
         entries = [
             self._entry("Add Mask", 'LAYERS_MENU_ADD_MASK', icon_mask, lambda: self.a.layer_run('ADD_MASK'),
+                        enabled=lambda: not getattr(self._active_layer(), 'has_mask', True)),
+            self._entry("Add Model Mask", 'LAYERS_MENU_ADD_MODEL_MASK', icon_model_mask,
+                        lambda: self.a.layer_run('ADD_MODEL_MASK'),
                         enabled=lambda: not getattr(self._active_layer(), 'has_mask', True)),
             self._entry("FX Settings...", 'LAYERS_MENU_FX', icon_fx, open_fx, visible=is_fx),
             self._entry(lambda: "Apply to All Below" if on_layer() else "Apply Only to Layer Below",

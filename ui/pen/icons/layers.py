@@ -106,6 +106,15 @@ def icon_mask(dc, x, y, size, alpha):
     draw.circle(x, y, s * 0.55, ink, segments=20)
 
 
+def icon_model_mask(dc, x, y, size, alpha):
+    """A model mask: a dark square with a white triangle (faces) in it."""
+    s = size * 0.3
+    ink = ink_color(dc, alpha)
+    draw.rect(Rect(x - s, y - s, x + s, y + s), with_alpha((0.1, 0.1, 0.1, 1.0), alpha))
+    draw.rect_outline(Rect(x - s, y - s, x + s, y + s), ink, _width(dc, size))
+    draw.triangle((x - s * 0.6, y - s * 0.5), (x + s * 0.6, y - s * 0.5), (x, y + s * 0.6), ink)
+
+
 def icon_merge_down(dc, x, y, size, alpha):
     """Two sheets with an arrow from the upper into the lower one."""
     w, h = size * 0.32, size * 0.13

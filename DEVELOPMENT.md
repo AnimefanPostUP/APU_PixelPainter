@@ -45,8 +45,11 @@ tools/                 all tool behaviour
                        eraser; common (paint a footprint)
   filters/             smooth, smear; edge (Edge-mode surface filtering), common
   selection/           tool (SelectionTool), operators (Apply / Copy / Cancel / Stencil), geometry
-  mask/                data (elements, chosen set, allowed()), geometry (pure numpy), guard
-                       (enforcement during strokes), overlay (drawing), tool (MaskTool)
+  mask/                data (meshes as arrays, chosen faces, allowed()), geometry (pure numpy), guard
+                       (enforcement during strokes), overlay (drawing), tool (MaskTool: Pick, Add /
+                       Remove), target (paint mask / a layer's model mask), brush (the screen circle),
+                       editmode (choosing in Blender's Edit Mode: Finish / Cancel), editmesh (the
+                       mask from / to the selection while already in Edit Mode: sidebar panel)
   extras/              the Special window's Filling tools: tool (ExtrasTool, global), operations (Fill /
                        Edges / Ambient Occlusion), ao (per-texel ray casting)
   special/             the Special window's brushes (group 'SPECIAL'): particles, rust, noise_blur,
@@ -611,19 +614,62 @@ off the global `pixel_painter_spacing` / ... instead). `SettingsService.get_tool
 
 ## Paint mask (`tools/mask/`, `tools/mask/geometry.py`)
 
-Limits painting to chosen UV islands or mesh parts (`pixel_painter_mask_enabled`
-/ `_source` `UV_ISLAND` | `MESH_PART` / `_invert` / `_grow` / `_show` / `_opacity`).
+Limits painting to chosen UV islands, mesh parts, sharp areas or single faces
+(`pixel_painter_mask_enabled` / `_source` `UV_ISLAND` | `MESH_PART` | `SHARP` | `FACE` /
+`_invert` / `_grow` / `_show` / `_opacity` / `_brush_size`).
 
-* `mask_geometry` (pure numpy, `tests/test_mask.py`): faces -> islands (edge
-  with equal UVs on both sides) or parts (vertex-connected), rasterized by
-  pixel center (`grow` pushes the edges out) into sorted flat pixel indices.
-* `mask.data.refresh()` builds the elements from the active + selected mesh
-  objects (base mesh, the paint UV map). It syncs edit-mode meshes, so it is
-  only called from modal code (stroke start, picking, hover; mesh changes
+* `mask_geometry` (pure numpy, `tests/test_mask.py`, `tests/test_model_mask.py`): faces ->
+  islands (edge with equal UVs on both sides) or parts (vertex-connected), rasterized by
+  pixel center (`grow` pushes the edges out); `triangle_distance` (picking, the Image
+  Editor brush), `chosen_polys` (faces -> whole elements), `circle_samples`.
+* `mask.data.refresh()` builds one `ObjMesh` per active + selected mesh object (base
+  mesh, the paint UV map): per polygon its element label (the source; `FACE`: itself),
+  per loop triangle its polygon, UVs and object-space corners. A selection rasterizes
+  in **one** `raster_triangles` call (`raster_selection`; `expand`: whole elements), so
+  thousands of single faces cost no more than a few islands. It syncs edit-mode meshes,
+  so it is only called from modal code (stroke start, picking, hover; mesh changes
   checked every `CHECK_INTERVAL`); draw callbacks read the cache only.
-* Chosen elements: scene property `pixel_painter_mask_selection` (JSON, one
-  face index per element). `mask.data.allowed()` = chosen pixels (inverted with
+* Masked faces: scene property `pixel_painter_mask_selection` (JSON `{object: [faces]}`)
+  -- exactly those faces (Edit Mode selections are masked 1:1). The source only says what
+  Pick / Add / Remove take per click: choosing an element stores all its faces. Older
+  files stored one face per element: with the scene flag `pixel_painter_mask_exact` off,
+  `data.selection` widens them to their elements (from the meshes read so far,
+  `meshes_named` first) and `allowed` rasterizes whole elements; the next `store` writes
+  the faces and turns the flag on. `mask.data.allowed()` = masked pixels (inverted with
   *invert*); with no mesh / UVs there is no masking.
+* **Selection tools** (Mask window, bottom line; state `mask_picking` = one runs,
+  `mask_tool` = which): *Pick* (below), *Add* / *Remove* -- `mask.brush`: a circle of
+  `_brush_size` region px (`[` / `]` resize); in the 3D Viewport rays spread over the
+  circle (`circle_samples`, at most `MAX_RAYS`) hit the base meshes (`ObjMesh.bvh()`;
+  nearest hit over all objects), so only visible faces change; in the Image Editor every
+  UV triangle the circle touches. Hits widen to their elements (`brush.widen`); a drag
+  fills the gaps between events (`stroke_points`, half the radius) and changes the
+  target once per event (`change_many`). *Edit Mode* -- `mask.editmode`
+  (`object.pixel_painter_mask_edit_mode`, modal): saves the meshes' own selection, the
+  select mode and the object mode, selects the chosen faces (the paint mask: whole
+  elements), enters Edit Mode (face select) and draws Finish / Cancel at the top of every
+  3D Viewport / Image Editor. Finish stores the selected faces, Cancel drops them; both
+  put selection, select mode and mode back. Leaving Edit Mode any other way (Tab, the
+  mode menu, back to Texture Paint) also stores them and keeps the chosen mode -- noticed
+  by the modal operator, a timer (`_watch`, so it works even without the operator) or the
+  Pixel Painter session starting (`blocking`). While it runs (`editmode._session`: module
+  state on purpose -- a Pixel Painter session that ends resets the shared `STATE`, which
+  once switched the choice off and made Finish disappear) the Pixel Painter session
+  neither starts nor keeps running: clicks belong to Edit Mode.
+* **In Blender's own Edit Mode** (`mask.editmesh`, no Pixel Painter session needed): the 3D
+  Viewport sidebar's *Pixel Painter* tab shows a Mask panel in mesh Edit Mode, and
+  `mesh.pixel_painter_mask` (`SET` / `ADD` / `REMOVE` the selected faces, `SELECT` the
+  mask's faces -- also in the Select menu -- `CLEAR`) works on every mesh in Edit Mode and
+  the current target, always with the selected faces 1:1.
+  Edit Mode hides a mesh's UV data (`uv_layers` and the attribute read empty), so
+  `data._read_mesh` reads a temporary copy (`update_from_editmode` first, removed after
+  the build).
+* **Targets** (`mask.target.current`): the paint mask (`PAINT`), or -- while Edit Mask is
+  on for a layer with a model mask -- that layer (`LayerTarget`). Tools call
+  `begin` / `change(_many)` / `end`; the Mask window's Reset, Grow and Invert act on the
+  target too, its title names the layer. The overlay then stripes what the layer's mask
+  hides (`target.update_view` from modal code reads the mask image once per stack
+  revision; `view_for_draw` for the draw callbacks).
 * Enforcement (`tools/mask/guard.py`, `tests/test_mask_guard.py`): `StrokeTool.paint`
   wraps every `on_draw` in `mask_guard.GUARD` (`StrokeMaskGuard`), so every tool is
   masked without knowing about it. (Selection paste is not masked.) The guard copies
@@ -950,6 +996,20 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
   only the changed box and uploads the composite (+ `update_tag` for the 3D Viewport).
   Structural edits re-merge everything (`refresh`); property edits re-merge from the cache
   (`remerge`).
+* **Model masks** (`Layer.mask_model`, `layer_stack.model_mask`; stored as JSON in the
+  layer's `mask_model` property): a layer mask made of mesh faces -- `{'faces': {object:
+  [faces]}, 'grow', 'invert'}`. The mask is still an ordinary mask image (white on the
+  faces, black elsewhere), so merging, packing, the backup, Apply Mask and duplicating
+  (the copy gets its own faces) treat it like any mask. `ADD_MODEL_MASK` (Layers window
+  *New* > Model Mask, a row's menu, the N-panel; `mask.target.add_model_mask`) starts
+  with the paint mask's faces (1:1), else every face of the active / selected
+  meshes. With Edit Mask on, the Mask window's selection tools edit it
+  (`mask.target.LayerTarget`): a drag writes the mask image directly (merged live) with
+  one history step and one `set_model_mask` undo step at its end. Painting it by hand is
+  refused (`block_reason`, `MODEL_MASK_BLOCK`). `INVERT_MASK` also flips its `invert`;
+  `UPDATE_MODEL_MASK` draws it again from its faces (after mesh / UV edits);
+  `BAKE_MODEL_MASK` forgets the faces -- a texture mask, painted from then on. The mask
+  chip shows an orange corner; Edit (or a tap on the chip) opens the Mask window.
 * **Groups and FX layers** (`model/layer_stack.py`, `model/layer_fx.py`, `paint/layer_fx.py`):
   `Layer.kind` is `PIXEL`, `GROUP` or `FX`; only pixel layers own images (`frame_uids()` is
   empty for the others, so everything that walks images -- cache, repair, bundles, packing

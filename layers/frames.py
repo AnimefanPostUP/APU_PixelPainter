@@ -193,6 +193,7 @@ def _copy_one(target, stack, src, name, parent, uid=None):
         m = _new_image(target, stack, _image_name(target, name, True), pixels=pixel_io.read(mask_img),
                        fill=(1.0, 1.0, 1.0, 1.0))
         layer.mask = uid_of(m)
+        layer.mask_model = dict(src.mask_model)
     return layer
 
 
@@ -257,6 +258,7 @@ def _duplicate(target, stack, index, frames):
             m = _new_image(target, stack, _image_name(target, name, True), pixels=pixel_io.read(mask_img),
                            fill=(1.0, 1.0, 1.0, 1.0))
             layer.mask = uid_of(m)
+            layer.mask_model = dict(src.mask_model)
         stack.insert(layer, index + 1)
         _mark_frames(layer)
         _commit(target, stack, "Copy Frame" if still_frame else "Duplicate Layer")

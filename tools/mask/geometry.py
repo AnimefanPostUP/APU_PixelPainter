@@ -194,3 +194,93 @@ def run_triangles(rows, starts, ends):
     x0, x1 = starts.astype(np.float32), ends.astype(np.float32)
     verts = np.stack([x0, y0, x1, y0, x1, y1, x0, y0, x1, y1, x0, y1], axis=1)
     return verts.reshape(-1, 2)
+
+
+# ---------------------------------------------------------------------------
+# Faces: hit tests and choosing (the selection tools)
+# ---------------------------------------------------------------------------
+
+def triangle_distance(tris, point):
+    """Distance from ``point`` (2,) to every 2D triangle ``tris`` (T, 3, 2): 0 inside
+    (either winding), else the distance to its nearest edge."""
+    tris = np.asarray(tris, dtype=np.float64).reshape(-1, 3, 2)
+    if len(tris) == 0:
+        return np.zeros(0, dtype=np.float64)
+    p = np.asarray(point, dtype=np.float64).reshape(2)
+    a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
+
+    def side(u, v):
+        return (v[:, 0] - u[:, 0]) * (p[1] - u[:, 1]) - (v[:, 1] - u[:, 1]) * (p[0] - u[:, 0])
+
+    s0, s1, s2 = side(a, b), side(b, c), side(c, a)
+    inside = ((s0 >= 0) & (s1 >= 0) & (s2 >= 0)) | ((s0 <= 0) & (s1 <= 0) & (s2 <= 0))
+
+    def seg(u, v):
+        d = v - u
+        length2 = np.einsum('ij,ij->i', d, d)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            t = np.where(length2 > 0.0, np.einsum('ij,ij->i', p - u, d) / length2, 0.0)
+        t = np.clip(t, 0.0, 1.0)
+        q = u + d * t[:, None]
+        return np.hypot(p[0] - q[:, 0], p[1] - q[:, 1])
+
+    dist = np.minimum(np.minimum(seg(a, b), seg(b, c)), seg(c, a))
+    dist[inside] = 0.0
+    return dist
+
+
+def chosen_polys(n_polys, faces, poly_label=None):
+    """(n_polys,) bool: the polygons ``faces`` (indices out of range are skipped); with
+    ``poly_label`` every polygon of an element one of them belongs to (the paint mask: an
+    element is chosen when any of its faces is)."""
+    on = np.zeros(int(n_polys), dtype=bool)
+    if faces is None or len(faces) == 0:      # (a numpy array of just face 0 is "false")
+        return on
+    f = np.fromiter((int(x) for x in faces), dtype=np.int64)
+    f = f[(f >= 0) & (f < n_polys)]
+    on[f] = True
+    if poly_label is not None and on.any():
+        labels = np.asarray(poly_label)
+        count = int(labels.max()) + 1
+        chosen = np.zeros(count, dtype=bool)
+        chosen[labels[on]] = True
+        on = chosen[labels]
+    return on
+
+
+def mask_rgba(allowed, invert=False):
+    """Flat RGBA float32 of a model mask: white where ``allowed`` (bool, one per pixel),
+    black elsewhere (swapped with ``invert``), opaque."""
+    value = np.asarray(allowed, dtype=bool).reshape(-1)
+    if invert:
+        value = ~value
+    out = np.ones((len(value), 4), dtype=np.float32)
+    out[:, :3] = value[:, None].astype(np.float32)
+    return out.reshape(-1)
+
+
+def circle_samples(cx, cy, radius, max_samples=400):
+    """Points covering a circle (region px) for the screen brush's rays: the center, then
+    a square grid clipped to the circle, spaced so there are at most ``max_samples``."""
+    r = max(0.0, float(radius))
+    if r < 1.0:
+        return np.array([[cx, cy]], dtype=np.float64)
+    step = max(2.0, r * np.sqrt(np.pi / max(1, int(max_samples))))
+    n = int(np.ceil(r / step))
+    offs = np.arange(-n, n + 1, dtype=np.float64) * step
+    gx, gy = np.meshgrid(offs, offs)
+    keep = gx * gx + gy * gy <= r * r
+    pts = np.stack((gx[keep] + cx, gy[keep] + cy), axis=1)
+    return np.concatenate((np.array([[cx, cy]], dtype=np.float64), pts))
+
+
+def stroke_points(p0, p1, spacing):
+    """Points from ``p0`` (excluded, None: only ``p1``) to ``p1`` at most ``spacing`` apart,
+    so a fast drag leaves no gaps."""
+    p1 = np.asarray(p1, dtype=np.float64)
+    if p0 is None:
+        return [tuple(p1)]
+    p0 = np.asarray(p0, dtype=np.float64)
+    length = float(np.hypot(*(p1 - p0)))
+    n = max(1, int(np.ceil(length / max(1.0, float(spacing)))))
+    return [tuple(p0 + (p1 - p0) * (k / n)) for k in range(1, n + 1)]

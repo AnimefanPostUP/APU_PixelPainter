@@ -20,6 +20,7 @@
             fx, fx_params   FX layers: the filter's id, its settings (JSON)
             expanded, passthrough   groups: listed open, merged onto the layers below
             hooked   older files only: an FX hooked onto the layer below (read: its child)
+            mask_model   a model mask: its faces, grow, invert (JSON; "": an image mask)
         frame, fps   the animation frame shown, the playback speed
 
 The image references make the layers ordinary Blender data: appending / linking the
@@ -40,6 +41,7 @@ has no RNA) :func:`write` keeps the JSON property, so everything works either wa
 import json
 
 from ..model import layer_fx
+from ..model import layer_stack as ls
 from ..model.layer_stack import STACK_KEY, UID_KEY, Layer, LayerStack
 
 ATTR = "pixel_painter_stack"
@@ -132,7 +134,7 @@ def read(img):
                 'kind': _attr(ref, 'kind', 'PIXEL'), 'parent': _attr(ref, 'parent', ""),
                 'fx': _attr(ref, 'fx', ""), 'params': _params(_attr(ref, 'fx_params', "")),
                 'expanded': _attr(ref, 'expanded', True), 'passthrough': _attr(ref, 'passthrough', False),
-                'hooked': _attr(ref, 'hooked', False)}))
+                'hooked': _attr(ref, 'hooked', False), 'mask_model': _attr(ref, 'mask_model', "")}))
         stack = LayerStack(layers=layers, edit_mask=bool(g.edit_mask), uid=stack_uid,
                            frame=int(_attr(g, 'frame', 0) or 0), fps=int(_attr(g, 'fps', 8) or 8))
         stack.active = stack.clamp(g.active)
@@ -235,6 +237,7 @@ def write(img, stack, resolve):
             _set_if(ref, 'expanded', bool(layer.expanded))
             _set_if(ref, 'passthrough', bool(layer.passthrough))
             _set_if(ref, 'hooked', bool(layer.hooked))
+            _set_if(ref, 'mask_model', ls.model_mask_text(layer.mask_model) if layer.mask else "")
             _set(ref, 'mask', resolve(layer.mask) if layer.mask else None)
             _write_frames(ref, layer, resolve)
         _set(g, 'active', int(stack.active))

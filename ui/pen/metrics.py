@@ -265,7 +265,7 @@ FX_TINTS = {'COLOR': (0.95, 0.45, 0.85),    # Color: magenta
             'DETAIL': (0.40, 0.70, 1.00),   # Detail: blue
             'EDGES': (1.00, 0.50, 0.35)}    # Edges: coral
 TINT_FX = (0.75, 0.55, 1.00)                # FX in general (no category): violet
-MASK_PICK_HINT = "Tap islands / parts to toggle them (Edit again: done)"
+MASK_PICK_HINT = "Mask: Pick taps, Add / Remove paints faces (tap the tool again: done)"
 DRAG_THRESHOLD = 6.0                 # unscaled px a color must be dragged before it counts as a drag (else: tap)
 BLEND_ENTRY_SIZE = (84.0, 26.0)      # Blend flyout: a mode ...
 BLEND_STAR_SIZE = (24.0, 26.0)       # ... and its favorite star on the right

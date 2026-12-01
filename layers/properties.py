@@ -88,6 +88,9 @@ class PixelPainterLayerRef(PropertyGroup):
     passthrough: BoolProperty(name="Pass Through", default=False, update=_edited,
                               description="Groups: merge the group's layers right onto the layers below "
                                           "(its FX layers reach them too) instead of on their own")
+    mask_model: StringProperty(name="Model Mask", default="", options={'HIDDEN'},
+                               description="A model mask: the chosen mesh faces drawn into the mask image "
+                                           "(JSON; empty: an image mask painted by hand)")
     hooked: BoolProperty(name="Hook to Layer Below", default=False, update=_edited,
                          description="FX layers: filter only the layer right below instead of everything below")
 

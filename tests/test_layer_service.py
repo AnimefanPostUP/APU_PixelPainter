@@ -62,7 +62,7 @@ class FakeRef(SimpleNamespace):
         super().__init__(uid="", name="", image=None, opacity=1.0, blend='MIX', visible=True, locked=False,
                          mask_uid="", mask=None, mask_enabled=True, tiles=0, frames=FakeFrameRefs(),
                          kind='PIXEL', parent="", fx="", fx_params="", expanded=True, passthrough=False,
-                         hooked=False)
+                         hooked=False, mask_model="")
 
 
 class FakeRefs(list):
@@ -352,6 +352,67 @@ class LayerServiceTest(unittest.TestCase):
         self.assertFalse(mask.use_fake_user)
         self.assertEqual(float(layer.view()[0, 0, 3]), 0.0)
         np.testing.assert_allclose(self.tex.view()[0, 0], self.original[0, 0], atol=1e-6)
+
+    def test_model_mask(self):
+        self.service.enable(self.tex)
+        self.service.add_layer(self.tex)
+        layer = self.target_paint_image()
+        self.paint(layer, 0, 0, (1.0, 1.0, 1.0, 1.0))
+        self.paint(layer, 0, 1, (1.0, 1.0, 1.0, 1.0))
+        shown = np.zeros((3, 4), dtype=bool)
+        shown[0, 0] = True                                  # the faces cover pixel (0, 0) only
+        geo = importlib.import_module(f'{_PACKAGE}.tools.mask.geometry')
+        model = {'faces': {"Cube": [0]}}
+        self.assertTrue(self.service.add_model_mask(self.tex, None, model, geo.mask_rgba(shown.reshape(-1))))
+        stack = self.service.peek(self.tex)
+        self.assertTrue(stack.active_layer.has_model_mask)
+        self.assertTrue(stack.editing_mask())
+        self.assertEqual(stack.active_layer.mask_model['faces'], {"Cube": [0]})
+        self.assertIn("Add Model Mask", self.pushes)
+        np.testing.assert_allclose(self.tex.view()[0, 0], (1.0, 1.0, 1.0, 1.0), atol=1e-6)
+        np.testing.assert_allclose(self.tex.view()[0, 1], self.original[0, 1], atol=1e-6)    # hidden
+        mask = self.service.find_image(stack.active_layer.mask)
+        self.assertIn("Model Mask", self.service.block_reason(mask))     # not painted by hand
+        self.assertFalse(self.service.add_model_mask(self.tex))           # one mask per layer
+
+        # new faces: a new image content and the faces stored (one undo step)
+        shown[0, 1] = True
+        self.pushes.clear()
+        self.service.set_model_mask(self.tex, 1, {'faces': {"Cube": [0, 1]}}, "Edit Model Mask",
+                                    pixels=geo.mask_rgba(shown.reshape(-1)))
+        self.assertEqual(self.pushes, ["Edit Model Mask"])
+        np.testing.assert_allclose(self.tex.view()[0, 1], (1.0, 1.0, 1.0, 1.0), atol=1e-6)
+        self.assertEqual(self.service.peek(self.tex).active_layer.mask_model['faces'], {"Cube": [0, 1]})
+
+        # invert: the pixels and the flag (later edits are drawn inverted)
+        self.service.invert_mask(self.tex)
+        self.assertTrue(self.service.peek(self.tex).active_layer.mask_model['invert'])
+        np.testing.assert_allclose(self.tex.view()[0, 0], self.original[0, 0], atol=1e-6)
+
+        # a duplicate keeps a model mask of its own
+        self.service.duplicate_layer(self.tex)
+        stack = self.service.peek(self.tex)
+        copy = stack.layers[stack.active]
+        self.assertTrue(copy.has_model_mask)
+        self.assertNotEqual(copy.mask, stack.layers[1].mask)
+        self.service.delete_layer(self.tex)
+
+        # bake: an ordinary mask from now on, painted by hand
+        self.service.bake_model_mask(self.tex, 1)
+        stack = self.service.peek(self.tex)
+        self.assertTrue(stack.layers[1].has_mask)
+        self.assertFalse(stack.layers[1].has_model_mask)
+        self.assertIsNone(self.service.block_reason(mask))
+        self.assertIs(self.service.find_image(stack.layers[1].mask), mask)
+
+    def test_delete_mask_drops_the_model(self):
+        self.service.enable(self.tex)
+        self.service.add_model_mask(self.tex, 0, {'faces': {"Cube": [1]}}, np.ones(12 * 4, dtype=np.float32))
+        self.service.delete_mask(self.tex, 0)
+        layer = self.service.peek(self.tex).layers[0]
+        self.assertFalse(layer.has_mask)
+        self.assertEqual(layer.mask_model, {})
+        self.assertEqual(self.tex.pixel_painter_stack.layers[0].mask_model, "")
 
     def test_merge_down(self):
         self.service.enable(self.tex)
