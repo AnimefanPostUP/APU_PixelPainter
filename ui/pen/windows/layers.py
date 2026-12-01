@@ -39,6 +39,8 @@ texture (``layers/service.py``).
   *Show Layer Image* switch).
 """
 
+from contextlib import contextmanager
+
 from ...kit import MENU, Column, Grid, Label, Rect, Row, Slider, TextBlock, TextField
 from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, fmt_percent
 from ..icons.layers import (icon_check, icon_duplicate, icon_fx, icon_group, icon_hook, icon_image, icon_mask,
@@ -70,6 +72,30 @@ SWEEP_FIELDS = {'VISIBLE': 'visible', 'LOCK': 'locked'}   # a row toggle's actio
 # The window
 # ---------------------------------------------------------------------------
 
+class FrameColumn(Column):
+    """The window's body: drawn, laid out and hit tested inside :meth:`LayersMenu.frame`."""
+
+    def __init__(self, menu, children, **kwargs):
+        super().__init__(children, **kwargs)
+        self.menu = menu
+
+    def draw(self, dc):
+        with self.menu.frame():
+            super().draw(dc)
+
+    def measure(self, theme):
+        with self.menu.frame():
+            return super().measure(theme)
+
+    def arrange(self, rect, theme):
+        with self.menu.frame():
+            super().arrange(rect, theme)
+
+    def pick(self, x, y):
+        with self.menu.frame():
+            return super().pick(x, y)
+
+
 class LayersMenu:
     """Builds the Layers window's body (``self.content``) and its blend mode popup
     (``self.blend_flyout``, a flyout of the menu layer) for a :class:`ui.pen.bar.PenBar`."""
@@ -77,14 +103,15 @@ class LayersMenu:
     def __init__(self, bar):
         self.bar = bar
         self.a = a = bar.actions
+        self._frame = None   # while the body is drawn / laid out / hit tested: what was read (:meth:`frame`)
         self.image_pager = Pager(a, 'pen_layers_image_page', IMAGE_ROWS, lambda: len(a.layer_image_choices()))
         self.drag = None     # (layer index, gap, into) while a row is dragged
         self.drag_delete = False   # ... and the pointer is on Delete (the release deletes the layer)
         self._blend_preview = None   # (layer index, its own blend) while an entry is hovered
         self._length_start = MAX_ROWS
         self.sweep = None    # ('VISIBLE' / 'LOCK', the value set, {layer indices}) while an eye / padlock is dragged across
-        has = lambda: a.layer_stack() is not None
-        active = lambda: a.layer(a.layer_active())
+        has = lambda: self.stack() is not None
+        active = lambda: self.layer(self.active_index())
         has_mask = lambda: getattr(active(), 'has_mask', False)
 
         def button(label, key, action, painter=None, width=None, danger=False, **kwargs):
@@ -140,7 +167,7 @@ class LayersMenu:
         w5 = (INNER - 4 * 4.0) / 5.0
         mask_on = Row([
             button("Edit", 'LAYERS_EDIT_MASK', 'EDIT_MASK', width=w5,
-                   selected=lambda: bool(a.layer_stack() and a.layer_stack().editing_mask())),
+                   selected=lambda: bool(self.stack() and self.stack().editing_mask())),
             button("Use", 'LAYERS_USE_MASK', 'MASK_ENABLED', width=w5,
                    selected=lambda: getattr(active(), 'mask_enabled', False)),
             button("Invert", 'LAYERS_INVERT_MASK', 'INVERT_MASK', width=w5),
@@ -165,7 +192,7 @@ class LayersMenu:
         fx = PenButton("FX Window", painter=icon_fx, layout='row', size=(PAGE_WIDTH - 58.0, 26.0), font_size=9.0,
                        key='LAYERS_FX_WINDOW', selected=fx_open, on_click=lambda: bar.toggle_window('fx'))
         more = self._opener("More", 'LAYERS_MORE', lambda: self.more_flyout, None, 52.0, enabled=has)
-        self.content = Column([off, on, Row([fx, more], gap=6.0)], gap=8.0)
+        self.content = FrameColumn(self, [off, on, Row([fx, more], gap=6.0)], gap=8.0)
         self.blend_flyout = self._build_blend_flyout()
         self.add_flyout = self._build_add_flyout()
         self.image_flyout = self._build_image_flyout()
@@ -185,7 +212,7 @@ class LayersMenu:
     def _delete_button(self, button):
         """Delete (the active layer; asks first) -- also where a dragged row is dropped to delete it."""
         self.delete_button = button("", 'LAYERS_DELETE', self.delete, icon_trash, width=40.0, danger=True,
-                                    enabled=lambda: self.a.layer_count() > 1,
+                                    enabled=lambda: len(self.stack() or ()) > 1,
                                     selected=lambda: self.drag is not None and self.drag_delete)
         return self.delete_button
 
@@ -206,7 +233,7 @@ class LayersMenu:
         index = self.slot_layer(slot)
         if index is None:
             return
-        if index != self.a.layer_active():
+        if index != self.active_index():
             self.a.layer_run('SELECT', index)
         if self.bar.flyout is self.layer_flyout and self._row_menu_slot == slot:
             self.bar.close_flyout()
@@ -225,14 +252,14 @@ class LayersMenu:
 
     def open_fx_settings(self, index=None):
         """Edit the FX layer ``index`` (default: the active one) in the FX Settings window."""
-        if index is not None and index != self.a.layer_active():
+        if index is not None and index != self.active_index():
             self.a.layer_run('SELECT', index)
         self.bar.open_window('fxsettings')
 
     def toggle_fx_settings(self, index):
         """An FX row's settings button: open the window on that layer -- tapped again while
         the window already shows it, close the window."""
-        if self.fx_settings_open() and index == self.a.layer_active():
+        if self.fx_settings_open() and index == self.active_index():
             self.bar.toggle_window('fxsettings')
             return
         self.open_fx_settings(index)
@@ -240,24 +267,68 @@ class LayersMenu:
     # ---- moving ----------------------------------------------------------------------
 
     def _can_step(self, direction):
-        stack = self.a.layer_stack()
+        stack = self.stack()
         return stack is not None and stack.step_target(stack.active, direction) is not None
 
     def _can_merge_down(self):
-        stack = self.a.layer_stack()
+        stack = self.stack()
         return stack is not None and stack.merge_down_target() is not None
+
+    # ---- one frame's reads ------------------------------------------------------------
+
+    @contextmanager
+    def frame(self):
+        """While the body is drawn, laid out or hit tested (:class:`FrameColumn`): the stack,
+        the rows listed and the paging are read once and kept (every row's bindings ask for
+        them, many times each). Outside -- actions, drags -- every call reads them anew."""
+        if self._frame is not None:
+            yield
+            return
+        self._frame = {}
+        try:
+            yield
+        finally:
+            self._frame = None
+
+    def _memo(self, key, compute):
+        cache = self._frame
+        if cache is None:
+            return compute()
+        if key not in cache:
+            cache[key] = compute()
+        return cache[key]
+
+    def stack(self):
+        """The shown texture's :class:`~model.layer_stack.LayerStack` (None: no layers)."""
+        return self._memo('stack', self.a.layer_stack)
+
+    def layer(self, index):
+        """The layer at ``index`` (0 = bottom), or None."""
+        stack = self.stack()
+        if stack is None or index is None or not 0 <= index < len(stack.layers):
+            return None
+        return stack.layers[index]
+
+    def active_index(self):
+        stack = self.stack()
+        return stack.active if stack is not None else -1
 
     # ---- slots / paging --------------------------------------------------------------
 
     def _rows(self):
         """The layers listed, top first (``LayerStack.rows``: closed groups' layers left out)."""
-        stack = self.a.layer_stack()
-        return stack.rows() if stack is not None else []
+        def rows():
+            stack = self.stack()
+            return stack.rows() if stack is not None else []
+        return self._memo('rows', rows)
 
     def row_count(self):
         return len(self._rows())
 
     def _offset(self):
+        return self._memo('offset', self._read_offset)
+
+    def _read_offset(self):
         try:
             value = int(self.a.get_state('pen_layers_scroll') or 0)
         except (TypeError, ValueError):
@@ -269,6 +340,9 @@ class LayersMenu:
 
     def rows_shown(self):
         """How many rows the list shows at most (the window's bottom bar sets it)."""
+        return self._memo('rows_shown', self._read_rows_shown)
+
+    def _read_rows_shown(self):
         try:
             value = int(self.a.get_state('pen_layers_rows') or MAX_ROWS)
         except (TypeError, ValueError):
@@ -283,7 +357,7 @@ class LayersMenu:
 
     def length_enabled(self):
         """Only while there are more layers than the fewest rows (else nothing changes)."""
-        return self.a.layer_stack() is not None and self.row_count() > MIN_ROWS
+        return self.stack() is not None and self.row_count() > MIN_ROWS
 
     def length_begin(self):
         self._length_start = min(self.rows_shown(), max(MIN_ROWS, self.row_count()))
@@ -318,12 +392,12 @@ class LayersMenu:
     # ---- eye / padlock sweeps -----------------------------------------------------------
 
     def _toggle_value(self, action, index):
-        return bool(getattr(self.a.layer(index), SWEEP_FIELDS[action], False))
+        return bool(getattr(self.layer(index), SWEEP_FIELDS[action], False))
 
     def sweep_begin(self, action, slot):
         """Press on a row's eye / padlock: toggle it; the new state is what a drag sets."""
         index = self.slot_layer(slot)
-        if index is None or self.a.layer(index) is None:
+        if index is None or self.layer(index) is None:
             self.sweep = None
             return
         target = not self._toggle_value(action, index)
@@ -343,7 +417,7 @@ class LayersMenu:
             if index is None or index in done:
                 return
             done.add(index)
-            if action == 'LOCK' and getattr(self.a.layer(index), 'is_fx', False):
+            if action == 'LOCK' and getattr(self.layer(index), 'is_fx', False):
                 return                  # FX layers have no lock (their button opens the settings)
             if self._toggle_value(action, index) != target:
                 self.a.layer_run(action, index)
@@ -370,7 +444,7 @@ class LayersMenu:
         group of the layer below it) or into a group."""
         drag, self.drag = self.drag, None
         on_delete, self.drag_delete = self.drag_delete, False
-        stack = self.a.layer_stack()
+        stack = self.stack()
         if drag is None or stack is None:
             return
         src, gap, into = drag
@@ -395,11 +469,11 @@ class LayersMenu:
 
     def delete(self, index=None):
         """Delete the layer ``index`` (default: the active one) -- asks first."""
-        index = self.a.layer_active() if index is None else index
-        layer = self.a.layer(index)
+        index = self.active_index() if index is None else index
+        layer = self.layer(index)
         if layer is None:
             return
-        stack = self.a.layer_stack()
+        stack = self.stack()
         inner = len(stack.block(index)) - 1 if stack is not None and layer.is_group else 0
         what = "group" if layer.is_group else ("FX layer" if layer.is_fx else "layer")
         lines = [f"Delete the {what} '{fit(layer.name, 24)}'?"]
@@ -408,11 +482,11 @@ class LayersMenu:
         self.bar.confirm(lines + ["Undo brings it back."], lambda: self.a.layer_run('DELETE', index), "Delete")
 
     def flatten(self):
-        hidden = sum(1 for layer in self.a.layer_stack().layers if not layer.visible) if self.a.layer_stack() else 0
+        hidden = sum(1 for layer in self.stack().layers if not layer.visible) if self.stack() else 0
         lines = ["Merge every layer into one?"]
         if hidden:
             lines.append(f"{hidden} hidden layer(s) will be dropped.")
-        if self.a.layer_stack() is not None and self.a.layer_stack().animated():
+        if self.stack() is not None and self.stack().animated():
             lines.append("Animated layers keep only the frame shown.")
         self.bar.confirm(lines, lambda: self.a.layer_run('FLATTEN'), "Flatten")
 
@@ -438,7 +512,7 @@ class LayersMenu:
         """New: a pixel layer, a group, a mask on the active layer or an image (FX layers come
         from the FX window)."""
         a = self.a
-        no_mask = lambda: not getattr(a.layer(a.layer_active()), 'has_mask', True)
+        no_mask = lambda: not getattr(self.layer(self.active_index()), 'has_mask', True)
         return self._popup("New", [
             self._entry("Pixel Layer", 'LAYERS_NEW_PIXEL', paint_layers, lambda: a.layer_run('ADD')),
             self._entry("Group", 'LAYERS_NEW_GROUP', icon_group, lambda: a.layer_run('ADD_GROUP')),
@@ -520,7 +594,7 @@ class LayersMenu:
     # ---- the active layer's Layer popup: animation, copy frame, export ------------------------
 
     def _active_layer(self):
-        return self.a.layer(self.a.layer_active())
+        return self.layer(self.active_index())
 
     def _animated(self):
         return bool(getattr(self._active_layer(), 'animated', False))
@@ -568,11 +642,11 @@ class LayersMenu:
         is_pixel = lambda: bool(getattr(self._active_layer(), 'is_pixel', False))
         is_fx = lambda: bool(getattr(self._active_layer(), 'is_fx', False))
         def on_layer():
-            stack = self.a.layer_stack()
+            stack = self.stack()
             return stack is not None and stack.owner(stack.active) is not None
 
         def can_attach():
-            stack = self.a.layer_stack()
+            stack = self.stack()
             return stack is not None and stack.can_attach(stack.active)
 
         def open_fx():
@@ -643,8 +717,8 @@ class LayersMenu:
             return
         blend = key[len(BLEND_KEY):]
         if self._blend_preview is None:
-            index = self.a.layer_active()
-            layer = self.a.layer(index)
+            index = self.active_index()
+            layer = self.layer(index)
             if layer is None:
                 return
             self._blend_preview = (index, layer.blend)
@@ -668,7 +742,7 @@ class LayersMenu:
         def current():
             if self._blend_preview is not None:
                 return self._blend_preview[1]
-            return getattr(a.layer(a.layer_active()), 'blend', None)
+            return getattr(self.layer(self.active_index()), 'blend', None)
 
         def entry(blend_id):
             return PenFlyoutButton(blend_modes.label(blend_id), key=BLEND_KEY + blend_id,

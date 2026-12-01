@@ -262,13 +262,18 @@ def checker(r, colors, cell_w, cell_h=None, alpha=1.0):
         return
     columns = max(1, math.ceil(r.width / cell_w - 1e-6))
     rows = max(1, math.ceil(r.height / cell_h - 1e-6))
-    for j in range(rows):
+    tones = [_rgba((*c[:3], (c[3] if len(c) > 3 else 1.0) * alpha)) for c in colors[:2]]
+    verts, vcolors = [], []
+    for j in range(rows):       # one submission for every tile (as many :func:`rect` calls would draw)
         y0 = r.y0 + j * cell_h
         for i in range(columns):
             x0 = r.x0 + i * cell_w
-            c = colors[(i + j) % 2]
-            rect(geometry.Rect(x0, y0, min(r.x1, x0 + cell_w), min(r.y1, y0 + cell_h)),
-                 (*c[:3], (c[3] if len(c) > 3 else 1.0) * alpha))
+            sx0, sy0, sx1, sy1 = _snap(geometry.Rect(x0, y0, min(r.x1, x0 + cell_w), min(r.y1, y0 + cell_h)))
+            if sx1 > sx0 and sy1 > sy0:
+                verts += [(sx0, sy0), (sx1, sy0), (sx1, sy1), (sx0, sy0), (sx1, sy1), (sx0, sy1)]
+                vcolors += [tones[(i + j) % 2]] * 6
+    if verts:
+        _emit_lists(verts, vcolors)
 
 
 def rect_outline(r, color, width=1.5):
@@ -427,6 +432,28 @@ def _corner_radius(r, radius):
     return max(0.0, min(radius, r.width * 0.5, r.height * 0.5))
 
 
+_CORNERS = {}    # (radius, steps) -> the four corners' arc offsets (see rounded_rect_points)
+
+
+def _corner_arcs(rad, steps):
+    """Offsets from each corner's center along its quarter arc (bottom right, top right,
+    top left, bottom left), kept: the same few radii are drawn every frame."""
+    key = (rad, steps)
+    arcs = _CORNERS.get(key)
+    if arcs is None:
+        if len(_CORNERS) > 1024:
+            _CORNERS.clear()
+        arcs = []
+        for start in (-90.0, 0.0, 90.0, 180.0):
+            arc = []
+            for i in range(steps + 1):
+                a = math.radians(start + 90.0 * i / steps)
+                arc.append((math.cos(a) * rad, math.sin(a) * rad))
+            arcs.append(arc)
+        _CORNERS[key] = arcs
+    return arcs
+
+
 def rounded_rect_points(r, radius, steps=None):
     """Counter-clockwise outline of ``r`` with its corners rounded by ``radius`` px
     (at most half the shorter side: a capsule). A convex polygon."""
@@ -434,12 +461,11 @@ def rounded_rect_points(r, radius, steps=None):
     if rad < 0.5:
         return [(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)]
     steps = steps or max(3, min(16, int(rad * 0.6) + 3))
+    arcs = _corner_arcs(rad, steps)
     pts = []
-    for cx, cy, start in ((r.x1 - rad, r.y0 + rad, -90.0), (r.x1 - rad, r.y1 - rad, 0.0),
-                          (r.x0 + rad, r.y1 - rad, 90.0), (r.x0 + rad, r.y0 + rad, 180.0)):
-        for i in range(steps + 1):
-            a = math.radians(start + 90.0 * i / steps)
-            pts.append((cx + math.cos(a) * rad, cy + math.sin(a) * rad))
+    for (cx, cy), arc in zip(((r.x1 - rad, r.y0 + rad), (r.x1 - rad, r.y1 - rad),
+                              (r.x0 + rad, r.y1 - rad), (r.x0 + rad, r.y0 + rad)), arcs):
+        pts.extend([(cx + dx, cy + dy) for dx, dy in arc])
     return pts
 
 
@@ -584,6 +610,18 @@ def text_size(text, size, font_id=0):
     return blf.dimensions(font_id, text)
 
 
+def text_left(text, x, cy, size, color, font_id=0):
+    """``text`` starting at ``x``, vertically centered on ``cy`` (measured once)."""
+    if not text or size < 1.0 or color[3] <= 0.0:
+        return
+    flush()   # text goes on top of the shapes issued before it
+    blf.size(font_id, size)
+    _w, h = blf.dimensions(font_id, text)
+    blf.position(font_id, x, cy - h * 0.5, 0)
+    blf.color(font_id, *color)
+    blf.draw(font_id, text)
+
+
 def text_centered(text, x, y, size, color, font_id=0):
     if not text or size < 1.0 or color[3] <= 0.0:
         return
@@ -614,3 +652,31 @@ def text_along(text, x, y, size, color, angle, font_id=0):
     finally:
         blf.rotation(font_id, 0.0)
         blf.disable(font_id, blf.ROTATION)
+
+
+# ---------------------------------------------------------------------------
+# Textures
+# ---------------------------------------------------------------------------
+
+_quad = {}   # 'batch' / 'shader': the unit square textured quad, made once
+
+
+def texture(tex, x, y, width, height):
+    """The GPU texture ``tex`` stretched over ``(x, y, x + width, y + height)``, on top of
+    the shapes issued before it (like ``gpu_extras.presets.draw_texture_2d``, but the quad
+    is made once instead of per call)."""
+    flush()
+    shader = _quad.get('shader')
+    batch = _quad.get('batch')
+    if batch is None:
+        shader = gpu.shader.from_builtin('IMAGE')
+        coords = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+        batch = batch_for_shader(shader, 'TRI_FAN', {'pos': coords, 'texCoord': coords})
+        _quad['shader'], _quad['batch'] = shader, batch
+    gpu.state.blend_set('ALPHA')
+    with gpu.matrix.push_pop():
+        gpu.matrix.translate((x, y))
+        gpu.matrix.scale((width, height))
+        shader.bind()
+        shader.uniform_sampler('image', tex)
+        batch.draw(shader)

@@ -82,13 +82,9 @@ def draw_image(img, rect):
     dw, dh = w * scale, h * scale
     box = Rect.from_center(rect.cx, rect.cy, dw, dh)
     draw.checker(box, CHECKER, box.width / 4, box.height / 4)
-    draw.flush()        # the checker under the texture
     try:
         import gpu
-        from gpu_extras.presets import draw_texture_2d
-        texture = gpu.texture.from_image(img)
-        gpu.state.blend_set('ALPHA')
-        draw_texture_2d(texture, (box.x0, box.y0), box.width, box.height)
+        draw.texture(gpu.texture.from_image(img), box.x0, box.y0, box.width, box.height)   # over the checker
     except Exception:
         pass
 
@@ -118,14 +114,14 @@ class LayerItem(Widget):
     @property
     def is_selected(self):
         index = self.menu.slot_layer(self.slot)
-        stack = self.menu.a.layer_stack()
+        stack = self.menu.stack()
         return stack is not None and index == stack.active
 
     def measure(self, theme):
         """As wide as the row allows: it also takes the mask chip's place (no mask) and the
         scrollbar's (nothing to scroll), so every row ends at the same right edge."""
         width = ITEM_W
-        layer = self.menu.a.layer(self.menu.slot_layer(self.slot))
+        layer = self.menu.layer(self.menu.slot_layer(self.slot))
         if not getattr(layer, 'has_mask', False):
             width += CHIP_W + ROW_GAP
         if self.menu._max_offset() <= 0:
@@ -134,7 +130,7 @@ class LayerItem(Widget):
 
     def _depth(self):
         """The indent level: the groups / the pixel layer the layer is in."""
-        stack = self.menu.a.layer_stack()
+        stack = self.menu.stack()
         index = self.menu.slot_layer(self.slot)
         if stack is None or index is None:
             return 0
@@ -142,7 +138,7 @@ class LayerItem(Widget):
 
     def _fx_owner(self):
         """A pixel layer with FX layers of its own (its arrow folds them)."""
-        stack = self.menu.a.layer_stack()
+        stack = self.menu.stack()
         index = self.menu.slot_layer(self.slot)
         return (stack is not None and index is not None and stack.layers[index].is_pixel
                 and stack.has_members(index))
@@ -152,7 +148,7 @@ class LayerItem(Widget):
         after its arrow)."""
         r, pad = self.rect, theme.px(4.0)
         x0 = r.x0 + pad * 2.0 + theme.px(INDENT) * (min(self._depth(), 5) + (1 if self._fx_owner() else 0))
-        layer = self.menu.a.layer(self.menu.slot_layer(self.slot))
+        layer = self.menu.layer(self.menu.slot_layer(self.slot))
         width = 0.0 if getattr(layer, 'is_fx', False) else r.height - 2 * pad   # FX: no picture
         return Rect(x0, r.y0 + pad, x0 + width, r.y1 - pad)
 
@@ -165,7 +161,7 @@ class LayerItem(Widget):
         """The row's part of the hierarchy lines: for each level the line going on below it,
         its own elbow / tee into its picture, and -- an open group / a layer with FX -- the
         stem down to its first member. Lines reach into the gaps between rows (they join)."""
-        stack = self.menu.a.layer_stack()
+        stack = self.menu.stack()
         if stack is None:
             return
         theme = dc.theme
@@ -209,7 +205,7 @@ class LayerItem(Widget):
         index = self.menu.slot_layer(self.slot)
         if index is None:
             return
-        layer = self.menu.a.layer(index)
+        layer = self.menu.layer(index)
         if on_picture and layer is not None and layer.is_group:
             self.menu.a.layer_run('EXPAND', index)        # the arrow / folder: show / hide its layers
         elif on_picture and layer is not None and layer.is_fx:
@@ -251,7 +247,7 @@ class LayerItem(Widget):
 
     def draw_self(self, dc):
         index = self.menu.slot_layer(self.slot)
-        layer = self.menu.a.layer(index)
+        layer = self.menu.layer(index)
         if layer is None:
             return
         theme = dc.theme
@@ -291,11 +287,11 @@ class LayerItem(Widget):
             info = ("Pass Through" if layer.passthrough else "Group") + f"  {fmt_percent(layer.opacity)}"
         elif layer.is_fx:
             info = f"{layer_fx.summary(layer.fx, layer.params)}  {fmt_percent(layer.opacity)}"
-            stack = self.menu.a.layer_stack()
+            stack = self.menu.stack()
             if stack is not None and stack.owner(index) is not None:
                 info += "  this layer only"
         elif self._fx_owner():
-            info += f"  +{len(self.menu.a.layer_stack().members(index))} FX"
+            info += f"  +{len(self.menu.stack().members(index))} FX"
         if layer.animated:
             info += f"  {layer.anim_label()} anim"
         if layer.locked:
@@ -317,23 +313,23 @@ class MaskChip(PenButton):
         self.selected_binding = self._editing
 
     def _has_mask(self):
-        return bool(getattr(self.menu.a.layer(self.menu.slot_layer(self.slot)), 'has_mask', False))
+        return bool(getattr(self.menu.layer(self.menu.slot_layer(self.slot)), 'has_mask', False))
 
     def _editing(self):
         index = self.menu.slot_layer(self.slot)
-        stack = self.menu.a.layer_stack()
+        stack = self.menu.stack()
         return stack is not None and index == stack.active and stack.editing_mask()
 
     def _click(self):
         index = self.menu.slot_layer(self.slot)
-        layer = self.menu.a.layer(index)
+        layer = self.menu.layer(index)
         if layer is None or not layer.has_mask:
             return
         self.menu.a.layer_run('EDIT_MASK', index)
 
     def draw_self(self, dc):
         index = self.menu.slot_layer(self.slot)
-        layer = self.menu.a.layer(index)
+        layer = self.menu.layer(index)
         if layer is None or not layer.has_mask:
             return                       # no mask: an empty slot
         super().draw_self(dc)
@@ -369,12 +365,12 @@ class SweepToggle(PenButton):
             self.selected_binding = self._fx_shown
 
     def _fx_button(self):
-        layer = self.menu.a.layer(self.menu.slot_layer(self.slot))
+        layer = self.menu.layer(self.menu.slot_layer(self.slot))
         return self.action == 'LOCK' and getattr(layer, 'is_fx', False)
 
     def _fx_shown(self):
         return (self._fx_button() and self.menu.fx_settings_open()
-                and self.menu.slot_layer(self.slot) == self.menu.a.layer_active())
+                and self.menu.slot_layer(self.slot) == self.menu.active_index())
 
     def _click(self):
         index = self.menu.slot_layer(self.slot)
@@ -425,7 +421,7 @@ class LayerRow(Row):
     def __init__(self, menu, slot):
         a = menu.a
         index = lambda: menu.slot_layer(slot)
-        layer = lambda: a.layer(index())
+        layer = lambda: menu.layer(index())
         eye = SweepToggle(menu, slot, 'VISIBLE', icon_visible(lambda: getattr(layer(), 'visible', True)),
                           key=f'LAYERS_VISIBLE_{slot}')
         lock = SweepToggle(menu, slot, 'LOCK', _lock_or_fx(layer), key=f'LAYERS_LOCK_{slot}',
@@ -475,15 +471,15 @@ class LayerList(Column):
         -- below a row, below its whole block (a closed group's layers) -- or the group whose
         row's middle it is on (``into``; else None). Dragging an FX layer (``src``), the middle
         of a pixel layer's row puts it on that layer (so does a new filter: ``fx``)."""
-        stack = self.menu.a.layer_stack()
-        moving = self.menu.a.layer(src) if src is not None else None
+        stack = self.menu.stack()
+        moving = self.menu.layer(src) if src is not None else None
         fx = fx or getattr(moving, 'is_fx', False)
         last = None
         for row in self.rows:
             index = self.menu.slot_layer(row.slot)
             if index is None or not row.visible:
                 continue
-            layer = self.menu.a.layer(index)
+            layer = self.menu.layer(index)
             takes = layer is not None and (layer.is_group or (layer.is_pixel and fx))
             if takes and index != src and abs(y - row.rect.cy) <= row.rect.height * INTO_ZONE:
                 return index + 1, index
@@ -501,7 +497,7 @@ class LayerList(Column):
         if not self.visible:
             return
         drag = self.menu.drag
-        stack = self.menu.a.layer_stack()
+        stack = self.menu.stack()
         if drag is not None:
             src, gap, into = drag
             if self.menu.drag_delete or stack is None or not stack.drop_changes(src, gap, into):

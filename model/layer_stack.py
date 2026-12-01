@@ -239,7 +239,19 @@ class LayerStack:
         return self.layers[self.active] if 0 <= self.active < len(self.layers) else None
 
     def index_of(self, uid):
-        return next((i for i, layer in enumerate(self.layers) if layer.uid == uid), None)
+        """Index of the layer ``uid`` (None: not in the stack). A uid -> index map, checked
+        on every hit and rebuilt when stale (the list may be changed in place)."""
+        layers = self.layers
+        index = self.__dict__.get('_uid_index')
+        if index is not None:
+            i = index.get(uid)
+            if i is not None and i < len(layers) and layers[i].uid == uid:
+                return i
+        index = {}
+        for i in range(len(layers) - 1, -1, -1):     # the first layer with a uid wins
+            index[layers[i].uid] = i
+        self._uid_index = index
+        return index.get(uid)
 
     def editing_mask(self):
         """Painting goes to the active layer's mask (edit mask on and the layer has one; a

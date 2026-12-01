@@ -23,10 +23,7 @@ from .widgets import Button
 
 def text_left(text, x, cy, size, color, font_id=0):
     """``text`` starting at ``x``, vertically centered on ``cy``."""
-    if not text:
-        return
-    w, _h = draw.text_size(text, size, font_id)
-    draw.text_centered(text, x + w * 0.5, cy, size, color, font_id)
+    draw.text_left(text, x, cy, size, color, font_id)
 
 
 class Spacer(Widget):
