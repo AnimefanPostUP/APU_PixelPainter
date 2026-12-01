@@ -257,7 +257,7 @@ class Slider(Widget):
                     return (*(dark[i] + (fill[i] - dark[i]) * fx * t for i in range(3)), 0.85 * alpha)
 
                 draw.rounded_grid(Rect(r.x0, r.y0, r.x0 + max(r.width * t, 2.0 * radius), r.y1), radius,
-                                  shade, 6, 1)
+                                  shade, 6, 1, key=('fill', tuple(fill[:3]), t, alpha))
             draw.rounded_rect_outline(r, radius, border, width=theme.px(1.0))
         else:
             draw.rect(r, with_alpha(theme.surface_dark, alpha))

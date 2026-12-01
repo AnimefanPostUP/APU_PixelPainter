@@ -63,12 +63,20 @@ def frame_dt(now, last, max_dt=0.1, idle=None):
 # ---------------------------------------------------------------------------
 
 _frame_requested = False
+_frame_requests = 0      # every request ever made (see frame_requests)
 
 
 def request_frame():
     """Call while drawing an animation that has not reached its end yet."""
-    global _frame_requested
+    global _frame_requested, _frame_requests
     _frame_requested = True
+    _frame_requests += 1
+
+
+def frame_requests():
+    """How many frames were requested so far: a draw that changed it animates (unlike
+    :func:`take_frame_request`, reading it consumes nothing)."""
+    return _frame_requests
 
 
 def take_frame_request():

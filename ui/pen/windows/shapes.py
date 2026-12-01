@@ -20,6 +20,7 @@ from ...kit.ring import CornerSegment, RingSegment
 
 STEP_DEG = 2.0           # silhouette resolution
 BRIDGE_DEG = 7.0         # gaps narrower than this (between bands) are filled
+_DIRS = {}               # (count, step) -> the unit directions of a Star's radii
 OUTLINE_ALPHA = 0.5      # the faint rim around each shape, relative to the background's alpha
 
 
@@ -32,8 +33,12 @@ class Star:
         self.step = math.radians(step_deg)
 
     def points(self):
-        return [(self.cx + math.cos(k * self.step) * r, self.cy + math.sin(k * self.step) * r)
-                for k, r in enumerate(self.radii)]
+        key = (len(self.radii), self.step)
+        dirs = _DIRS.get(key)
+        if dirs is None:
+            dirs = _DIRS[key] = [(math.cos(k * self.step), math.sin(k * self.step)) for k in range(key[0])]
+        cx, cy = self.cx, self.cy
+        return [(cx + dx * r, cy + dy * r) for (dx, dy), r in zip(dirs, self.radii)]
 
     def radius_at(self, angle):
         n = len(self.radii)
@@ -79,27 +84,45 @@ def dial_star(dial, pad):
     """The :class:`Star` around ``dial``'s visible parts (screen px, after arrange),
     ``pad`` px outside them."""
     cx, cy = dial.rect.cx, dial.rect.cy
-    n = int(round(360.0 / STEP_DEG))
-    angles = [math.radians(k * STEP_DEG) for k in range(n)]
     base = max([s.pr1 for s in dial.segments if s.visible], default=0.0)
     if dial.center is not None:
         base = max(base, dial.center.rect.width * 0.5)
-    radii = [base] * n
+    bands = []
     for seg in dial.corners:
         # Only ring segments (other widgets there, e.g. the favorite blend modes, lie
         # inside the rings).
         if not seg.visible or not isinstance(seg, RingSegment) or seg.pr1 <= 0.0:
             continue
-        a0, a1 = seg.angles
         geo = getattr(seg, '_geo', None)
         half = geo[1] if isinstance(seg, CornerSegment) and geo is not None else None
-        reach = seg.pr1 if half is None else half * math.sqrt(2.0)
+        bands.append((*seg.angles, seg.pr1, half))
+    # The silhouette only depends on these numbers (not on where the dial is): drawn and
+    # hit-tested every frame, it is worked out once per dial layout.
+    key = (round(pad, 3), round(base, 3), tuple(tuple(None if v is None else round(v, 4) for v in b)
+                                                for b in bands))
+    radii = _STAR_RADII.get(key)
+    if radii is None:
+        if len(_STAR_RADII) > 64:
+            _STAR_RADII.clear()
+        radii = _STAR_RADII[key] = _star_radii(base, bands, pad)
+    return Star(cx, cy, radii)
+
+
+_STAR_RADII = {}    # dial_star's inputs -> the padded radii
+
+
+def _star_radii(base, bands, pad):
+    n = int(round(360.0 / STEP_DEG))
+    angles = [math.radians(k * STEP_DEG) for k in range(n)]
+    radii = [base] * n
+    for a0, a1, pr1, half in bands:
+        reach = pr1 if half is None else half * math.sqrt(2.0)
         spread = pad / max(1.0, reach)          # the padding along the circle too
         for k, angle in enumerate(angles):
             if not _covers(angle, a0 - spread, a1 + spread):
                 continue
             if half is None:
-                r = seg.pr1
+                r = pr1
             else:                                # out to the square's edge
                 r = half / max(abs(math.cos(angle)), abs(math.sin(angle)), 1e-6)
             radii[k] = max(radii[k], r)
@@ -107,7 +130,7 @@ def dial_star(dial, pad):
     w = max(1, int(round(BRIDGE_DEG / STEP_DEG * 0.5)))
     grown = [max(radii[(k + d) % n] for d in range(-w, w + 1)) for k in range(n)]
     closed = [min(grown[(k + d) % n] for d in range(-w, w + 1)) for k in range(n)]
-    return Star(cx, cy, [r + pad for r in closed])
+    return [r + pad for r in closed]
 
 
 def plate_around(widget, pad, radius):

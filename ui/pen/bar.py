@@ -146,6 +146,7 @@ import math
 from ..kit import ColorSelector, Column, Overlay, RoundButton, Spacer
 from ..kit import draw
 from ..kit.events import PRESS, RUNNING
+from ..kit.frame_cache import FrameCache
 from .widgets.color import BubbleDrag
 from .icons.menu import paint_color_wheel, paint_gear
 from .metrics import (CLOSE_BUTTON_ANGLE, CLOSE_BUTTON_DISTANCE, GRADIENT_BUTTON_ANGLE, GRADIENT_BUTTON_DISTANCE,
@@ -196,6 +197,11 @@ def _is_inside(widget, ancestor):
     return False
 
 
+# Events that do not change the picture by themselves (see PenBar._note_event).
+_MOVE_EVENTS = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}
+_QUIET_EVENTS = {'TIMER', 'TIMER0', 'TIMER1', 'TIMER2', 'TIMER_REPORT', 'TIMERREGION', 'NONE'}
+
+
 class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
     """Widget layers of the pen menu and the color selector.
     ``actions`` is the :class:`tools.pen.tool.PenBarTool`."""
@@ -213,6 +219,10 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
         self.drag_preview = None    # (rgb, x, y, source) while a color is dragged
         self.bounds = (0.0, 0.0, 0.0, 0.0)
         self.knobs = {}
+        # The last drawn picture of every element, shown again while nothing changed
+        # (tools/pen/tool.py draw_overlay); events over the elements invalidate it.
+        self.frame_cache = FrameCache()
+        self._over_ui = False
         self.arm_buttons = {}
 
         # Pen menu.
@@ -445,6 +455,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             overlay.hot = None
             overlay.pressed = None
             overlay.pointer_widget = None
+        self.frame_cache.invalidate()
 
     def handle(self, event):
         """Forward a :class:`~.kit.UIEvent` (region coords); True when an element used it."""
@@ -454,7 +465,25 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
             self.layers_menu.sync_blend_preview(self.overlay.hot if self.flyout is not None else None)
         except Exception as exc:
             print(f"Pixel Painter: blend preview failed: {exc}")
+        self._note_event(event, used)
         return used
+
+    def _note_event(self, event, used):
+        """Invalidate the cached picture when the event may have changed it: anything used or
+        not a pointer move, and pointer moves over (or just off) an element -- hover. Moves
+        over the canvas (the cursor, painting) keep it."""
+        if event.type in _QUIET_EVENTS and not used:
+            return
+        if (used or event.type not in _MOVE_EVENTS or self.busy() or self._move is not None
+                or self._resize is not None or self._drag is not None or self.drag_preview is not None):
+            self.frame_cache.invalidate()
+            self._over_ui = True    # the next move off the elements redraws (hover ends)
+            return
+        over = any(ov.root.visible and ov.root.pick(event.x, event.y) is not None
+                   for _window, ov in self.windows.values())
+        if over or self._over_ui:
+            self.frame_cache.invalidate()
+        self._over_ui = over
 
     def _handle(self, event):
         self.help.track(event)

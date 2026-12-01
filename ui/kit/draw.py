@@ -523,17 +523,43 @@ def rounded_rect_outline(r, radius, color, width=1.5):
     polyline(rounded_rect_points(r, radius), color, width, closed=True)
 
 
-def rounded_grid(r, radius, color_at, cols, rows):
+def rounded_grid(r, radius, color_at, cols, rows, key=None):
     """``r`` with rounded corners, filled with ``color_at(fx, fy)`` (fractions of ``r``,
     0..1) interpolated on a grid -- like a gradient rectangle, clipped to the rounded
-    shape (cells at the corners are clamped onto the arcs), with a soft edge."""
+    shape (cells at the corners are clamped onto the arcs), with a soft edge.
+
+    ``key``: a hashable naming everything ``color_at`` depends on (e.g. ``('sheet',
+    model, s, alpha)``). With it the mesh is memoized like every other shape (the
+    fractions do not depend on where ``r`` is); without it it is rebuilt each call."""
     if r.width <= 0.0 or r.height <= 0.0:
         return
+    if key is not None:
+        try:
+            hash(key)
+        except TypeError:
+            key = None
+    if key is None:
+        mesh = _grid_mesh(r, radius, color_at, cols, rows)
+        if mesh is not None:
+            _emit_lists(*mesh)
+        return
+    w, h = r.width, r.height
+
+    def build(rel):
+        (rx, ry), _ = rel
+        mesh = _grid_mesh(geometry.Rect(rx, ry, rx + w, ry + h), radius, color_at, cols, rows)
+        return mesh if mesh is not None else ([], [])
+
+    _cached('grid', [(r.x0, r.y0), (r.x1, r.y1)], (float(radius), cols, rows, key), build)
+
+
+def _grid_mesh(r, radius, color_at, cols, rows):
+    """``(verts, colors)`` lists of :func:`rounded_grid`, or None when nothing shows."""
     rad = _corner_radius(r, radius)
     e = aa.EDGE
     x0, y0, x1, y1 = r.x0 + e, r.y0 + e, r.x1 - e, r.y1 - e
     if x1 <= x0 or y1 <= y0:
-        return
+        return None
     rin = max(0.0, rad - e)
     cache = {}
 
@@ -577,8 +603,6 @@ def rounded_grid(r, radius, color_at, cols, rows):
             ca, cb, cc, cd = color(*a), color(*b), color(*c), color(*d)
             verts += [a, b, c, a, c, d]
             colors += [ca, cb, cc, ca, cc, cd]
-    if verts:
-        shaded_tris(verts, colors)
     # The soft edge follows the gradient: long straight edges get points per grid cell.
     step = max(1.0, min(r.width / max(1, cols), r.height / max(1, rows)))
     corners = rounded_rect_points(r, rad)
@@ -586,7 +610,8 @@ def rounded_grid(r, radius, color_at, cols, rows):
     for p, q in zip(corners, corners[1:] + corners[:1]):
         n = max(1, int(math.dist(p, q) / step))
         outline += [(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n) for k in range(n)]
-    shaded_tris(*_fringe(aa._key(outline), tuple(color(*p) for p in outline), aa.AA))
+    fv, fc = _fringe(aa._key(outline), tuple(color(*p) for p in outline), aa.AA)
+    return verts + list(fv), colors + list(fc)
 
 
 def star_polygon(cx, cy, points, color, rim=None):
@@ -699,25 +724,43 @@ def text_along(text, x, y, size, color, angle, font_id=0):
 # Textures
 # ---------------------------------------------------------------------------
 
-_quad = {}   # 'batch' / 'shader': the unit square textured quad, made once
+_quad = {}   # shader name -> (shader, the unit square textured quad), made once
 
 
-def texture(tex, x, y, width, height):
+def _unit_quad(name):
+    quad = _quad.get(name)
+    if quad is None:
+        shader = gpu.shader.from_builtin(name)
+        coords = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+        quad = _quad[name] = (shader, batch_for_shader(shader, 'TRI_FAN', {'pos': coords, 'texCoord': coords}))
+    return quad
+
+
+def texture(tex, x, y, width, height, color=None, blend='ALPHA'):
     """The GPU texture ``tex`` stretched over ``(x, y, x + width, y + height)``, on top of
     the shapes issued before it (like ``gpu_extras.presets.draw_texture_2d``, but the quad
-    is made once instead of per call)."""
+    is made once instead of per call). ``color``: RGBA the texels are multiplied with (a
+    premultiplied texture fades with ``(a, a, a, a)``); ``blend``: the GPU blend mode,
+    'ALPHA' is set again afterwards."""
     flush()
-    shader = _quad.get('shader')
-    batch = _quad.get('batch')
-    if batch is None:
-        shader = gpu.shader.from_builtin('IMAGE')
-        coords = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
-        batch = batch_for_shader(shader, 'TRI_FAN', {'pos': coords, 'texCoord': coords})
-        _quad['shader'], _quad['batch'] = shader, batch
-    gpu.state.blend_set('ALPHA')
-    with gpu.matrix.push_pop():
-        gpu.matrix.translate((x, y))
-        gpu.matrix.scale((width, height))
-        shader.bind()
-        shader.uniform_sampler('image', tex)
-        batch.draw(shader)
+    shader, batch = None, None
+    if color is not None:
+        try:
+            shader, batch = _unit_quad('IMAGE_COLOR')
+        except Exception:      # no tinted image shader: drawn untinted
+            color = None
+    if shader is None:
+        shader, batch = _unit_quad('IMAGE')
+    gpu.state.blend_set(blend)
+    try:
+        with gpu.matrix.push_pop():
+            gpu.matrix.translate((x, y))
+            gpu.matrix.scale((width, height))
+            shader.bind()
+            shader.uniform_sampler('image', tex)
+            if color is not None:
+                shader.uniform_float('color', tuple(color))
+            batch.draw(shader)
+    finally:
+        if blend != 'ALPHA':
+            gpu.state.blend_set('ALPHA')

@@ -38,6 +38,9 @@ def highlight_color(theme, tint=None):
     return (*(c + (1.0 - c) * 0.3 for c in tint[:3]), 1.0)
 
 
+_STRIPS = {}   # RingSegment.points around (0, 0), by radii / angles / insets / rounding
+
+
 class RingSegment(Widget):
     """One pie segment. Content: ``icon`` (from ``icons``), ``label`` text, or
     ``painter(dc, x, y, size, alpha)`` drawing custom content at the segment's
@@ -102,10 +105,18 @@ class RingSegment(Widget):
         return ring_contains(self.cx, self.cy, self.pr0, self.pr1, *self.angles, x, y)
 
     def points(self, r0=None, r1=None):
-        inner, outer = ring_segment_points(self.cx, self.cy, self.pr0 if r0 is None else r0,
-                                           self.pr1 if r1 is None else r1, *self.angles,
-                                           self.insets[0], inset1=self.insets[1])
-        return round_strip(inner, outer, self._round_px, ends=self.round_ends)
+        r0 = self.pr0 if r0 is None else r0
+        r1 = self.pr1 if r1 is None else r1
+        key = (r0, r1, self.a0, self.a1, self.insets, self._round_px, tuple(self.round_ends))
+        rel = _STRIPS.get(key)
+        if rel is None:   # the rounded outline around (0, 0): drawn every frame, made once
+            if len(_STRIPS) > 4096:
+                _STRIPS.clear()
+            inner, outer = ring_segment_points(0.0, 0.0, r0, r1, *self.angles,
+                                               self.insets[0], inset1=self.insets[1])
+            rel = _STRIPS[key] = round_strip(inner, outer, self._round_px, ends=self.round_ends)
+        cx, cy = self.cx, self.cy
+        return [(cx + x, cy + y) for x, y in rel[0]], [(cx + x, cy + y) for x, y in rel[1]]
 
     def middle(self, r=None):
         """Point in the middle of the drawn segment at radius ``r`` (default: mid radius)."""

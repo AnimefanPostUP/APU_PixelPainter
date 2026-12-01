@@ -8,11 +8,9 @@ try:  # pragma: no cover
     import bpy
     import bpy.utils.previews
     import gpu
-    from gpu_extras.presets import draw_texture_2d
 except ImportError:  # pragma: no cover
     bpy = None
     gpu = None
-    draw_texture_2d = None
 
 
 class IconSet:
@@ -221,21 +219,17 @@ class IconSet:
             return False
         x = cx - size * 0.5
         y = cy - size * 0.5
-        draw.flush()   # the icon goes on top of the shapes issued before it
+        # Premultiplied texels: fading scales all four channels. One shared quad (no
+        # batch per icon); draw.texture() draws on top of the shapes issued before.
+        tint = None if alpha >= 1.0 else (alpha, alpha, alpha, alpha)
         for attempt in range(2):
             try:
-                gpu.state.blend_set('ALPHA_PREMULT')
-                try:
-                    draw_texture_2d(tex, (x, y), size, size, color=(1.0, 1.0, 1.0, alpha))
-                except TypeError:
-                    # Blender versions without the ``color`` argument.
-                    draw_texture_2d(tex, (x, y), size, size)
+                draw.texture(tex, x, y, size, size, color=tint, blend='ALPHA_PREMULT')
                 return True
             except Exception:
                 if attempt == 0:
                     tex = self.texture(key, refresh=True)
                     if tex is None:
                         return False
-            finally:
-                gpu.state.blend_set('ALPHA')
+        return False
         return False

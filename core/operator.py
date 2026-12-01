@@ -17,7 +17,7 @@ from bpy.types import Operator
 
 from ..utils import blender_utils, pixel_io
 from ..model import blend_modes
-from ..ui.kit import anim
+from ..ui.kit import anim, frame_cache
 from ..overlays import brush_outline, cursor as cursor_overlays, handler as draw_handler
 from ..overlays import grid as draw_gridoverlay
 from ..overlays import element_outline
@@ -141,6 +141,9 @@ def _restore_brush_size_2d(context):
 # ---------------------------------------------------------------------------
 # Draw handler
 # ---------------------------------------------------------------------------
+
+_MOVE_EVENTS = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE'}
+
 
 def _in_session_area(ctx):
     """Draw handlers are per editor *type*: only draw in the editor the session runs in."""
@@ -515,10 +518,13 @@ class PixelPainterOperator(Operator):
 
             if event.type == 'TIMER':
                 MANAGER.tick(ToolContext(context, MANAGER))   # time-based tools (Time spacing)
-                # Redraw only while an animation (outline tween, hover fades) runs.
-                if anim.take_frame_request() and context.area:
+                # Redraw only while an animation (outline tween, hover fades) runs -- and once
+                # when a cached UI picture shown since may be out of date (ui/kit/frame_cache.py).
+                if (anim.take_frame_request() or frame_cache.settle_due()) and context.area:
                     context.area.tag_redraw()
                 return {'RUNNING_MODAL'}
+            if event.type not in _MOVE_EVENTS:
+                frame_cache.invalidate_all()   # keys, clicks, wheel: may change what the UI shows
 
             # The modal keeps the context of the editor it started in. Events
             # over other editors are not ours: pass them on, so e.g. the 3D

@@ -20,6 +20,7 @@ widgets it
 """
 
 import colorsys
+import time
 
 import bpy
 
@@ -54,6 +55,9 @@ def _release_eyedropper(state):
 
 
 pickers.register('EYEDROPPER', _release_eyedropper)
+
+
+STROKE_FPS = 10.0   # redraws of the bar's picture per second while a stroke paints
 
 
 def _side_insets(area, region):
@@ -300,11 +304,37 @@ class PenBarTool(ColorActions, SettingsActions, PaletteActions, FalloffActions, 
             return
         self._ctx = ctx
         try:
+            area, region = ctx.area, ctx.region
+            if area is None or region is None:
+                return
+            width, height = region.width, region.height
+            key = self._frame_key(ctx, area, region) if self.bar is not None else None
+            if key is not None and self.bar.frame_cache.fresh(width, height, key):
+                self.bar.frame_cache.show()     # nothing changed: the last picture, no layout
+                return
             bar = self._layout(ctx)
             if bar is not None:
-                bar.draw()
+                if key is None:
+                    key = self._frame_key(ctx, area, region)
+                bar.frame_cache.render(width, height, key, bar.draw)
         finally:
             self._ctx = None
+
+    def _frame_key(self, ctx, area, region):
+        """What the bar's cached picture depends on beyond events (ui/kit/frame_cache.py):
+        the editor layout, the UI scale and the values most often changed without an event
+        reaching the bar (shortcuts, F resize, other editors, animation playback). While a
+        stroke runs the picture is redrawn STROKE_FPS times a second (layer thumbnails)."""
+        bar = self.bar
+        try:
+            hsv = tuple(self.pen_hsv())
+        except Exception:
+            hsv = None
+        scene = getattr(ctx.context, 'scene', None)
+        stroke = int(time.perf_counter() * STROKE_FPS) if self.manager.is_capturing() else None
+        return (_side_insets(area, region), getattr(ctx.wm, 'pixel_painter_pen_bar_side', 'LEFT'),
+                Theme.for_context(ctx.context).scale, tuple(bar._value(c) for c in bar.knobs), hsv,
+                scene.frame_current if scene is not None else None, stroke)
 
     def _layout(self, ctx):
         area, region = ctx.area, ctx.region

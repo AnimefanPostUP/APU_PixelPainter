@@ -32,10 +32,11 @@ CAPSULE = 1e9             # corner radius of the bars: half their thickness (rou
 SHEET_ROUND = 6.0         # corner radius of the sheet / square, unscaled px
 
 
-def _grid(rect, color_at, cols, rows, radius=CAPSULE):
+def _grid(rect, color_at, cols, rows, radius=CAPSULE, key=None):
     """``rect`` filled with ``color_at(fx, fy)`` (fractions 0..1), interpolated on a grid,
-    corners rounded by ``radius`` screen px (default: a capsule -- the bars)."""
-    draw.rounded_grid(rect, radius, color_at, cols, rows)
+    corners rounded by ``radius`` screen px (default: a capsule -- the bars). ``key``: what
+    ``color_at`` depends on (memoizes the mesh, see :func:`draw.rounded_grid`)."""
+    draw.rounded_grid(rect, radius, color_at, cols, rows, key=key)
 
 
 def _outline(r, grabbed, alpha, theme, radius=CAPSULE):
@@ -252,10 +253,10 @@ class SheetShape(ColorShape):
         p = self.parts
         sheet, hue, val, sat = p[self.SHEET], p[self.HUE], p[self.VALUE], p[self.SATURATION]
         corner = self._px(theme, SHEET_ROUND)
-        _grid(sheet, lambda fx, fy: _rgba(model, (fx, s, fy), alpha), 24, 8, corner)
-        _grid(hue, lambda fx, fy: _pure(model, fx, alpha), 24, 1)
-        _grid(val, lambda fx, fy: _rgba(model, (h, s, fy), alpha), 1, 8)
-        _grid(sat, lambda fx, fy: _rgba(model, (h, fy, t), alpha), 1, 8)
+        _grid(sheet, lambda fx, fy: _rgba(model, (fx, s, fy), alpha), 24, 8, corner, key=('hs', model, s, alpha))
+        _grid(hue, lambda fx, fy: _pure(model, fx, alpha), 24, 1, key=('hue_x', model, alpha))
+        _grid(val, lambda fx, fy: _rgba(model, (h, s, fy), alpha), 1, 8, key=('t_y', model, h, s, alpha))
+        _grid(sat, lambda fx, fy: _rgba(model, (h, fy, t), alpha), 1, 8, key=('s_y', model, h, t, alpha))
         for part, r in p.items():
             _outline(r, part == grabbed, alpha, theme, corner if part == self.SHEET else CAPSULE)
 
@@ -330,8 +331,8 @@ class QuickSheetShape(ColorShape):
         h, s, t = color
         sheet, sat = self.parts[self.SHEET], self.parts[self.SATURATION]
         corner = self._px(theme, SHEET_ROUND)
-        _grid(sheet, lambda fx, fy: _rgba(model, (fx, s, fy), alpha), 24, 8, corner)
-        _grid(sat, lambda fx, fy: _rgba(model, (h, fx, t), alpha), 12, 1)
+        _grid(sheet, lambda fx, fy: _rgba(model, (fx, s, fy), alpha), 24, 8, corner, key=('hs', model, s, alpha))
+        _grid(sat, lambda fx, fy: _rgba(model, (h, fx, t), alpha), 12, 1, key=('s_x', model, h, t, alpha))
         _outline(sheet, grabbed == self.SHEET, alpha, theme, corner)
         _outline(sat, grabbed == self.SATURATION, alpha, theme)
         if original is not None:
@@ -394,8 +395,8 @@ class SquareShape(ColorShape):
         h, s, t = color
         square, hue = self.parts[self.SQUARE], self.parts[self.HUE]
         corner = self._px(theme, SHEET_ROUND)
-        _grid(square, lambda fx, fy: _rgba(model, (h, fx, fy), alpha), 8, 8, corner)
-        _grid(hue, lambda fx, fy: _pure(model, fy, alpha), 1, 24)
+        _grid(square, lambda fx, fy: _rgba(model, (h, fx, fy), alpha), 8, 8, corner, key=('st', model, h, alpha))
+        _grid(hue, lambda fx, fy: _pure(model, fy, alpha), 1, 24, key=('hue_y', model, alpha))
         for part, r in self.parts.items():
             _outline(r, part == grabbed, alpha, theme, corner if part == self.SQUARE else CAPSULE)
         if original is not None:
@@ -501,7 +502,7 @@ class WheelShape(ColorShape):
             colors += [mid, _rgba(model, (a0, 1.0, t), alpha), _rgba(model, (a1, 1.0, t), alpha)]
         draw.shaded_tris(verts, colors)
         tone = self.parts[self.TONE]
-        _grid(tone, lambda fx, fy: _rgba(model, (h, s, fy), alpha), 1, 8)
+        _grid(tone, lambda fx, fy: _rgba(model, (h, s, fy), alpha), 1, 8, key=('t_y', model, h, s, alpha))
 
         if grabbed == self.DISC:
             draw.circle_outline(cx, cy, rad + theme.px(2.0), with_alpha(theme.accent_light, alpha),

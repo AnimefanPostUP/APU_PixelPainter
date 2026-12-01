@@ -544,7 +544,8 @@ class ColorSelector(Widget):
                 c[index] = fx
                 return (*to_rgb(space, c), alpha)
 
-            _grid(r, color_at, 24 if wraps(space, index) else 4, 1)
+            _grid(r, color_at, 24 if wraps(space, index) else 4, 1,
+                  key=('slider', space, index, tuple(values), alpha))
             _outline(r, grabbed == key, alpha, theme)
             if original is not None:
                 _tick_h(r, self._slider_values(space, original)[index], faint, theme)

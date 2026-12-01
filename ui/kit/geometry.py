@@ -173,10 +173,25 @@ def ring_edge_angles(r, a0, a1, inset, inset1=None):
     return (b0, b1) if b1 > b0 else None
 
 
+_RING_POINTS = {}   # ring_segment_points around (0, 0), by its other arguments
+
+
 def ring_segment_points(cx, cy, r0, r1, a0, a1, inset=0.0, steps=None, inset1=None):
     """``(inner, outer)`` outline points of a ring segment shrunk by ``inset`` px on
     its side edges (``inset1``: the ``a1`` edge, default the same), both running
-    from the ``a0`` side to the ``a1`` side. Empty lists when the segment vanishes."""
+    from the ``a0`` side to the ``a1`` side. Empty lists when the segment vanishes.
+    Worked out once around (0, 0) per shape (dials are laid out every frame), then moved."""
+    key = (r0, r1, a0, a1, inset, steps, inset1)
+    rel = _RING_POINTS.get(key)
+    if rel is None:
+        if len(_RING_POINTS) > 4096:
+            _RING_POINTS.clear()
+        rel = _RING_POINTS[key] = _ring_segment_points(0.0, 0.0, r0, r1, a0, a1, inset, steps, inset1)
+    inner, outer = rel
+    return [(cx + x, cy + y) for x, y in inner], [(cx + x, cy + y) for x, y in outer]
+
+
+def _ring_segment_points(cx, cy, r0, r1, a0, a1, inset, steps, inset1):
     inner_edges = ring_edge_angles(r0, a0, a1, inset, inset1) if r0 > 0.0 else (a0, a1)
     outer_edges = ring_edge_angles(r1, a0, a1, inset, inset1)
     if inner_edges is None or outer_edges is None:
