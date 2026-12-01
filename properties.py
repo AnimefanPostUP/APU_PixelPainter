@@ -177,6 +177,7 @@ def _spacing_value_properties(prefix, name):
 FALLOFF_DEFAULTS = {
     'circle': 'CONSTANT', 'smooth': 'CONSTANT', 'smear': 'CONSTANT', 'spray': 'LINEAR',
     'rust': 'SMOOTH', 'noise_blur': 'SMOOTH', 'pull': 'SMOOTH', 'repair': 'PLATEAU',
+    'watercolor': 'SMOOTH',
 }
 
 PEN_PRESSURE_DESCRIPTIONS = {
@@ -570,6 +571,17 @@ def _special_brush_properties():
         'repair_texture': _factor(
             "Repair Texture", 1.0, description="Repair: 1 = the source's full texture, 0 = only a smooth fill "
                                               "from the surrounding colors", update=_persist),
+        'watercolor_wetness': _factor(
+            "Watercolor Wetness", 0.6, description="Watercolor: how much the brush picks up and mixes the colors "
+                                                   "under it (wetter paint also goes on thinner and runs more)",
+            update=_persist),
+        'watercolor_load': _factor(
+            "Watercolor Load", 0.3, description="Watercolor: how fast the brush refills with its own color "
+                                                "(0 = runs dry and only smears, 1 = always fresh paint)",
+            update=_persist),
+        'watercolor_bleed': _factor(
+            "Watercolor Bleed", 0.4, description="Watercolor: how far the wet paint runs past the brush's edge",
+            update=_persist),
     }
 
 

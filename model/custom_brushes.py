@@ -120,6 +120,12 @@ SETTINGS = (
     Setting('repair_mode', "Repair Mode", 'TOOL', SHARED, 'enum', 'AUTO', items=REPAIR_ITEMS, tools=('REPAIR',)),
     Setting('repair_texture', "Repair Texture", 'TOOL', SHARED, 'float', 1.0, (0.0, 1.0), 'percent',
             tools=('REPAIR',)),
+    Setting('watercolor_wetness', "Watercolor Wetness", 'TOOL', SHARED, 'float', 0.6, (0.0, 1.0), 'percent',
+            tools=('WATERCOLOR',)),
+    Setting('watercolor_load', "Watercolor Load", 'TOOL', SHARED, 'float', 0.3, (0.0, 1.0), 'percent',
+            tools=('WATERCOLOR',)),
+    Setting('watercolor_bleed', "Watercolor Bleed", 'TOOL', SHARED, 'float', 0.4, (0.0, 1.0), 'percent',
+            tools=('WATERCOLOR',)),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 

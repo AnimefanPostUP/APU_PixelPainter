@@ -75,6 +75,7 @@ class SpecialBrush(StrokeTool):
         'pull_field': None,             # Pull: (H, W, 2) displacement of the stroke
         'repair_source': None,          # Repair: (x, y) source pixel set with the right button
         'repair_offset': None,          # Repair: source - destination, kept while aligned
+        'watercolor_load': None,        # Watercolor: the paint (RGBA) the brush carries
     }
     line_tip_shape = 'CIRCLE'
     usable_as_line_tip = False

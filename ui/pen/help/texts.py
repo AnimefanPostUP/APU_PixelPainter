@@ -540,6 +540,13 @@ SPECIAL = {
     'BRUSHES_PARTICLE_AMOUNT': ("Amount", "How strong the dents are."),
     'BRUSHES_NOISE_SCATTER': ("Scatter", "How far pixels jump."),
     'BRUSHES_NOISE_GRAIN': ("Grain", "Fewer samples: a noisier blur."),
+    'BRUSHES_WATERCOLOR_WETNESS': ("Wetness",
+                                   "How much the brush picks up and mixes the colors under it. Wetter paint "
+                                   "also goes on thinner and runs more."),
+    'BRUSHES_WATERCOLOR_LOAD': ("Load",
+                                "How fast the brush refills with its color: 0 = runs dry and only smears "
+                                "the colors along, 1 = always fresh paint."),
+    'BRUSHES_WATERCOLOR_BLEED': ("Bleed", "How far the wet paint runs softly past the brush's edge."),
     'BRUSHES_REPAIR_TEXTURE': ("Texture",
                                "How much of the source's texture comes along; 0 = only a smooth fill."),
     'BRUSHES_PULL_SMOOTH': ("Pixel / Smooth", "Pixel keeps moved pixels crisp; Smooth resamples them."),

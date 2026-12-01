@@ -19,6 +19,12 @@ Images are ``(H, W, 4)`` float32 views of the flat RGBA buffer (row ``y`` = imag
   :func:`best_offset` finds a source for the automatic (spot) mode.
 * **Particles**: :func:`scatter_2d` (bounces without a mesh), :func:`chips` (the
   irregular dents painted at the impacts).
+* **Watercolor**: :func:`wet_soften` / :func:`wet_under` / :func:`wet_load` /
+  :func:`wet_deposit` -- a brush that carries a load of wet paint: the canvas under it
+  flows together (a blur growing with the brush and the wetness), it lays the load down,
+  picks up the colors under it (so they mix along the stroke), refills from the brush
+  color and lets the fresh paint run past its edge. Mixed in premultiplied alpha, so
+  painting over transparent pixels does not drag in their (meaningless) color.
 """
 
 import math
@@ -434,3 +440,127 @@ def chips(points, size, rng, w, h):
     first[1:] = flat[1:] != flat[:-1]
     flat, wts = flat[first], wts[first]
     return flat % w, flat // w, wts
+
+
+# ---------------------------------------------------------------------------
+# Watercolor (wet paint)
+# ---------------------------------------------------------------------------
+
+WET_PICKUP = 0.5      # share of the canvas color the load takes per stamp (wetness 1, full coverage)
+WET_THIN = 0.5        # wetness 1 lays down this much less paint per stamp (a thinner, watery glaze)
+WET_MIX = 0.6         # wetness 1: the canvas under the brush flows this far toward its blur per stamp
+WET_BLUR = 0.6        # wetness 1: the blur radius as a share of the brush radius
+WET_BLEED = 0.6       # bleed 1: how far the fresh paint runs toward its blur per stamp (x wetness)
+WET_REACH = 0.6       # bleed 1 lets the paint run this share of the radius past the edge
+
+
+def _premul(px):
+    """RGBA ``(..., 4)`` -> premultiplied RGBA (alpha unchanged)."""
+    out = np.array(px, dtype=np.float32, copy=True)
+    out[..., :3] *= out[..., 3:4]
+    return out
+
+
+def _unpremul(px, fallback=None):
+    """Premultiplied RGBA -> straight RGBA; fully transparent pixels keep ``fallback``'s RGB."""
+    out = np.array(px, dtype=np.float32, copy=True)
+    a = out[..., 3:4]
+    safe = np.where(a > 1e-6, a, 1.0)
+    out[..., :3] = np.where(a > 1e-6, out[..., :3] / safe, 0.0 if fallback is None else fallback[..., :3])
+    return np.clip(out, 0.0, 1.0)
+
+
+def wet_under(px, wts):
+    """``(rgba, coverage)``: the weighted average color of the canvas pixels ``px`` (N, 4)
+    under a stamp (premultiplied: transparent pixels add no color) and how opaque they are
+    on average (0 = nothing there to pick up)."""
+    wts = np.asarray(wts, dtype=np.float32)
+    total = float(wts.sum())
+    if total <= 1e-9:
+        return np.zeros(4, dtype=np.float32), 0.0
+    pm = (_premul(px) * wts[:, None]).sum(axis=0) / total
+    coverage = float(pm[3])
+    return _unpremul(pm), coverage
+
+
+def wet_load(load, under, coverage, brush, wetness, refill):
+    """The brush's next paint load (straight RGBA): it picks up ``under`` (more when wetter
+    and where the canvas is opaque) and refills toward ``brush`` by ``refill`` (0 = runs dry
+    and only carries what it picked up, 1 = always fresh paint)."""
+    load = np.asarray(load, dtype=np.float32)
+    pick = float(np.clip(wetness, 0.0, 1.0)) * WET_PICKUP * float(np.clip(coverage, 0.0, 1.0))
+    mixed = _unpremul(_premul(load) + (_premul(under) - _premul(load)) * pick, load)
+    refill = float(np.clip(refill, 0.0, 1.0))
+    out = _unpremul(_premul(mixed) + (_premul(brush) - _premul(mixed)) * refill, mixed)
+    return out.astype(np.float32)
+
+
+def wet_deposit(dst, load, k, wetness=0.0, keep_alpha=False):
+    """``dst`` (N, 4) with the paint ``load`` laid down by ``k`` per pixel (weight x
+    strength); wetter paint goes on thinner. ``keep_alpha``: Alphalock."""
+    k = np.clip(np.asarray(k, dtype=np.float32) * (1.0 - WET_THIN * float(np.clip(wetness, 0.0, 1.0))),
+                0.0, 1.0)[:, None]
+    dst_pm = _premul(dst)
+    out = _unpremul(dst_pm + (_premul(load)[None, :] - dst_pm) * k, dst)
+    if keep_alpha:
+        out[:, 3] = dst[:, 3]
+        out[:, :3] = np.where(dst[:, 3:4] > 1e-6, out[:, :3], dst[:, :3])
+    return out
+
+
+def _box_blur(pm, r, passes=2):
+    """Box blur of an (H, W, C) array with radius ``r`` (edges clamped); two passes look
+    close to a Gaussian."""
+    r = int(r)
+    if r <= 0:
+        return pm
+    out = pm.astype(np.float32, copy=True)
+    size = 2 * r + 1
+    for _ in range(passes):
+        for axis in (0, 1):
+            pad = [(0, 0)] * out.ndim
+            pad[axis] = (r + 1, r)
+            c = np.cumsum(np.pad(out, pad, mode='edge'), axis=axis, dtype=np.float64)
+            hi = np.take(c, np.arange(size, c.shape[axis]), axis=axis)
+            lo = np.take(c, np.arange(0, c.shape[axis] - size), axis=axis)
+            out = ((hi - lo) / size).astype(np.float32)
+    return out
+
+
+def wet_blur_radius(radius, wetness):
+    """How far the wet paint blends (the blur radius, px): grows with the brush and the wetness."""
+    return max(1, int(round(max(0, int(radius)) * WET_BLUR * float(np.clip(wetness, 0.0, 1.0)))))
+
+
+def wet_bleed_radius(radius, bleed):
+    """How far past the center the wet paint runs (px)."""
+    r = max(0, int(radius))
+    return r + max(1, int(math.ceil(r * WET_REACH * float(np.clip(bleed, 0.0, 1.0)))))
+
+
+def wet_soften(img, cx, cy, reach, blur, amount, keep=None, keep_alpha=False):
+    """Wet-on-wet: the pixels within ``reach`` of ``(cx, cy)`` flow toward their blurred
+    neighbourhood (:func:`_box_blur` of radius ``blur``, premultiplied), by ``amount`` at
+    the center fading smoothly to the rim (in place on ``img``, (H, W, 4)).
+    ``keep(xs, ys) -> bool mask``: the pixels that may change (UV island, Alphalock);
+    ``keep_alpha``: only the colors flow (Alphalock)."""
+    amount = float(np.clip(amount, 0.0, 1.0))
+    if amount <= 0.0:
+        return
+    h, w = img.shape[:2]
+    xs, ys, wts, _d = disk(cx, cy, reach, None, w, h)
+    if keep is not None and len(xs):
+        mask = keep(xs, ys)
+        xs, ys, wts = xs[mask], ys[mask], wts[mask]
+    if len(xs) == 0:
+        return
+    pad = 2 * int(blur) + 1
+    x0, x1 = max(0, int(xs.min()) - pad), min(w, int(xs.max()) + 1 + pad)
+    y0, y1 = max(0, int(ys.min()) - pad), min(h, int(ys.max()) + 1 + pad)
+    blurred = _box_blur(_premul(img[y0:y1, x0:x1]), blur)[ys - y0, xs - x0]
+    dst = img[ys, xs]
+    dst_pm = _premul(dst)
+    out = _unpremul(dst_pm + (blurred - dst_pm) * (wts * amount)[:, None], dst)
+    if keep_alpha:
+        out[:, 3] = dst[:, 3]
+    img[ys, xs] = out

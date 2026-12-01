@@ -2,7 +2,7 @@
 (tools/extras/: Fill / Edges / AO) on one rectangular body, opened from the Windows ring.
 
 * the tools on two lines of square buttons -- top Particles, Rust, Noise Blur, Pull,
-  Repair (a tap selects the brush; tapping the selected one goes back to the tool
+  Repair, Watercolor (a tap selects the brush; tapping the selected one goes back to the tool
   before), bottom Fill, Edges, AO (a tap arms the tool, tapping the armed one disarms it);
   each can also be dragged into one of the pen menu's tool slots;
 * right of them a tall button opening the Tool Settings window
@@ -28,7 +28,7 @@ GAP = 4.0
 SECTION_GAP = 6.0        # between the tools and the settings button
 SETTINGS_WIDTH = 20.0    # the settings button right of the tools
 ROW_GAP = 6.0            # the status line under the tools
-STATUS_WIDTH = 5 * CELL + 4 * GAP
+STATUS_WIDTH = len(SPECIAL_TOOLS) * CELL + (len(SPECIAL_TOOLS) - 1) * GAP
 
 HINTS = {
     'RUST': "Left: primary patches into secondary; right: swapped.",
@@ -36,6 +36,7 @@ HINTS = {
     'NOISE_BLUR': "Pixels take random neighbours: a grainy blur.",
     'PULL': "Drag pixels along, pinch them in or push them out.",
     'REPAIR': "Paint over flaws. Right button: set a source.",
+    'WATERCOLOR': "Wet paint: picks up and mixes the colors it crosses.",
 }
 
 

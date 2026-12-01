@@ -26,6 +26,7 @@ from .special.particles import ParticlesTool
 from .special.pull import PullTool
 from .special.repair import RepairTool
 from .special.rust import RustBrushTool
+from .special.watercolor import WatercolorTool
 from .subtools.tool_switch import ToolSwitchShortcuts
 
 
@@ -46,6 +47,7 @@ TOOLS = ToolRegistry(
         NoiseBlurTool(),
         PullTool(),
         RepairTool(),
+        WatercolorTool(),
     ],
     default_id='SQUARE',
 )

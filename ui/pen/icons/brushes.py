@@ -131,6 +131,31 @@ def paint_repair(caption=True):
     return paint
 
 
+# Washes of the Watercolor icon: (x, y, radius, primary -> secondary, opacity).
+_WASHES = ((-0.45, 0.2, 0.62, 0.0, 0.55), (0.3, -0.05, 0.6, 0.5, 0.5), (0.05, -0.5, 0.45, 1.0, 0.5),
+           (-0.2, -0.1, 0.35, 0.3, 0.45))
+
+
+def paint_watercolor(colors, caption=True):
+    """Watercolor: translucent washes running into each other, and a drop."""
+    def paint(dc, x, y, size, alpha):
+        primary, secondary = _pair(colors)
+        s = _size(dc, size, caption) * 0.5
+        cy = _cy(y, s * 2.0, caption)
+        for ox, oy, r, t, a in _WASHES:
+            color = mix(primary, secondary, t)
+            draw.circle(x + ox * s, cy + oy * s, r * s * 1.12, (*color, alpha * a * 0.35), segments=20)
+            draw.circle(x + ox * s, cy + oy * s, r * s, (*color, alpha * a), segments=20)
+        # The drop: a circle with a point on top (top right).
+        dx, dy, dr = x + s * 0.62, cy + s * 0.32, s * 0.24
+        tip = (dx, dy + dr * 2.3)
+        drop = mix(primary, (0.85, 0.95, 1.0), 0.35)
+        draw.triangle(tip, (dx - dr * 0.92, dy + dr * 0.4), (dx + dr * 0.92, dy + dr * 0.4), (*drop, alpha))
+        draw.circle(dx, dy, dr, (*drop, alpha), segments=14, rim=dc.theme.edge_for(drop, alpha))
+        _caption(dc, x, y, size, alpha, caption, "Water")
+    return paint
+
+
 def paint_brushes_title(colors):
     def paint(dc, x, y, size, alpha):
         paint_rust(colors, caption=False)(dc, x, y, size * 1.4, alpha)
@@ -151,6 +176,7 @@ BRUSH_PAINTERS = {
     'NOISE_BLUR': lambda colors, caption=True: paint_noise_blur(caption),
     'PULL': lambda colors, caption=True: paint_pull(caption),
     'REPAIR': lambda colors, caption=True: paint_repair(caption),
+    'WATERCOLOR': paint_watercolor,
 }
 
 

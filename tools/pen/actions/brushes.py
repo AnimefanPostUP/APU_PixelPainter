@@ -2,7 +2,7 @@
 tools of the same window are in ``extras.py``.
 """
 
-SPECIAL_TOOLS = ('PARTICLES', 'RUST', 'NOISE_BLUR', 'PULL', 'REPAIR')   # the window's order, left to right
+SPECIAL_TOOLS = ('PARTICLES', 'RUST', 'NOISE_BLUR', 'PULL', 'REPAIR', 'WATERCOLOR')   # the window's order, left to right
 DEFAULT_SPECIAL = 'RUST'
 FILLING_TOOLS = ('FILL', 'EDGES', 'AO')   # the window's second line (actions: extras.py)
 FILLING_LABELS = {'FILL': "Fill", 'EDGES': "Edges", 'AO': "Ambient Occlusion"}

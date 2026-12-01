@@ -53,7 +53,7 @@ tools/                 all tool behaviour
   extras/              the Special window's Filling tools: tool (ExtrasTool, global), operations (Fill /
                        Edges / Ambient Occlusion), ao (per-texel ray casting)
   special/             the Special window's brushes (group 'SPECIAL'): particles, rust, noise_blur,
-                       pull, repair; common (SpecialBrush base, island clip of pixel arrays)
+                       pull, repair, watercolor; common (SpecialBrush base, island clip of pixel arrays)
   pen/                 tool (PenBarTool: lifecycle, events, drawing), actions/ (its actions by
                        concern: colors, settings, palettes, falloff, windows, mask, extras,
                        brushes), layout
@@ -865,8 +865,16 @@ whole pixel arrays to the UV island (`island_keep`). The pixel math is pure NumP
   `candidate_offsets`); SOURCE: RMB sets state `repair_source`, the next stroke fixes
   `repair_offset` (aligned), read from the stroke snapshot; `overlays/special.py` marks
   the source (Image Editor).
+* **Watercolor**: wet paint. State `watercolor_load` (straight RGBA, reset to the brush
+  color + alpha by `on_stroke_begin`) is the paint the brush carries. Per spaced stamp:
+  `wet_under` (weighted premultiplied mean under the stamp + its coverage), `wet_deposit`
+  (lay the load down, thinner with `watercolor_wetness`: `WET_THIN`), `wet_load` (pick up
+  `under` by wetness x `WET_PICKUP` x coverage, refill toward the brush color by
+  `watercolor_load`), `wet_bleed` (3x3 box blur over `wet_bleed_radius`, blended by
+  `watercolor_bleed` x wetness). All mixing is premultiplied, so transparent pixels add no
+  color. Ignores the blend mode; Python only (no C# path).
 * Window: one rectangular body (`body_shapes`). Left a `Grid` of square `PenButton`s on
-  two lines -- the five brushes (`BrushesActions.toggle_special`: tapping the selected one
+  two lines -- the six brushes (`BrushesActions.toggle_special`: tapping the selected one
   returns to state `brushes_return`), then Fill / Edges / AO (`toggle_extras_mode`). A
   tall button (`BRUSHES_EXPAND`, state `pen_brushes_expanded`) extends it to the right by
   the settings: a `ColumnGrid` two cells high, filled column by column with the visible

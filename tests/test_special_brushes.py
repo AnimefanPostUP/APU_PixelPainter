@@ -231,9 +231,78 @@ class TrailsTest(unittest.TestCase):
         self.assertEqual(len(t.items), 3)
 
 
+class WatercolorTest(unittest.TestCase):
+    RED = np.array([1.0, 0.0, 0.0, 1.0], dtype=np.float32)
+    BLUE = np.array([0.0, 0.0, 1.0, 1.0], dtype=np.float32)
+
+    def test_under_ignores_transparent_colors(self):
+        px = np.array([[0.0, 0.0, 1.0, 1.0], [1.0, 1.0, 1.0, 0.0]], dtype=np.float32)
+        under, coverage = special.wet_under(px, np.ones(2, dtype=np.float32))
+        np.testing.assert_allclose(under[:3], (0.0, 0.0, 1.0), atol=1e-6)   # the clear pixel adds no white
+        self.assertAlmostEqual(coverage, 0.5, places=5)
+
+    def test_load_picks_up_and_refills(self):
+        picked = special.wet_load(self.RED, self.BLUE, 1.0, self.RED, wetness=1.0, refill=0.0)
+        self.assertGreater(picked[2], 0.2)                    # took on blue
+        self.assertLess(picked[0], 1.0)
+        dry = special.wet_load(self.RED, self.BLUE, 1.0, self.RED, wetness=0.0, refill=0.0)
+        np.testing.assert_allclose(dry, self.RED, atol=1e-6)  # no wetness: nothing picked up
+        fresh = special.wet_load(picked, self.BLUE, 1.0, self.RED, wetness=1.0, refill=1.0)
+        np.testing.assert_allclose(fresh, self.RED, atol=1e-6)
+        empty = special.wet_load(self.RED, self.BLUE, 0.0, self.RED, wetness=1.0, refill=0.0)
+        np.testing.assert_allclose(empty, self.RED, atol=1e-6)  # nothing on the canvas to pick up
+
+    def test_stroke_drags_color_along(self):
+        """A dry-running brush dragged out of blue into white carries blue with it."""
+        img = _image(40, 9, (1.0, 1.0, 1.0, 1.0))
+        img[:, :10] = self.BLUE
+        load = self.RED.copy()
+        for cx in range(4, 36, 2):
+            xs, ys, wts, _d = special.disk(cx, 4, 3, None, 40, 9)
+            dst = img[ys, xs]
+            under, coverage = special.wet_under(dst, wts)
+            img[ys, xs] = special.wet_deposit(dst, load, wts, wetness=0.8)
+            load = special.wet_load(load, under, coverage, self.RED, wetness=0.8, refill=0.0)
+        self.assertGreater(img[4, 20, 2], 0.3)               # blue smeared into the white
+        self.assertGreater(img[4, 20, 1], 0.1)               # the red paint mixed with the white
+
+    def test_deposit_over_transparent_takes_the_paint_color(self):
+        dst = np.array([[1.0, 1.0, 1.0, 0.0]], dtype=np.float32)
+        out = special.wet_deposit(dst, self.RED, np.array([0.5]))
+        np.testing.assert_allclose(out[0, :3], (1.0, 0.0, 0.0), atol=1e-6)
+        self.assertAlmostEqual(float(out[0, 3]), 0.5, places=5)
+        locked = special.wet_deposit(dst, self.RED, np.array([0.5]), keep_alpha=True)
+        self.assertEqual(float(locked[0, 3]), 0.0)
+
+    def test_soften_blends_an_edge_locally(self):
+        img = _image(40, 40, (1.0, 1.0, 1.0, 1.0))
+        img[:, :20] = self.BLUE
+        before = img.copy()
+        special.wet_soften(img, 20, 20, 8, 4, 1.0)
+        self.assertGreater(img[20, 19, 0], 0.2)              # blue and white flowed together
+        self.assertLess(img[20, 20, 0], 0.8)
+        np.testing.assert_array_equal(img[0], before[0])     # far away: untouched
+
+    def test_soften_keeps_flat_colors(self):
+        flat = _image(20, 20, (0.3, 0.5, 0.7, 1.0))
+        special.wet_soften(flat, 10, 10, 5, 3, 1.0)
+        np.testing.assert_allclose(flat[10, 10], (0.3, 0.5, 0.7, 1.0), atol=1e-5)
+
+    def test_soften_ignores_transparent_colors(self):
+        img = _image(20, 20, (0.0, 1.0, 0.0, 0.0))           # clear, with green "garbage" RGB
+        img[:, :10] = self.RED
+        special.wet_soften(img, 10, 10, 5, 3, 1.0)
+        self.assertLess(img[10, 10, 1], 1e-5)                # no green leaked in
+
+    def test_blur_radius_grows_with_brush_and_wetness(self):
+        self.assertGreater(special.wet_blur_radius(20, 1.0), special.wet_blur_radius(20, 0.2))
+        self.assertGreater(special.wet_blur_radius(20, 1.0), special.wet_blur_radius(5, 1.0))
+        self.assertEqual(special.wet_blur_radius(0, 1.0), 1)
+
+
 class GroupTest(unittest.TestCase):
     def test_special_tools_listed_in_window_order(self):
-        self.assertEqual(brushes_actions.SPECIAL_TOOLS, ('PARTICLES', 'RUST', 'NOISE_BLUR', 'PULL', 'REPAIR'))
+        self.assertEqual(brushes_actions.SPECIAL_TOOLS, ('PARTICLES', 'RUST', 'NOISE_BLUR', 'PULL', 'REPAIR', 'WATERCOLOR'))
 
 
 if __name__ == '__main__':

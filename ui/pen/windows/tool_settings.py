@@ -136,6 +136,11 @@ def build_tool_settings_window(bar):
     cycle('BRUSHES_REPAIR_MODE', 'repair_mode', REPAIR_MODES, is_tool('REPAIR'), TINT_CUSTOM)
     knob("Texture", "Texture", 'repair_texture', 0.0, 1.0, percent, is_tool('REPAIR'), integer=False)
 
+    # Watercolor: Wetness, Load, Bleed.
+    knob("Wetness", "Wet", 'watercolor_wetness', 0.0, 1.0, percent, is_tool('WATERCOLOR'), integer=False)
+    knob("Load", "Load", 'watercolor_load', 0.0, 1.0, percent, is_tool('WATERCOLOR'), integer=False)
+    knob("Bleed", "Bleed", 'watercolor_bleed', 0.0, 1.0, percent, is_tool('WATERCOLOR'), integer=False)
+
     grid = ColumnGrid(items, cell=CELL, gap=GAP)
     name = TextBlock(lambda: [a.settings_tool_label()], size=NAME_SIZE, color=(1.0, 1.0, 1.0, 0.92))
     empty = TextBlock(["No settings here for this tool yet."], size=9.0, width=EMPTY_WIDTH,
