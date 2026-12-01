@@ -45,6 +45,7 @@ from .widget import DrawContext
 
 _CONFIRM_KEYS = {'RET', 'NUMPAD_ENTER', 'SPACE'}
 _CANCEL_KEYS = {'ESC', 'RIGHTMOUSE'}
+_WHEEL = {'WHEELUPMOUSE', 'WHEELDOWNMOUSE'}
 # Not keyboard input: these keep their usual meaning while a field has the focus.
 _POINTER_EVENTS = {'MOUSEMOVE', 'INBETWEEN_MOUSEMOVE', 'MIDDLEMOUSE', 'WHEELUPMOUSE', 'WHEELDOWNMOUSE',
                    'WHEELINMOUSE', 'WHEELOUTMOUSE', 'TRACKPADPAN', 'TRACKPADZOOM', 'MOUSEROTATE',
@@ -194,9 +195,14 @@ class Overlay:
         return self._unhandled()
 
     def _handle_drag(self, event):
-        """Every event belongs to the dragged widget until release / cancel."""
+        """Every event belongs to the dragged widget until release / cancel (a widget with
+        ``drag_wheel(event)`` also gets the mouse wheel: a dragged row scrolls its list)."""
         if event.type == 'MOUSEMOVE':
             self.dragging.drag_update(event.x, event.y)
+        elif event.type in _WHEEL and event.value == PRESS:
+            wheel = getattr(self.dragging, 'drag_wheel', None)
+            if wheel is not None:
+                wheel(event)
         elif event.type == 'LEFTMOUSE' and event.value == RELEASE:
             self.end_drag(event.x, event.y)
         elif event.type in _CANCEL_KEYS and event.value == PRESS:

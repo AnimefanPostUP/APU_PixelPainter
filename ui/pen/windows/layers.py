@@ -6,19 +6,23 @@ texture (``layers/service.py``).
   *Mask Layer* -- a mask on the active layer -- or *Image...* -- a project image as a new layer: a list with thumbnails,
   ``IMAGE_ROWS`` at a time: the texture's size first, the open ones first, no hidden '.'
   images; other sizes are scaled to the texture by nearest neighbour), Duplicate, Up / Down, Merge Down, Delete (asks first; a row dragged onto it deletes that layer); the active layer's
-  name (tap to rename), its blend mode and opacity. Every row's *...* (right behind the
-  layer) opens that layer's menu (a popup: Add Mask, FX Settings / Hook to Layer Below for an
-  FX layer, Put into a New Group, Still / 2x2 / 3x3 / 4x4 / 5x5 / 6x6 / 8x8 --
-  an N x N tiled animation, one image per frame; fewer frames ask first --, Copy Frame as
-  Layer, Export -- an animated layer: its sprite sheet --, the Animation window), its blend
-  mode (opens the mode popup) and opacity. Duplicate on an animated layer (dots) asks
-  first: the whole animation, or only the frame shown.
+  blend mode and opacity (a layer is renamed by a double tap on its row). Every row's *...*
+  (right behind the layer) opens that layer's menu (a popup: Add Mask, FX Settings / Hook to
+  Layer Below for an FX layer, Put into a New Group -- the selected layers, several selected --,
+  Duplicate, *Animation...* -- its own popup: Still / 2x2 / 3x3 / 4x4 / 5x5 / 6x6 / 8x8, an
+  N x N tiled animation, one image per frame; fewer frames ask first; the Animation window --,
+  Export -- an animated layer: its sprite sheet). Duplicate (toolbar or menu) on an animated
+  layer asks first (a popup): the whole layer with every frame, or only the frame shown.
 * The list, top layer first (``MAX_ROWS`` at a time at first -- the bar on the window's
   bottom edge shows more / fewer rows; the mouse wheel over the layers' group or the
-  scrollbar on its right -- drag the thumb, or tap the track -- scroll it): per row the eye
+  scrollbar on its right -- drag the thumb, or tap the track -- scroll it, smoothly; while a
+  row is dragged the wheel scrolls too and holding it near / past the list's top or bottom
+  edge scrolls the faster the farther out): per row the eye
   (show / hide), the padlock (lock the pixels) -- press one and drag up / down across the
   others to set them all the same way --, the layer (a thumbnail, its name, mode and opacity; tap:
-  paint on it, drag up / down: change the order -- a line shows where it lands; with the
+  paint on it, Shift+tap: add it to / remove it from the selection, Ctrl+tap: select every
+  row from the active one to it -- as in Blender --, double tap: rename it; drag up / down:
+  change the order -- a line shows where it lands, selected layers move together; with the
   setting *Show Layer Image* on, a tap on its picture also shows the layer's own image in
   the Image Editor, tapped again the texture) and its
   mask chip (tap: paint the mask / back to the layer; empty without a mask -- *...* > Add Mask).
@@ -30,6 +34,7 @@ texture (``layers/service.py``).
 * FX layers come from the FX window (``layer_fx.py``; the *FX Window* button at the bottom):
   tap a filter, or drag it into the list -- it lands where the line shows (onto a pixel
   layer's row: on that layer only).
+* Selection (only while several layers are selected): Put into a New Group, Deselect.
 * Mask (only while the active layer has one): Edit, Use (on / off), Invert, Apply (into the layer's alpha), Delete.
   A group's mask hides the whole group; an FX layer's mask limits its filter.
 * Title plate: the log button (``ui/pen/windows/log.py``, channel ``layers``): every
@@ -39,9 +44,12 @@ texture (``layers/service.py``).
   *Show Layer Image* switch).
 """
 
+import math
+import time
 from contextlib import contextmanager
 
-from ...kit import MENU, Column, Grid, Label, Rect, Row, Slider, TextBlock, TextField
+from ...kit import MENU, Column, Grid, Label, Rect, Row, Slider, TextBlock
+from ...kit import anim
 from ..style import DangerButton, PenButton, PenFlyoutButton, PenPanel, PlainGroup, fmt_percent
 from ..icons.layers import (icon_check, icon_duplicate, icon_fx, icon_group, icon_hook, icon_image, icon_mask,
                             icon_model_mask,
@@ -56,6 +64,12 @@ from .layer_list import (INNER, PAGE_WIDTH, ROW_GAP, ROW_H, TEXT_COLOR, LayerLis
                          LayerScrollBar, draw_image)
 
 MAX_ROWS = 8                  # rows shown at first (the window's bottom bar changes it)
+SCROLL_SPEED = 16.0           # 1/s: how fast the shown list catches up with the scroll position
+AUTO_MARGIN = 22.0            # unscaled px inside the list's top / bottom edge where a dragged row scrolls it
+AUTO_MIN = 3.0                # rows / s at that margin ...
+AUTO_GAIN = 0.15              # ... plus this per unscaled px farther out ...
+AUTO_MAX = 40.0               # ... at most
+DOUBLE_TAP = 0.4              # s: a second tap on the same row within it renames the layer
 MIN_ROWS = 3
 ROWS_LIMIT = 24               # rows built: the most the bottom bar can show
 IMAGE_ROWS = 8                # the Image... popup's list, per page
@@ -89,6 +103,7 @@ class FrameColumn(Column):
             return super().measure(theme)
 
     def arrange(self, rect, theme):
+        self.menu.advance_scroll(theme)        # before the frame's reads: they see the new offset
         with self.menu.frame():
             super().arrange(rect, theme)
 
@@ -107,7 +122,18 @@ class LayersMenu:
         self._frame = None   # while the body is drawn / laid out / hit tested: what was read (:meth:`frame`)
         self.image_pager = Pager(a, 'pen_layers_image_page', IMAGE_ROWS, lambda: len(a.layer_image_choices()))
         self.drag = None     # (layer index, gap, into) while a row is dragged
+        self.drag_set = ()   # ... the layers moved with it (the selection's blocks; else just it)
         self.drag_delete = False   # ... and the pointer is on Delete (the release deletes the layer)
+        self._drag_pointer = None  # ... the pointer (auto scrolling moves the rows under it)
+        self._drop_cache = None    # (drag, drag_set, its answer) of drop_changes
+        self.clock = time.perf_counter
+        self._view = 0.0           # the offset shown (rows; eases toward the scroll position)
+        self._view_clock = None
+        self._theme = None         # the window's theme (its own scale), from the last layout
+        self._sel = set()          # uids of the selected layers (with the active one)
+        self._sel_active = None    # the active layer's uid when the selection was made (else: reset)
+        self._last_tap = (None, 0.0)   # (layer uid, time) of the last plain tap: a double tap renames
+        self.renaming = None       # uid of the layer renamed in place
         self._blend_preview = None   # (layer index, its own blend) while an entry is hovered
         self._length_start = MAX_ROWS
         self.sweep = None    # ('VISIBLE' / 'LOCK', the value set, {layer indices}) while an eye / padlock is dragged across
@@ -139,10 +165,9 @@ class LayersMenu:
             self._delete_button(button),
         ], gap=4.0)
 
-        # ---- the active layer ----
-        self.name_field = TextField(lambda: getattr(active(), 'name', ""), a.layer_rename,
-                                    size=(INNER, 22.0), font_size=9.5, max_length=40, key='LAYERS_NAME')
+        # ---- the active layer (renamed by a double tap on its row) ----
         self._row_menu_slot = None      # the row whose '...' opened the layer menu
+        self._row_menu_opener = None    # ... and that button (popups opened from the menu hang there)
         blend = PenButton(lambda: blend_modes.label(getattr(active(), 'blend', 'MIX')), layout='row',
                           size=(100.0, 24.0), font_size=9.0, key='LAYERS_BLEND', options=MENU,
                           selected=lambda: bar.flyout is self.blend_flyout)
@@ -151,10 +176,10 @@ class LayersMenu:
                          value_range=(0.0, 1.0), fmt=fmt_percent, size=(INNER - 106.0, 24.0), corner=12.0, radial=False,
                          on_end=a.end_layer_opacity,
                          key='LAYERS_OPACITY')
-        props = Column([self.name_field, Row([blend, opacity], gap=6.0)], gap=5.0)
+        props = Row([blend, opacity], gap=6.0)
 
         # ---- the list ----
-        self.rows = [LayerRow(self, k) for k in range(ROWS_LIMIT)]
+        self.rows = [LayerRow(self, k) for k in range(ROWS_LIMIT + 1)]   # + the one scrolled partly in
         self.list = LayerList(self, self.rows)
         self.scrollbar = LayerScrollBar(self, key='LAYERS_SCROLL')
         scroll = LayerScrollArea(self, [self.list, self.scrollbar], gap=ROW_GAP, align='top')
@@ -196,7 +221,15 @@ class LayersMenu:
             button("Ungroup", 'LAYERS_UNGROUP', 'UNGROUP', width=w3),
             button("Merge", 'LAYERS_MERGE_GROUP', 'MERGE_GROUP', width=w3),
         ], gap=4.0), painter=icon_group, width=PAGE_WIDTH, visible=is_group)
-        on = Column([stack_group, group_group, mask_group], gap=8.0, visible=has)
+        # ---- several layers selected ----
+        w2s = (INNER - 4.0) / 2.0
+        selection_group = PlainGroup(
+            lambda: f"{len(self.selection())} Layers Selected",
+            Row([button("Put into a New Group", 'LAYERS_GROUP_SELECTED', self.group_selection, icon_group,
+                        width=w2s + 30.0),
+                 button("Deselect", 'LAYERS_DESELECT', self.select_only, width=w2s - 30.0)], gap=4.0),
+            painter=icon_group, width=PAGE_WIDTH, visible=lambda: has() and len(self.selection()) > 1)
+        on = Column([stack_group, selection_group, group_group, mask_group], gap=8.0, visible=has)
         # ---- bottom: the FX window, More (Merge Visible / Flatten / Apply) bottom right ----
         fx_open = lambda: bool(getattr(a, 'panel_open', lambda _n: False)('fx'))
         fx = PenButton("FX Window", painter=icon_fx, layout='row', size=(PAGE_WIDTH - 58.0, 26.0), font_size=9.0,
@@ -209,8 +242,9 @@ class LayersMenu:
         self.more_flyout = self._build_more_flyout()
         self.layer_flyout = self._build_layer_flyout()
         self.duplicate_flyout = self._build_duplicate_flyout()
+        self.anim_flyout = self._build_anim_flyout()
         self.flyouts = (self.blend_flyout, self.add_flyout, self.image_flyout, self.more_flyout,
-                        self.layer_flyout, self.duplicate_flyout)
+                        self.layer_flyout, self.duplicate_flyout, self.anim_flyout)
         for flyout in self.flyouts:     # popups: hidden until their button opens them
             flyout.visible = False
 
@@ -243,12 +277,15 @@ class LayersMenu:
         index = self.slot_layer(slot)
         if index is None:
             return
-        if index != self.active_index():
+        if index in self.selection():          # one of the selected: it becomes active, the rest stay
+            self._select_keep(index, self._selected_uids())
+        elif index != self.active_index():
             self.a.layer_run('SELECT', index)
         if self.bar.flyout is self.layer_flyout and self._row_menu_slot == slot:
             self.bar.close_flyout()
             return
         self._row_menu_slot = slot
+        self._row_menu_opener = opener
         if self.bar.flyout is self.layer_flyout:
             self.bar.close_flyout()
         self.bar.toggle_flyout(self.layer_flyout, opener)
@@ -339,11 +376,78 @@ class LayersMenu:
         return self._memo('offset', self._read_offset)
 
     def _read_offset(self):
+        """The scroll position (rows from the top; a fraction while the scrollbar is dragged or
+        a dragged row scrolls the list)."""
         try:
-            value = int(self.a.get_state('pen_layers_scroll') or 0)
+            value = float(self.a.get_state('pen_layers_scroll') or 0)
         except (TypeError, ValueError):
-            value = 0
-        return max(0, min(self._max_offset(), value))
+            value = 0.0
+        return max(0.0, min(float(self._max_offset()), value))
+
+    def view_offset(self):
+        """The offset shown: it eases toward :meth:`_offset` (:meth:`advance_scroll`)."""
+        return self._memo('view', lambda: max(0.0, min(float(self._max_offset()), self._view)))
+
+    def scroll_pos(self):
+        """``(first row, fraction)`` of the offset shown: the list shows the rows from the
+        first one on, moved up by the fraction of a row (:class:`.layer_list.LayerList`)."""
+        def pos():
+            view = self.view_offset()
+            base = int(math.floor(view + 1e-6))
+            frac = view - base
+            return base, (frac if frac > 1e-3 else 0.0)
+        return self._memo('scroll_pos', pos)
+
+    def theme(self):
+        """The window's theme (its own scale; the menu's before the first layout)."""
+        return self._theme or self.bar.overlay.theme
+
+    def advance_scroll(self, theme=None):
+        """Every layout (before the frame's reads): the offset shown eases toward the scroll
+        position; while a row is dragged near / past the list's top or bottom edge the list
+        scrolls, the faster the farther out. Asks for frames while it moves."""
+        if theme is not None:
+            self._theme = theme
+        now = self.clock()
+        dt = 0.0 if self._view_clock is None else max(0.0, min(0.1, now - self._view_clock))
+        self._view_clock = now
+        if self.stack() is None:
+            return
+        target = self._offset()
+        speed = self._auto_speed(target)
+        if speed:
+            target = max(0.0, min(float(self._max_offset()), target + speed * dt))
+            self.a.set_state('pen_layers_scroll', target)
+            self._view = target
+            anim.request_frame()
+            return
+        diff = target - self._view
+        if abs(diff) < 0.002:
+            self._view = target
+            return
+        self._view += diff * (1.0 - math.exp(-dt * SCROLL_SPEED))
+        anim.request_frame()
+
+    def _auto_speed(self, target):
+        """Rows / s a dragged row scrolls the list (negative: up), 0 when it does not."""
+        if self.drag is None or self._drag_pointer is None:
+            return 0.0
+        rect, theme = self.list.rect, self.theme()
+        if rect.height <= 0.0:
+            return 0.0
+        y = self._drag_pointer[1]
+        margin = theme.px(AUTO_MARGIN)
+        if y > rect.y1 - margin and target > 0.0:
+            distance, direction = y - (rect.y1 - margin), -1.0
+        elif y < rect.y0 + margin and target < self._max_offset():
+            distance, direction = (rect.y0 + margin) - y, 1.0
+        else:
+            return 0.0
+        return direction * min(AUTO_MAX, AUTO_MIN + AUTO_GAIN * distance / max(1e-6, theme.px(1.0)))
+
+    def settle_scroll(self):
+        """Show the scroll position at once (no easing)."""
+        self._view = self._offset()
 
     def _max_offset(self):
         return max(0, self.row_count() - self.rows_shown())
@@ -383,21 +487,145 @@ class LayersMenu:
             self.a.set_state('pen_layers_rows', self._length_start)
 
     def scroll(self, step):
-        self.scroll_to(self._offset() + step)
+        """Scroll by whole rows (the wheel; the list glides there)."""
+        self.scroll_to(round(self._offset()) + step)
 
-    def scroll_to(self, offset):
-        self.a.set_state('pen_layers_scroll', max(0, min(self._max_offset(), int(offset))))
+    def scroll_to(self, offset, immediate=False):
+        """Scroll to ``offset`` rows (``immediate``: shown at once -- the scrollbar's thumb)."""
+        value = max(0.0, min(float(self._max_offset()), float(offset)))
+        self.a.set_state('pen_layers_scroll', value)
+        if immediate:
+            self._view = value
+        anim.request_frame()
 
     def _page_text(self):
         n = self.row_count()
-        first = self._offset() + 1
+        first = int(round(self.view_offset())) + 1
         return f"{first}-{min(n, first + self.rows_shown() - 1)} of {n}"
 
     def slot_layer(self, slot):
-        """Index of the layer shown in row ``slot`` (0 = the top row), or None."""
+        """Index of the layer shown in row ``slot`` (0 = the top row), or None. While the list
+        is scrolled by a fraction of a row, one more row is shown (partly)."""
         rows = self._rows()
-        k = self._offset() + slot
-        return rows[k] if 0 <= k < len(rows) and slot < self.rows_shown() else None
+        base, frac = self.scroll_pos()
+        k = base + slot
+        shown = self.rows_shown() + (1 if frac else 0)
+        return rows[k] if 0 <= k < len(rows) and slot < shown else None
+
+    # ---- selection (several layers, as in Blender) ------------------------------------------
+
+    def selection(self):
+        """Indices of the selected layers (always with the active one). Another layer made
+        active elsewhere (a new layer, undo, ...) ends a selection."""
+        return self._memo('selection', self._read_selection)
+
+    def _read_selection(self):
+        stack = self.stack()
+        active = stack.active_layer if stack is not None else None
+        if active is None:
+            return set()
+        if self._sel_active != active.uid:
+            self._sel, self._sel_active = {active.uid}, active.uid
+        chosen = {stack.index_of(uid) for uid in self._sel}
+        chosen.discard(None)
+        chosen.add(stack.active)
+        return chosen
+
+    def _selected_uids(self):
+        stack = self.stack()
+        return {stack.layers[i].uid for i in self.selection()} if stack is not None else set()
+
+    def _select_keep(self, index, uids):
+        """Make ``index`` the active layer with ``uids`` selected."""
+        if index != self.active_index():
+            self.a.layer_run('SELECT', index)
+        stack = self.stack()
+        active = stack.active_layer if stack is not None else None
+        if active is None:
+            return
+        self._sel = set(uids) | {active.uid}
+        self._sel_active = active.uid
+
+    def select_only(self):
+        """Only the active layer stays selected."""
+        self._sel_active = None
+
+    def tap_select(self, index, shift=False, ctrl=False):
+        """Shift+tap: add the layer to the selection (it becomes active) -- the active one
+        is deselected, another selected one becomes active. Ctrl+tap: every row from the
+        active one to it is selected as well."""
+        stack = self.stack()
+        layer = self.layer(index)
+        if stack is None or layer is None:
+            return
+        uids = self._selected_uids()
+        active = stack.active_layer.uid
+        if ctrl:
+            rows = self._rows()
+            if stack.active in rows and index in rows:
+                a, b = sorted((rows.index(stack.active), rows.index(index)))
+                uids.update(stack.layers[i].uid for i in rows[a:b + 1])
+            uids.add(layer.uid)
+        elif layer.uid not in uids:
+            uids.add(layer.uid)
+        elif layer.uid == active and len(uids) > 1:
+            uids.discard(layer.uid)                  # the active one: off, the nearest other one takes over
+            rows = self._rows()
+            here = rows.index(index) if index in rows else 0
+            others = [i for i in (stack.index_of(u) for u in uids) if i is not None]
+            index = min(others, key=lambda i: abs((rows.index(i) if i in rows else here) - here))
+        self._select_keep(index, uids)
+
+    def group_selection(self):
+        """Put the selected layers (several: together) into a new group."""
+        chosen = self.selection()
+        if len(chosen) > 1 and hasattr(self.a, 'layer_group_many'):
+            self.a.layer_group_many(sorted(chosen))
+        else:
+            self.a.layer_run('GROUP')
+        self.select_only()
+
+    # ---- renaming in place -----------------------------------------------------------------
+
+    def double_tap(self, index):
+        """A plain tap on the layer ``index``: True when it is the second one in a row."""
+        layer = self.layer(index)
+        now = self.clock()
+        uid, at = self._last_tap
+        if layer is not None and uid == layer.uid and now - at <= DOUBLE_TAP:
+            self._last_tap = (None, 0.0)
+            return True
+        self._last_tap = (getattr(layer, 'uid', None), now)
+        return False
+
+    def _overlay(self):
+        windows = getattr(self.bar, 'windows', None) or {}
+        entry = windows.get('layers')
+        return entry[1] if entry else None
+
+    def begin_rename(self, item):
+        """Rename the layer of the row ``item`` in place: its text field takes the keyboard."""
+        layer = item._layer()
+        if layer is None:
+            return
+        index = self.layer_index(layer.uid)
+        if index is not None and index != self.active_index():
+            self.a.layer_run('SELECT', index)
+        self.renaming = layer.uid
+        item.field.begin_edit()
+        overlay = self._overlay()
+        if overlay is not None:
+            overlay.set_focus(item.field)
+
+    def commit_rename(self, text):
+        uid, self.renaming = self.renaming, None
+        index = self.layer_index(uid)
+        if index is not None and text.strip():
+            self.a.layer_rename(text, index)
+
+    def layer_index(self, uid):
+        stack = self.stack()
+        return stack.index_of(uid) if stack is not None and uid else None
 
     # ---- eye / padlock sweeps -----------------------------------------------------------
 
@@ -441,19 +669,67 @@ class LayersMenu:
         return (x is not None and button is not None and button.visible and button.is_enabled
                 and button.rect.contains(x, y))
 
-    def drag_to(self, slot, y, x=None):
-        src = self.slot_layer(slot)
-        if src is None:
+    def drag_start(self, src):
+        """A row (the layer ``src``) begins to be dragged: one of several selected ones takes
+        the others along."""
+        stack = self.stack()
+        self.drag, self._drag_pointer = None, None
+        if stack is None or src is None or self.layer(src) is None:
+            self.drag_set = ()
+            return
+        chosen = self.selection()
+        self.drag_set = tuple(stack.roots(chosen)) if src in chosen and len(chosen) > 1 else (src,)
+
+    def drag_to(self, y, x=None):
+        """The dragged row's pointer at ``(x, y)``: where it would land (or Delete)."""
+        if not self.drag_set:
             self.drag, self.drag_delete = None, False
             return
+        self._drag_pointer = (x, y)
+        src = self._drag_src()
         self.drag = (src, *self.list.drop_at(y, src))
-        self.drag_delete = self.over_delete(x, y)
+        self.drag_delete = len(self.drag_set) == 1 and self.over_delete(x, y)
+
+    def _drag_src(self):
+        """The layer grabbed (of several: the topmost)."""
+        return self.drag_set[-1] if self.drag_set else None
+
+    def refresh_drag(self):
+        """The rows moved under the dragged one (scrolling): where it lands now."""
+        if self.drag is not None and self._drag_pointer is not None:
+            x, y = self._drag_pointer
+            self.drag_to(y, x)
+
+    def drag_cancel(self):
+        self.drag, self.drag_set, self.drag_delete, self._drag_pointer = None, (), False, None
+
+    def dragged(self):
+        """Indices of the layers being dragged (their blocks)."""
+        def read():
+            stack = self.stack()
+            if self.drag is None or stack is None:
+                return frozenset()
+            return frozenset(i for r in self.drag_set if 0 <= r < len(stack) for i in stack.block(r))
+        return self._memo('dragged', read)
+
+    def drop_changes(self):
+        """Dropping now would change something."""
+        stack = self.stack()
+        if self.drag is None or stack is None:
+            return False
+        key = (self.drag, self.drag_set, id(stack), len(stack))
+        cache = self._drop_cache
+        if cache is None or cache[0] != key:
+            _src, gap, into = self.drag
+            cache = self._drop_cache = (key, stack.drop_many_changes(self.drag_set, gap, into))
+        return cache[1]
 
     def drop(self):
         """Drop the dragged row: on Delete (deletes the layer, asks first), into the gap (the
-        group of the layer below it) or into a group."""
-        drag, self.drag = self.drag, None
-        on_delete, self.drag_delete = self.drag_delete, False
+        group of the layer below it) or into a group -- several selected ones together."""
+        drag, drag_set, on_delete = self.drag, self.drag_set, self.drag_delete
+        changes = self.drop_changes()
+        self.drag_cancel()
         stack = self.stack()
         if drag is None or stack is None:
             return
@@ -461,7 +737,11 @@ class LayersMenu:
         if on_delete:
             self.delete(src)
             return
-        if stack.drop_changes(src, gap, into):
+        if not changes:
+            return
+        if len(drag_set) > 1 and hasattr(self.a, 'layer_drop_many'):
+            self.a.layer_drop_many(drag_set, gap, into)
+        else:
             self.a.layer_drop(src, gap, into)
 
     # ---- confirmations ---------------------------------------------------------------
@@ -645,22 +925,14 @@ class LayersMenu:
 
     def _build_layer_flyout(self):
         """A layer's menu (its row's '...'; the layer is active): Add Mask; an FX layer's
-        settings and Hook to Layer Below; Put into a New Group; still / N x N animation, copy the
-        frame shown as a layer, export (an animated layer: its sprite sheet), the Animation window."""
-        tiles = [PenFlyoutButton("Still", size=(TILE_W, 26.0), font_size=9.0, key='LAYERS_ANIM_STILL',
-                                 selected=lambda: self._tiles() == 0, on_click=lambda: self.set_tiles(0))]
-        tiles += [PenFlyoutButton(f"{n}x{n}", size=(TILE_W, 26.0), font_size=9.0, key=f'LAYERS_ANIM_{n}',
-                                  selected=lambda n=n: self._tiles() == n, on_click=lambda n=n: self.set_tiles(n))
-                  for n in TILE_CHOICES]
-        grid = Grid(tiles, columns=4, gap=4.0)
+        settings and Hook to Layer Below; Put into a New Group (several selected: all of them);
+        Duplicate (an animated layer asks: the whole layer or the frame shown); Animation...
+        (a popup: still / N x N animation, the Animation window); export (an animated layer:
+        its sprite sheet)."""
         animated = self._animated
 
         def export_label():
             return "Export Sprite Sheet" if animated() else "Export as Image"
-
-        def open_animation():
-            self.bar.close_flyout()
-            self.bar.open_window('animation')
 
         is_pixel = lambda: bool(getattr(self._active_layer(), 'is_pixel', False))
         is_fx = lambda: bool(getattr(self._active_layer(), 'is_fx', False))
@@ -676,6 +948,14 @@ class LayersMenu:
             self.bar.close_flyout()
             self.open_fx_settings()
 
+        def group_label():
+            count = len(self.selection())
+            return f"Put {count} Layers into a New Group" if count > 1 else "Put into a New Group"
+
+        def animation_label():
+            tiles = self._tiles()
+            return f"Animation ({tiles}x{tiles})..." if tiles else "Animation..."
+
         entries = [
             self._entry("Add Mask", 'LAYERS_MENU_ADD_MASK', icon_mask, lambda: self.a.layer_run('ADD_MASK'),
                         enabled=lambda: not getattr(self._active_layer(), 'has_mask', True)),
@@ -686,16 +966,38 @@ class LayersMenu:
             self._entry(lambda: "Apply to All Below" if on_layer() else "Apply Only to Layer Below",
                         'LAYERS_MENU_HOOK', icon_hook, lambda: self.a.layer_run('HOOK'),
                         visible=is_fx, enabled=can_attach, selected=on_layer),
-            self._entry("Put into a New Group", 'LAYERS_GROUP', icon_group, lambda: self.a.layer_run('GROUP')),
-            Column([Label("Animation (N x N tiles)", size=9.0), grid], gap=4.0, visible=is_pixel),
-            self._entry("Copy Frame as Layer", 'LAYERS_COPY_FRAME', paint_layers,
-                        lambda: self.a.layer_run('COPY_FRAME'), enabled=animated, visible=is_pixel),
+            self._entry(group_label, 'LAYERS_GROUP', icon_group, self.group_selection),
+            self._entry(lambda: "Duplicate..." if animated() else "Duplicate", 'LAYERS_MENU_DUPLICATE',
+                        icon_duplicate, lambda: self.duplicate(self._row_menu_opener)),
+            self._entry(animation_label, 'LAYERS_MENU_ANIMATION', paint_animation, self.open_animation_popup,
+                        visible=is_pixel),
             self._entry(export_label, 'LAYERS_EXPORT', icon_sheet(lambda: self._tiles() or 2),
                         lambda: self.a.layer_run('EXPORT'), visible=lambda: not is_fx()),
-            self._entry("Animation Window", 'LAYERS_OPEN_ANIMATION', paint_animation, open_animation,
-                        visible=is_pixel),
         ]
         return self._popup("Layer", entries)
+
+    def open_animation_popup(self):
+        """The layer menu's *Animation...*: its own popup under the row's '...'."""
+        self.bar.toggle_flyout(self.anim_flyout, self._row_menu_opener)
+
+    def _build_anim_flyout(self):
+        """Animation: still or an N x N tiled animation (one image per frame), the
+        Animation window."""
+        tiles = [PenFlyoutButton("Still", size=(TILE_W, 26.0), font_size=9.0, key='LAYERS_ANIM_STILL',
+                                 selected=lambda: self._tiles() == 0, on_click=lambda: self.set_tiles(0))]
+        tiles += [PenFlyoutButton(f"{n}x{n}", size=(TILE_W, 26.0), font_size=9.0, key=f'LAYERS_ANIM_{n}',
+                                  selected=lambda n=n: self._tiles() == n, on_click=lambda n=n: self.set_tiles(n))
+                  for n in TILE_CHOICES]
+
+        def open_animation():
+            self.bar.close_flyout()
+            self.bar.open_window('animation')
+
+        return self._popup("Animation", [
+            TextBlock(["N x N tiles: one image per frame."], size=8.5, width=176.0),
+            Grid(tiles, columns=4, gap=4.0),
+            self._entry("Animation Window", 'LAYERS_OPEN_ANIMATION', paint_animation, open_animation),
+        ])
 
     # ---- Duplicate: an animated layer asks what to copy ------------------------------------
 
@@ -704,14 +1006,17 @@ class LayersMenu:
                            options=lambda: MENU if self._animated() else None,
                            selected=lambda: self.bar.flyout is self.duplicate_flyout)
 
-        def click():
-            if self._animated():
-                self.bar.toggle_flyout(self.duplicate_flyout, button)
-            else:
-                self.a.layer_run('DUPLICATE')
-        button.on_click = click
+        button.on_click = lambda: self.duplicate(button)
         self.duplicate_button = button
         return button
+
+    def duplicate(self, opener):
+        """Duplicate the active layer; an animated one asks first (a popup under ``opener``):
+        the whole layer with every frame, or only the frame shown."""
+        if self._animated():
+            self.bar.toggle_flyout(self.duplicate_flyout, opener)
+        else:
+            self.a.layer_run('DUPLICATE')
 
     def _build_duplicate_flyout(self):
         def frames():
@@ -726,9 +1031,9 @@ class LayersMenu:
             return info[0] % max(1, layer.frame_count) + 1
 
         return self._popup("Duplicate", [
-            self._entry(lambda: f"The Animation ({frames()} frames)", 'LAYERS_DUPLICATE_ANIMATION', paint_animation,
+            self._entry(lambda: f"Whole Layer ({frames()} frames)", 'LAYERS_DUPLICATE_ANIMATION', paint_animation,
                         lambda: self.a.layer_run('DUPLICATE')),
-            self._entry(lambda: f"Only Frame {frame_no()} (still)", 'LAYERS_DUPLICATE_FRAME', icon_duplicate,
+            self._entry(lambda: f"Current Frame {frame_no()} (still)", 'LAYERS_DUPLICATE_FRAME', icon_duplicate,
                         lambda: self.a.layer_run('DUPLICATE_FRAME')),
         ])
 

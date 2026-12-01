@@ -625,7 +625,12 @@ LAYERS = {
                     "By kind, each with its color and icon: Color (Hue / Saturation, Color Overlay, ...), Tone "
                     "(Brightness / Contrast, Levels, Gradation Curves, Threshold), Pixel Art (Posterize, Quantize to a palette, "
                     "Pixelate), Detail (Blur, Sharpen, Noise), Edges (Outline, Drop Shadow)."),
-    'LAYERS_GROUP': ("Put into a New Group", "The active layer (a group with its layers) goes into a new group."),
+    'LAYERS_GROUP': ("Put into a New Group", "The layer (a group with its layers) goes into a new group.",
+                     "With several layers selected: all of them, together, in their order."),
+    'LAYERS_GROUP_SELECTED': ("Group the Selection",
+                              "Puts every selected layer into one new group, in their order; the group takes "
+                              "the place of the topmost one."),
+    'LAYERS_DESELECT': ("Deselect", "Only the active layer stays selected."),
     'LAYERS_PASSTHROUGH': ("Pass Through",
                            "On (new groups): the group's layers merge right onto the layers below it, so FX layers in the group "
                            "change those too. Off: the group is merged on its own first.",
@@ -647,17 +652,20 @@ LAYERS = {
                         "Grayed out while the layer already has one."),
     'LAYERS_MORE': ("More", "Opens a popup: Merge Visible, Flatten and Apply Layers."),
     'LAYERS_DUPLICATE': ("Duplicate", "Copies the active layer (with its mask) above it.",
-                         "An animated layer asks first (the dots): the whole animation, or only the frame shown."),
-    'LAYERS_DUPLICATE_ANIMATION': ("Duplicate the Animation", "A copy of the animated layer with all its frames."),
-    'LAYERS_DUPLICATE_FRAME': ("Duplicate the Frame", "Only the frame shown now, as a new still layer above."),
+                         "An animated layer asks first (the dots): the whole layer, or only the frame shown."),
+    'LAYERS_MENU_DUPLICATE': ("Duplicate", "Copies this layer (with its mask; a group with its layers) above it.",
+                              "An animated layer asks first: the whole layer with every frame, or only the "
+                              "current frame as a still layer."),
+    'LAYERS_DUPLICATE_ANIMATION': ("Whole Layer", "A copy of the animated layer with all its frames."),
+    'LAYERS_DUPLICATE_FRAME': ("Current Frame", "Only the frame shown now, as a new still layer above."),
+    'LAYERS_MENU_ANIMATION': ("Animation", "Opens a popup: make the layer still or an N x N tiled animation, "
+                                           "or open the Animation window."),
     'LAYERS_ANIM_STILL': ("Still", "A still layer (no animation). An animated layer keeps only the frame shown "
                                    "(asks first; undo brings the frames back)."),
     'LAYERS_ANIM_*': ("Animated Layer",
                       "Makes the layer an N x N tiled animation: N x N frames, each an image of the texture's "
                       "size. New frames start as copies of the last one; fewer frames ask first.",
                       "Play it and choose the frame in the Animation window; painting goes to the frame shown."),
-    'LAYERS_COPY_FRAME': ("Copy Frame as Layer", "The frame of the animated layer shown now becomes a new still "
-                                                 "layer above it."),
     'LAYERS_EXPORT': ("Export", "A new image of the layer -- of an animated layer its sprite sheet: the frames as "
                                 "N x N tiles, left to right, top to bottom.",
                       "It is not a layer: save it with Image > Save As."),
@@ -672,19 +680,22 @@ LAYERS = {
                           "Merges the active layer into the one below (its mode, opacity and mask applied)."),
     'LAYERS_DELETE': ("Delete Layer", "Deletes the active layer (asks first; undoable).",
                       "Drag a layer's row onto it to delete that layer."),
-    'LAYERS_NAME': ("Layer Name", "Tap to rename the active layer."),
+    'LAYERS_RENAME_*': ("Rename", "Type the layer's new name: Enter or a tap elsewhere keeps it, Esc cancels."),
     'LAYERS_BLEND': ("Layer Mode", "How the active layer mixes with the layers below it. Tap for the list."),
     'LAYERS_BLEND_*': ("Layer Mode", "Tap to use this blend mode for the active layer.",
                        "Hovering a mode previews it on the texture; moving away puts the layer's "
                        "own mode back."),
     'LAYERS_OPACITY': ("Layer Opacity", "How strongly the active layer shows."),
     'LAYERS_SCROLL': ("Scroll", "Drag the thumb (or tap the track) to scroll the layer list.",
-                      "The mouse wheel over the layers' group scrolls it too; the bar on the window's "
-                      "bottom edge shows more / fewer rows."),
+                      "The mouse wheel over the layers' group scrolls it too (also while a layer is dragged; "
+                      "holding a dragged layer near or past the list's top / bottom edge scrolls it, the "
+                      "faster the farther out); the bar on the window's bottom edge shows more / fewer rows."),
     'LAYERS_VISIBLE_*': ("Show / Hide", "Shows or hides the layer in the texture.",
                          "Hidden layers cannot be painted.",
                          "Press and drag up / down across other eyes: they all show / hide alike."),
-    'LAYERS_ROW_*': ("Layer", "Tap to paint on this layer (a group / FX layer: its mask).",
+    'LAYERS_ROW_*': ("Layer", "Tap to paint on this layer (a group / FX layer: its mask). Double tap: rename it.",
+                     "Shift+tap adds it to the selection (on the active layer: removes it), Ctrl+tap selects every "
+                     "layer from the active one to it. Selected layers move together and can be grouped. "
                      "Drag it up or down to change the order: a line shows where it lands -- in the group of the "
                      "layer below the line. Drop it on the middle of a group's row to put it into that group; drop "
                      "an FX layer on the middle of a pixel layer's row to apply it only to that layer. A group's "
@@ -699,7 +710,7 @@ LAYERS = {
                       "Empty while the layer has no mask: its ... menu > Add Mask adds one."),
     'LAYERS_ROWMENU_*': ("Layer Menu",
                          "This layer's menu: Add Mask, FX Settings and Apply Only to Layer Below (FX layers), Put "
-                         "into a New Group, animation (2x2 / 3x3 ...), Copy Frame, Export, the Animation window.",
+                         "into a New Group, Duplicate, Animation... (2x2 / 3x3 ..., the Animation window), Export.",
                          "Opening it makes the layer active."),
     'LAYERS_MENU_ADD_MASK': ("Add Mask", "Adds a mask to the layer and paints it: black hides, white shows.",
                              "A group's mask hides the whole group, an FX layer's limits its filter."),

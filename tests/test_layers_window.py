@@ -116,8 +116,16 @@ class FakeActions:
         self.calls.append(('PREVIEW', blend, index))
         self.stack.layers[index].blend = blend
 
-    def layer_rename(self, text):
-        self.calls.append(('RENAME', text))
+    def layer_rename(self, text, index=None):
+        self.calls.append(('RENAME', text, index))
+
+    def layer_drop_many(self, indices, gap, into=None):
+        self.calls.append(('DROP_MANY', tuple(indices), gap, into))
+        self.stack.move_many(indices, gap, into)
+
+    def layer_group_many(self, indices):
+        self.calls.append(('GROUP_MANY', tuple(indices)))
+        self.stack.group_many(indices, ls.Layer(uid="newgroup", name="Group"))
 
     show_image = False
 
@@ -149,6 +157,7 @@ class FakeBar:
         self.toggled = []
         self.drag_preview = None
         self.drop_point = None
+        self.modifiers = (False, False)     # (shift, ctrl) of the last event
 
     def open_window(self, name):
         self.opened.append(name)
@@ -179,8 +188,8 @@ def build(count):
 class LayersWindowTest(unittest.TestCase):
     def test_popups_start_hidden(self):
         menu, _actions, _ = build(2)
-        self.assertEqual(len(menu.flyouts), 6)
-        self.assertEqual([f.visible for f in menu.flyouts], [False] * 6)
+        self.assertEqual(len(menu.flyouts), 7)
+        self.assertEqual([f.visible for f in menu.flyouts], [False] * 7)
 
     def test_without_layers_shows_enable(self):
         menu, actions, (w, h) = build(0)
@@ -222,7 +231,9 @@ class LayersWindowTest(unittest.TestCase):
         self.assertEqual(menu.slot_layer(0), win.MAX_ROWS + 2)
         menu.scroll(10)
         self.assertEqual(menu._offset(), 3)
-        self.assertEqual(menu.slot_layer(win.MAX_ROWS - 1), 0)
+        self.assertEqual(menu.slot_layer(0), win.MAX_ROWS + 2)      # the list glides there ...
+        menu.settle_scroll()
+        self.assertEqual(menu.slot_layer(win.MAX_ROWS - 1), 0)      # ... and shows it
         menu.scroll(-1)
         self.assertEqual(menu._offset(), 2)
 
@@ -262,7 +273,8 @@ class LayersWindowTest(unittest.TestCase):
             theme = kit.Theme()
             menu.content.arrange(kit.Rect.from_size(0.0, 0.0, *menu.content.measure(theme)), theme)
             rows = [r for r in menu.rows if r.visible]
-            return [round(r.children[-1].rect.x1, 3) for r in rows], round(menu.name_field.rect.x1, 3), menu
+            opacity = menu.content.find('LAYERS_OPACITY')
+            return [round(r.children[-1].rect.x1, 3) for r in rows], round(opacity.rect.x1, 3), menu
 
         edges, name_right, menu = right_edges(3, masked=(1,))
         self.assertEqual(len(set(edges)), 1)                       # with and without a mask: one edge
@@ -272,7 +284,7 @@ class LayersWindowTest(unittest.TestCase):
         self.assertEqual(len(set(edges)), 1)
         self.assertTrue(menu.content.find('LAYERS_SCROLL').visible)
         bar = menu.content.find('LAYERS_SCROLL')
-        self.assertAlmostEqual(bar.rect.x1, menu.name_field.rect.x1, places=2)   # the scrollbar ends there
+        self.assertAlmostEqual(bar.rect.x1, menu.content.find('LAYERS_OPACITY').rect.x1, places=2)
 
     def test_drag_moves_a_layer(self):
         menu, actions, _ = build(4)
@@ -710,7 +722,7 @@ class LayersSweepAndRowsTest(unittest.TestCase):
 
     def test_wheel_over_the_group(self):
         menu, actions, _ = build(12)
-        name = menu.name_field.rect                     # above the rows, inside the group
+        name = menu.content.find('LAYERS_BLEND').rect   # above the rows, inside the group
         event = types.SimpleNamespace(type='WHEELDOWNMOUSE', value='PRESS', x=name.cx, y=name.cy)
         self.assertTrue(menu.content.on_key(event, None))
         self.assertEqual(menu._offset(), 1)
@@ -727,3 +739,279 @@ class PopupButtonsTest(unittest.TestCase):
             self.assertIsNone(button.painter)
             self.assertEqual(button.options, win.MENU)
 
+
+
+class Clock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+def arrange(menu):
+    theme = kit.Theme()
+    menu.content.arrange(kit.Rect.from_size(0.0, 0.0, *menu.content.measure(theme)), theme)
+
+
+def with_clock(count):
+    menu, actions, _ = build(count)
+    clock = menu.clock = Clock()
+    menu._view_clock = None
+    arrange(menu)
+    return menu, actions, clock
+
+
+def tap(item, at=None):
+    """A short press on a row's name (not its picture)."""
+    x, y = at or (item.rect.x1 - 6.0, item.rect.cy)
+    item.drag_begin(x, y)
+    item.drag_end(x, y)
+
+
+def shown(widget):
+    """``widget`` and every container it is in are visible."""
+    while widget is not None:
+        if not widget.visible:
+            return False
+        widget = widget.parent
+    return True
+
+
+class SmoothScrollTest(unittest.TestCase):
+    def test_the_list_glides_and_shows_a_partial_row(self):
+        menu, actions, clock = with_clock(win.MAX_ROWS + 4)
+        menu.scroll(1)
+        clock.t += 0.03
+        arrange(menu)
+        view = menu.view_offset()
+        self.assertGreater(view, 0.0)
+        self.assertLess(view, 1.0)
+        base, frac = menu.scroll_pos()
+        self.assertEqual(base, 0)
+        self.assertGreater(frac, 0.0)
+        self.assertIsNotNone(menu.slot_layer(win.MAX_ROWS))            # one more row, partly in view
+        self.assertTrue(menu.rows[win.MAX_ROWS].visible)
+        self.assertGreater(menu.rows[0].rect.y1, menu.list.rect.y1)    # the top row moved up, out
+        for _ in range(30):
+            clock.t += 0.05
+            arrange(menu)
+        self.assertEqual(menu.view_offset(), 1.0)
+        self.assertIsNone(menu.slot_layer(win.MAX_ROWS))
+        self.assertAlmostEqual(menu.rows[0].rect.y1, menu.list.rect.y1)
+
+    def test_a_partly_hidden_row_is_not_hit_outside_the_list(self):
+        menu, actions, clock = with_clock(win.MAX_ROWS + 4)
+        menu.scroll_to(0.5, immediate=True)
+        arrange(menu)
+        top = menu.rows[0].children[2]
+        self.assertGreater(top.rect.y1, menu.list.rect.y1)
+        self.assertIsNone(menu.list.pick(top.rect.cx, menu.list.rect.y1 + 3.0))
+        self.assertIs(menu.list.pick(top.rect.cx, menu.list.rect.y1 - 3.0), top)
+
+    def test_a_dragged_row_scrolls_the_list_past_its_edge(self):
+        menu, actions, clock = with_clock(win.MAX_ROWS + 6)
+        item = menu.rows[win.MAX_ROWS - 1].children[2]
+        src = menu.slot_layer(win.MAX_ROWS - 1)
+        x = item.rect.cx
+        item.drag_begin(x, item.rect.cy)
+        below = menu.list.rect.y0 - 60.0                 # well past the bottom edge
+        item.drag_update(x, below)
+        first_gap = menu.drag[1]
+        for _ in range(5):
+            clock.t += 0.1
+            arrange(menu)
+        self.assertGreater(menu._offset(), 1.0)          # it scrolled down by itself ...
+        self.assertEqual(menu._offset(), menu.view_offset())
+        self.assertLess(menu.drag[1], first_gap)         # ... and the drop line followed
+        self.assertEqual(menu.drag[0], src)              # still the layer that was grabbed
+        item.drag_end(x, below)
+        self.assertEqual(actions.calls[-1][:2], ('DROP', src))
+
+    def test_scrolling_is_faster_farther_out(self):
+        menu, actions, clock = with_clock(win.MAX_ROWS + 6)
+        menu.scroll_to(3, immediate=True)
+        arrange(menu)
+        item = menu.rows[3].children[2]
+        item.drag_begin(item.rect.cx, item.rect.cy)
+        item.drag_update(item.rect.cx, menu.list.rect.y1 + 2.0)
+        near = menu._auto_speed(menu._offset())
+        item.drag_update(item.rect.cx, menu.list.rect.y1 + 120.0)
+        far = menu._auto_speed(menu._offset())
+        self.assertLess(near, 0.0)                       # up
+        self.assertLess(far, near)                       # faster
+        item.drag_update(item.rect.cx, menu.list.rect.cy)
+        self.assertEqual(menu._auto_speed(menu._offset()), 0.0)   # in the middle: still
+        item.drag_end(item.rect.cx, menu.list.rect.cy, cancelled=True)
+        self.assertIsNone(menu.drag)
+
+    def test_wheel_while_dragging(self):
+        menu, actions, clock = with_clock(win.MAX_ROWS + 4)
+        item = menu.rows[0].children[2]
+        item.drag_begin(item.rect.cx, item.rect.cy)
+        item.drag_update(item.rect.cx, item.rect.cy - 20.0)
+        wheel = kit.UIEvent(type='WHEELDOWNMOUSE', value='PRESS', x=item.rect.cx, y=item.rect.cy)
+        item.drag_wheel(wheel)
+        self.assertEqual(menu._offset(), 1)
+        item.drag_end(item.rect.cx, item.rect.cy - 20.0, cancelled=True)
+
+    def test_the_overlay_hands_the_wheel_to_a_dragged_widget(self):
+        class Knob(kit.Widget):
+            interactive = draggable = True
+
+            def __init__(self):
+                super().__init__()
+                self.wheels = []
+
+            def measure(self, theme):
+                return 40.0, 40.0
+
+            def drag_wheel(self, event):
+                self.wheels.append(event.type)
+
+        knob = Knob()
+        overlay = kit.Overlay(knob, modal=False, animate=False, origin=(50.0, 50.0))
+        overlay.handle(kit.UIEvent(type='LEFTMOUSE', value='PRESS', x=50.0, y=50.0))
+        self.assertIs(overlay.dragging, knob)
+        overlay.handle(kit.UIEvent(type='WHEELUPMOUSE', value='PRESS', x=50.0, y=50.0))
+        self.assertEqual(knob.wheels, ['WHEELUPMOUSE'])
+
+
+class RenameAndSelectionTest(unittest.TestCase):
+    def test_double_tap_renames_in_place(self):
+        menu, actions, clock = with_clock(3)
+        item = menu.rows[1].children[2]                  # layer 1
+        tap(item)
+        self.assertEqual(actions.calls[-1], ('SELECT', 1))
+        self.assertFalse(item.field.visible)
+        clock.t += 0.2
+        tap(item)
+        self.assertTrue(item.field.editing)
+        self.assertTrue(item.field.visible)
+        self.assertEqual(menu.renaming, "l1")
+        self.assertEqual(item.field.text, "Layer 1")
+        item.field.text = "Ink"
+        item.field.end_edit(commit=True)
+        self.assertEqual(actions.calls[-1], ('RENAME', "Ink", 1))
+        self.assertIsNone(menu.renaming)
+        self.assertFalse(item.field.visible)
+        clock.t += 5.0
+        tap(item)
+        clock.t += 1.0                                   # too slow: no rename
+        tap(item)
+        self.assertFalse(item.field.editing)
+        self.assertIsNone(menu.content.find('LAYERS_NAME'))   # no name field on top any more
+
+    def test_shift_and_ctrl_select_as_in_blender(self):
+        menu, actions, clock = with_clock(5)            # rows: slot k shows layer 4 - k
+        item = lambda slot: menu.rows[slot].children[2]
+        tap(item(0))
+        self.assertEqual(menu.selection(), {4})
+        menu.bar.modifiers = (True, False)               # Shift: add
+        tap(item(2))
+        self.assertEqual(menu.selection(), {4, 2})
+        self.assertEqual(actions.stack.active, 2)
+        self.assertTrue(item(0).is_selected)
+        self.assertFalse(item(1).is_selected)
+        menu.bar.modifiers = (False, True)               # Ctrl: the range from the active one
+        tap(item(4))
+        self.assertEqual(menu.selection(), {4, 2, 1, 0})
+        self.assertEqual(actions.stack.active, 0)
+        menu.bar.modifiers = (True, False)               # Shift on the active one: off
+        tap(item(4))
+        self.assertEqual(menu.selection(), {4, 2, 1})
+        self.assertEqual(actions.stack.active, 1)        # the nearest selected one is active now
+        tap(item(0))                                     # Shift on a selected one: it becomes active
+        self.assertEqual(menu.selection(), {4, 2, 1})
+        self.assertEqual(actions.stack.active, 4)
+        menu.bar.modifiers = (False, False)
+        tap(item(3))                                     # a plain tap: only that one
+        self.assertEqual(menu.selection(), {1})
+
+    def test_another_active_layer_ends_the_selection(self):
+        menu, actions, clock = with_clock(4)
+        menu.bar.modifiers = (True, False)
+        tap(menu.rows[1].children[2])
+        self.assertEqual(len(menu.selection()), 2)
+        actions.stack.select(0)                          # e.g. a new layer, undo
+        self.assertEqual(menu.selection(), {0})
+
+    def test_selected_rows_move_together(self):
+        menu, actions, clock = with_clock(5)
+        tap(menu.rows[4].children[2])                    # layer 0
+        menu.bar.modifiers = (True, False)
+        tap(menu.rows[2].children[2])                    # + layer 2 (active)
+        menu.bar.modifiers = (False, False)
+        item = menu.rows[2].children[2]
+        top = menu.rows[0]
+        item.drag_begin(item.rect.cx, item.rect.cy)
+        item.drag_update(item.rect.cx, top.rect.y1 + 2.0)
+        self.assertEqual(menu.dragged(), {0, 2})
+        self.assertTrue(menu.drop_changes())
+        self.assertFalse(menu.drag_delete)
+        item.drag_end(item.rect.cx, top.rect.y1 + 2.0)
+        self.assertEqual(actions.calls[-1], ('DROP_MANY', (0, 2), 5, None))
+        self.assertEqual([l.name for l in actions.stack.layers],
+                         ["Layer 1", "Layer 3", "Layer 4", "Layer 0", "Layer 2"])
+        self.assertEqual(menu.selection(), {3, 4})       # still selected after the move
+
+    def test_group_the_selection(self):
+        menu, actions, clock = with_clock(4)
+        button = menu.content.find('LAYERS_GROUP_SELECTED')
+        self.assertFalse(shown(button))
+        tap(menu.rows[3].children[2])
+        menu.bar.modifiers = (True, False)
+        tap(menu.rows[1].children[2])
+        self.assertTrue(shown(button))
+        button.activate()
+        self.assertEqual(actions.calls[-1], ('GROUP_MANY', (0, 2)))
+        self.assertEqual(menu.selection(), {actions.stack.index_of("newgroup")})
+
+    def test_row_menu_groups_the_selection(self):
+        menu, actions, clock = with_clock(4)
+        tap(menu.rows[3].children[2])
+        menu.bar.modifiers = (True, False)
+        tap(menu.rows[1].children[2])
+        menu.bar.modifiers = (False, False)
+        menu.content.find('LAYERS_ROWMENU_3').activate()      # the menu of a selected row: the selection stays
+        self.assertEqual(menu.selection(), {0, 2})
+        self.assertEqual(actions.stack.active, 0)
+        entry = menu.layer_flyout.find('LAYERS_GROUP')
+        self.assertEqual(entry.label(), "Put 2 Layers into a New Group")
+        entry.activate()
+        self.assertEqual(actions.calls[-1], ('GROUP_MANY', (0, 2)))
+
+
+class LayerMenuPopupsTest(unittest.TestCase):
+    def test_duplicate_in_the_layer_menu(self):
+        menu, actions, _ = build(2)
+        self.assertIsNone(menu.layer_flyout.find('LAYERS_COPY_FRAME'))
+        menu.content.find('LAYERS_ROWMENU_0').activate()
+        menu.layer_flyout.find('LAYERS_MENU_DUPLICATE').activate()
+        self.assertEqual(actions.calls[-1], ('DUPLICATE', None))      # a still layer: at once
+        layer = actions.stack.layers[1]
+        layer.tiles, layer.frames = 2, ["f1", "f2", "f3"]
+        menu.content.find('LAYERS_ROWMENU_0').activate()
+        menu.layer_flyout.find('LAYERS_MENU_DUPLICATE').activate()
+        self.assertIs(menu.bar.flyout, menu.duplicate_flyout)          # animated: whole layer or frame?
+        menu.duplicate_flyout.find('LAYERS_DUPLICATE_FRAME').activate()
+        self.assertEqual(actions.calls[-1], ('DUPLICATE_FRAME', None))
+        menu.content.find('LAYERS_DUPLICATE').activate()               # the toolbar button: the same popup
+        self.assertIs(menu.bar.flyout, menu.duplicate_flyout)
+        menu.duplicate_flyout.find('LAYERS_DUPLICATE_ANIMATION').activate()
+        self.assertEqual(actions.calls[-1], ('DUPLICATE', None))
+
+    def test_animation_has_its_own_popup(self):
+        menu, actions, _ = build(2)
+        menu.content.find('LAYERS_ROWMENU_0').activate()
+        self.assertIsNone(menu.layer_flyout.find('LAYERS_ANIM_4'))     # not listed in the layer menu
+        entry = menu.layer_flyout.find('LAYERS_MENU_ANIMATION')
+        self.assertEqual(entry.label(), "Animation...")
+        entry.activate()
+        self.assertIs(menu.bar.flyout, menu.anim_flyout)
+        menu.anim_flyout.find('LAYERS_ANIM_4').activate()
+        self.assertEqual(actions.calls[-1], ('ANIM_4', None))
+        self.assertIsNone(menu.bar.flyout)
+        menu.bar.toggle_flyout(menu.anim_flyout, None)
+        menu.anim_flyout.find('LAYERS_OPEN_ANIMATION').activate()
+        self.assertEqual(menu.bar.opened, ['animation'])

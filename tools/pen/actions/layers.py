@@ -185,6 +185,26 @@ class LayerActions:
         layers.drop_layer(self.layer_target(), src, gap, into)
         self._layers_changed()
 
+    def layer_drop_many(self, indices, gap, into=None):
+        """Drag & drop of the selected rows together (their order kept)."""
+        try:
+            layers.drop_layers(self.layer_target(), list(indices), gap, into)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            layers.set_error(f"Moving the layers failed: {exc}")
+        self._layers_changed()
+
+    def layer_group_many(self, indices):
+        """Put the selected layers into one new group."""
+        try:
+            layers.group_layers(self.layer_target(), list(indices))
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            layers.set_error(f"Grouping the layers failed: {exc}")
+        self._layers_changed()
+
     # ---- FX layers ---------------------------------------------------------------------
 
     def layer_fx_value(self, key):
@@ -270,8 +290,9 @@ class LayerActions:
         self.set_layer_fx_value(key, colors)
         layers.set_status(f"Quantize uses {len(colors)} colors of '{palette.get('name', 'Palette')}'")
 
-    def layer_rename(self, text):
+    def layer_rename(self, text, index=None):
+        """Rename the layer ``index`` (default: the active one)."""
         target, stack = self.layer_target(), self.layer_stack()
         if stack is not None:
-            layers.rename_layer(target, stack.active, text)
+            layers.rename_layer(target, stack.active if index is None else index, text)
         self._layers_changed()

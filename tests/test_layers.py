@@ -95,6 +95,42 @@ class StackTest(unittest.TestCase):
         self.assertEqual(stack.merge_down_target(1), 0)
         self.assertIsNone(stack.merge_down_target(0))
 
+    def test_roots_drop_members_of_chosen_groups(self):
+        stack = stack_of("A", "B", "C")
+        stack.group(1, ls.Layer(uid="g", name="G", kind='GROUP'))      # A, [B] G, C
+        g, b = stack.index_of("g"), stack.index_of("b")
+        self.assertEqual(stack.roots([b, g, 0]), [0, g])
+
+    def test_move_many_keeps_their_order(self):
+        stack = stack_of("A", "B", "C", "D", "E")
+        stack.select(2)                                         # C stays active
+        self.assertTrue(stack.move_many([0, 2], 5))             # A and C to the top
+        self.assertEqual([l.name for l in stack.layers], ["B", "D", "E", "A", "C"])
+        self.assertEqual(stack.active_layer.name, "C")
+        self.assertTrue(stack.move_many([3, 4], 0))             # ... and back to the bottom
+        self.assertEqual([l.name for l in stack.layers], ["A", "C", "B", "D", "E"])
+        self.assertFalse(stack.move_many([0, 1], 1))            # a gap between them: nothing changes
+        self.assertFalse(stack.drop_many_changes([0, 1], 2))
+
+    def test_move_many_into_a_group(self):
+        stack = stack_of("A", "B", "C", "D")
+        stack.insert(ls.Layer(uid="g", name="G", kind='GROUP'), len(stack))
+        g = stack.index_of("g")
+        self.assertTrue(stack.drop_many_changes([0, 2], 0, into=g))
+        self.assertEqual([l.name for l in stack.layers], ["A", "B", "C", "D", "G"])   # a dry run
+        self.assertTrue(stack.move_many([0, 2], 0, into=g))
+        self.assertEqual([l.name for l in stack.layers], ["B", "D", "A", "C", "G"])
+        self.assertEqual([l.parent for l in stack.layers], ["", "", "g", "g", ""])
+        self.assertFalse(stack.move_many([2, 3], 0, into=stack.index_of("a")))   # into one of them / a pixel layer
+
+    def test_group_many(self):
+        stack = stack_of("A", "B", "C", "D")
+        self.assertTrue(stack.group_many([0, 2], ls.Layer(uid="g", name="G")))
+        self.assertEqual([l.name for l in stack.layers], ["B", "A", "C", "G", "D"])   # where C was
+        self.assertEqual([l.parent for l in stack.layers], ["", "g", "g", "", ""])
+        self.assertEqual(stack.active_layer.name, "G")
+        self.assertTrue(stack.layers[3].is_group)
+
     def test_select_drops_edit_mask_without_mask(self):
         stack = stack_of("A", "B")
         stack.layers[1].mask = "m"

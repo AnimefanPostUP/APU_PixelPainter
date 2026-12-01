@@ -2,6 +2,17 @@
 mask chip, *...* -- the layer's menu), dragged to reorder, swept to toggle; scrolled with a
 bar beside it.
 
+Scrolling is smooth: the list shows a fractional offset (``LayersMenu.view_offset``) that
+eases toward the scroll position; the rows are shifted by its fraction (one more row than
+shown is built) and cut off at the list's edges (``kit.draw.clipped``). While a row is
+dragged the wheel scrolls (``LayerItem.drag_wheel``) and holding it near / past the list's
+top or bottom edge scrolls it, the faster the farther out (``LayersMenu.advance_scroll``).
+
+Selection (``LayersMenu.selection``): a tap selects one layer; Shift+tap adds / removes a
+layer (Shift+tap on the active one deselects it), Ctrl+tap selects every row from the active
+one to it -- as in Blender. Selected rows are highlighted and dragged together. A double tap
+on a row renames its layer in place (a text field over the name).
+
 FX layers have no lock: their padlock column is a button with their category's icon that
 opens the FX Settings window on them -- so their row has no picture (the icon is on that
 button). Their rows are tinted in their category's color (``metrics.FX_TINTS``). FX layers can be children of a pixel layer (they filter only that
@@ -24,7 +35,7 @@ same way: a line where the new FX layer lands, a pixel layer's row ringed (on th
 
 import math
 
-from ...kit import Column, Rect, Row, Widget
+from ...kit import Column, Rect, Row, TextField, Widget
 from ...kit import draw
 from ...kit.events import PRESS
 from ...kit.form import text_left
@@ -54,6 +65,7 @@ INDENT = 11.0                 # unscaled px per hierarchy level
 TREE_LINE = 1.2               # unscaled px: the hierarchy lines' width
 TREE_ALPHA = 0.45             # ... their opacity (the text's muted color)
 INTO_ZONE = 0.3               # the middle of a group's row (share of its height either way): drop into it
+RENAME_H = 20.0               # unscaled px: the rename field's height
 TEXT_COLOR = (1.0, 1.0, 1.0, 0.9)
 
 
@@ -106,6 +118,9 @@ class LayerItem(Widget):
         self._press = None
         self._press_at = None   # where the last press began (kept past drag_end's reset)
         self._moved = False
+        self._src = None        # the layer pressed (the row may show another one once the list scrolls)
+        self.field = self.add(TextField(self._name, self._commit_name, size=(80.0, RENAME_H), font_size=9.5,
+                                        max_length=40, key=f'LAYERS_RENAME_{slot}', visible=self._renaming))
 
     @property
     def draggable(self):
@@ -113,9 +128,37 @@ class LayerItem(Widget):
 
     @property
     def is_selected(self):
+        """Selected (the active layer and the others of a multi-selection): highlighted."""
+        index = self.menu.slot_layer(self.slot)
+        return index is not None and index in self.menu.selection()
+
+    def is_active(self):
         index = self.menu.slot_layer(self.slot)
         stack = self.menu.stack()
         return stack is not None and index == stack.active
+
+    # ---- renaming in place (a double tap) -------------------------------------------------
+
+    def _layer(self):
+        return self.menu.layer(self.menu.slot_layer(self.slot))
+
+    def _name(self):
+        return getattr(self._layer(), 'name', "")
+
+    def _renaming(self):
+        """The field shows while it edits the layer this row shows."""
+        layer = self._layer()
+        return self.field.editing and layer is not None and layer.uid == self.menu.renaming
+
+    def _commit_name(self, text):
+        self.menu.commit_rename(text)
+
+    def arrange(self, rect, theme):
+        self.rect = rect
+        x0 = self.picture_rect(theme).x1 + theme.px(4.0)
+        h = theme.px(RENAME_H)
+        self.field.arrange(Rect(x0, rect.cy - h * 0.5, max(x0 + h, rect.x1 - theme.px(4.0)), rect.cy + h * 0.5),
+                           theme)
 
     def measure(self, theme):
         """As wide as the row allows: it also takes the mask chip's place (no mask) and the
@@ -219,31 +262,51 @@ class LayerItem(Widget):
         self._press = (x, y)
         self._press_at = (x, y)
         self._moved = False
+        self._src = self.menu.slot_layer(self.slot)
 
     def drag_update(self, x, y):
         if self._press is None:
             return
         if not self._moved:
-            reach = self.menu.bar.overlay.theme.px(DRAG_THRESHOLD)
+            reach = self.menu.theme().px(DRAG_THRESHOLD)
             self._moved = abs(y - self._press[1]) >= reach or math.hypot(x - self._press[0], y - self._press[1]) >= reach * 2
+            if self._moved:
+                self.menu.drag_start(self._src)
         if self._moved:
-            self.menu.drag_to(self.slot, y, x)
+            self.menu.drag_to(y, x)
+
+    def drag_wheel(self, event):
+        """The mouse wheel while a row is dragged: scroll the list (the line follows)."""
+        if self._moved:
+            self.menu.scroll(-1 if event.type == 'WHEELUPMOUSE' else 1)
 
     def drag_end(self, x, y, cancelled=False):
         moved, self._moved, self._press = self._moved, False, None
         if cancelled:
-            self.menu.drag = None
+            self.menu.drag_cancel()
             return
         if moved:
             self.menu.drop()
-        else:
-            self.menu.drag = None
-            press = self._press_at
-            theme = self.menu.bar.overlay.theme
-            if press is not None and self.on_arrow(press[0], theme):
-                self.menu.a.layer_run('EXPAND', self.menu.slot_layer(self.slot))
-                return
-            self.activate(on_picture=press is not None and self.on_picture(press[0], press[1], theme))
+            return
+        self.menu.drag_cancel()
+        index = self.menu.slot_layer(self.slot)
+        if index is None:
+            return
+        shift, ctrl = getattr(self.menu.bar, 'modifiers', (False, False))
+        if shift or ctrl:                      # Shift: add / remove, Ctrl: the range (as in Blender)
+            self.menu.tap_select(index, shift=shift, ctrl=ctrl)
+            return
+        press = self._press_at
+        theme = self.menu.theme()
+        if press is not None and self.on_arrow(press[0], theme):
+            self.menu.a.layer_run('EXPAND', index)
+            return
+        on_picture = press is not None and self.on_picture(press[0], press[1], theme)
+        if not on_picture and self.menu.double_tap(index):
+            self.menu.begin_rename(self)
+            return
+        self.activate(on_picture=on_picture)
+        self.menu.select_only()
 
     def draw_self(self, dc):
         index = self.menu.slot_layer(self.slot)
@@ -252,13 +315,15 @@ class LayerItem(Widget):
             return
         theme = dc.theme
         r = self.rect
-        dragged = self.menu.drag is not None and self.menu.drag[0] == index
+        dragged = index in self.menu.dragged()
         alpha = dc.alpha * (0.45 if dragged else 1.0)
         radius = min(theme.px(BUTTON_ROUND), r.height * 0.5)
         tint = fx_tint(layer)
         fill, t = pen_fill(dc, self, tint, tint_amount=FX_TINT_AMOUNT) if tint else pen_fill(dc, self)
         draw.rounded_rect(r, radius, with_alpha(fill, alpha), rim=theme.edge_for(fill, alpha))
-        if self.is_selected:
+        if self.is_selected and len(self.menu.selection()) > 1:     # one of several: a thin accent ring
+            draw.rounded_rect_outline(r, radius, with_alpha(theme.accent, 0.55 * alpha), width=theme.px(1.2))
+        if self.is_active():
             band = theme.px(3.0)
             draw.rounded_rect(Rect(r.x0 + band * 0.8, r.y0 + band * 1.5, r.x0 + band * 1.8, r.y1 - band * 1.5),
                               band, with_alpha(theme.accent, alpha))
@@ -280,6 +345,8 @@ class LayerItem(Widget):
         x = thumb.x1 + theme.px(6.0)
         size = theme.px(9.5)
         faded = 1.0 if layer.visible else 0.55
+        if self.field.visible:               # renaming: the field shows the name instead
+            return
         text_left(fit(layer.name, max(8, 22 - 2 * self._depth())), x, r.cy + size * 0.55, size,
                   with_alpha(theme.text, 0.95 * alpha * faded), theme.font_id)
         info = f"{blend_modes.label(layer.blend)}  {fmt_percent(layer.opacity)}"
@@ -444,11 +511,39 @@ class LayerList(Column):
     """The rows (top layer first); while a row is dragged, a line where it would land."""
 
     drop_outline = False     # a dragged filter: the line / ring shows where it goes, not a box
+    clips_children = True    # rows wholly outside are not drawn; partly outside ones are cut off (draw)
 
     def __init__(self, menu, rows):
         super().__init__(rows, gap=ROW_GAP)
         self.menu = menu
         self.rows = rows
+
+    # ---- smooth scrolling: the rows shifted by the shown offset's fraction --------------
+
+    def measure(self, theme):
+        """As tall as the rows shown (the extra, partly shown row while scrolling adds nothing)."""
+        n = min(self.menu.row_count(), self.menu.rows_shown())
+        if n <= 0:
+            return 0.0, 0.0
+        width = max((row.measure(theme)[0] for row in self._visible_children()), default=0.0)
+        return width, n * theme.px(ROW_H) + (n - 1) * theme.px(ROW_GAP)
+
+    def arrange(self, rect, theme):
+        self.rect = rect
+        gap = theme.px(ROW_GAP)
+        _base, frac = self.menu.scroll_pos()
+        y = rect.y1 + frac * (theme.px(ROW_H) + gap)
+        for child in self._visible_children():
+            w, h = child.measure(theme)
+            child.arrange(Rect.from_size(rect.cx - w * 0.5, y - h, w, h), theme)
+            y -= h + gap
+        self.menu.refresh_drag()       # the rows moved under a dragged row: where it lands now
+
+    def pick(self, x, y):
+        """Only inside the list: a row scrolled partly out is not hit where it is cut off."""
+        if not self.visible or not (self.rect.y0 - 1.0 <= y <= self.rect.y1 + 1.0):
+            return None
+        return super().pick(x, y)
 
     # ---- a filter dragged in from the FX window ----------------------------------------
 
@@ -500,14 +595,15 @@ class LayerList(Column):
         return self.drop_at(y)[0]
 
     def draw(self, dc):
-        super().draw(dc)
         if not self.visible:
             return
+        with draw.clipped(self.rect):
+            super().draw(dc)
         drag = self.menu.drag
         stack = self.menu.stack()
         if drag is not None:
             src, gap, into = drag
-            if self.menu.drag_delete or stack is None or not stack.drop_changes(src, gap, into):
+            if self.menu.drag_delete or stack is None or not self.menu.drop_changes():
                 return
         else:
             new = self._fx_drag()
@@ -517,10 +613,12 @@ class LayerList(Column):
         theme = dc.theme
         color = with_alpha(theme.accent, dc.alpha)
         if into is not None:            # onto a group: its row ringed
-            for row in self.rows:
-                if row.visible and self.menu.slot_layer(row.slot) == into:
-                    item = row.children[2]
-                    draw.rounded_rect_outline(item.rect, theme.px(BUTTON_ROUND), color, width=theme.px(2.5))
+            edge = theme.px(2.0)
+            with draw.clipped(Rect(self.rect.x0 - edge, self.rect.y0 - edge, self.rect.x1 + edge, self.rect.y1 + edge)):
+                for row in self.rows:
+                    if row.visible and self.menu.slot_layer(row.slot) == into:
+                        item = row.children[2]
+                        draw.rounded_rect_outline(item.rect, theme.px(BUTTON_ROUND), color, width=theme.px(2.5))
             return
         half = theme.px(ROW_GAP) * 0.5
         y = None
@@ -534,6 +632,7 @@ class LayerList(Column):
             y = above_rows[-1].rect.y0 - half
         if y is None:
             return
+        y = max(self.rect.y0 - half, min(self.rect.y1 + half, y))     # a row scrolled partly out: at the edge
         x0, x1 = self.rect.x0, self.rect.x1
         draw.rounded_rect(Rect(x0, y - theme.px(1.5), x1, y + theme.px(1.5)), theme.px(1.5), color)
         draw.circle(x0, y, theme.px(3.5), color, segments=12)
@@ -567,17 +666,18 @@ class LayerScrollBar(Widget):
         h = max(theme.px(MIN_THUMB), r.height * min(1.0, self.menu.rows_shown() / count))
         h = min(h, r.height)
         span = max(1, self.menu._max_offset())
-        return r.y1 - (r.height - h) * self.menu._offset() / span, h
+        return r.y1 - (r.height - h) * self.menu.view_offset() / span, h
 
     def _scroll_to(self, top, theme):
+        """The thumb's top at ``top``: the list follows at once (no easing), fractions too."""
         r = self.rect
         _top, h = self.thumb(theme)
         room = max(1e-6, r.height - h)
         frac = min(1.0, max(0.0, (r.y1 - top) / room))
-        self.menu.scroll_to(int(round(frac * self.menu._max_offset())))
+        self.menu.scroll_to(frac * self.menu._max_offset(), immediate=True)
 
     def drag_begin(self, x, y):
-        theme = self.menu.bar.overlay.theme
+        theme = self.menu.theme()
         top, h = self.thumb(theme)
         if top - h <= y <= top:
             self._grab = top - y            # keep the spot of the thumb that was pressed
@@ -587,9 +687,11 @@ class LayerScrollBar(Widget):
 
     def drag_update(self, x, y):
         if self._grab is not None:
-            self._scroll_to(y + self._grab, self.menu.bar.overlay.theme)
+            self._scroll_to(y + self._grab, self.menu.theme())
 
     def drag_end(self, x, y, cancelled=False):
+        if self._grab is not None:                   # let go: glide onto the nearest whole row
+            self.menu.scroll_to(round(self.menu._offset()))
         self._grab = None
 
     def draw_self(self, dc):

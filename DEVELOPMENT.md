@@ -233,9 +233,9 @@ layout, hit-testing, hover/press/click, keyboard, animation, DPI scaling and dra
 | `color_shapes.py` | the selector's layouts, `ColorShape` variants: `SheetShape`, `SquareShape`, `TriangleShape`, `WheelShape` (layout, drawing, swipe -> color) |
 | `color_models.py` | HSV / HSL / RGB conversions that keep hue / saturation through grey, black and white |
 | `color_pad.py` | `ColorPad` (the selector with the Sheet layout), `hsv_for_rgb` |
-| `overlay.py` | `Overlay` — interaction controller (pure Python, unit-tested) |
+| `overlay.py` | `Overlay` — interaction controller (pure Python, unit-tested). A dragged widget with `drag_wheel(event)` gets the mouse wheel during its drag (a dragged row scrolls its list) |
 | `modal.py` | `OverlayOperator` mixin — draw handler, timer, modal wiring |
-| `draw.py`, `icons.py`, `theme.py` | GPU primitives (also `checker`: a checkerboard behind transparent colors), image icons, colors/metrics/timings. Every shape becomes `SMOOTH_COLOR` triangle arrays, cached at their position and relative to an integer origin (a moved shape is a cache hit); inside `draw.batched()` (`Overlay.draw`) they are drawn as one batch per run. Text and icons call `draw.flush()` first -- anything else drawing with raw `gpu` / `blf` inside an overlay must too, or it lands under shapes issued before it |
+| `draw.py`, `icons.py`, `theme.py` | GPU primitives (also `checker`: a checkerboard behind transparent colors), image icons, colors/metrics/timings. Every shape becomes `SMOOTH_COLOR` triangle arrays, cached at their position and relative to an integer origin (a moved shape is a cache hit); inside `draw.batched()` (`Overlay.draw`) they are drawn as one batch per run. Text and icons call `draw.flush()` first -- anything else drawing with raw `gpu` / `blf` inside an overlay must too, or it lands under shapes issued before it. `draw.clipped(rect)`: a GPU scissor -- what is drawn inside is cut off at `rect` (a scrolled list's partly shown rows) |
 | `anim.py` | easing helpers; `request_frame()`: an animation that has not reached its end asks for another frame. The Pixel Painter session redraws on its timer only while one is requested (no idle redraws), so every time-based animation must call it |
 | `aa.py` | geometric anti-aliasing for `draw.py` (no MSAA in overlays): a coverage ramp centered on every fill edge (0.5 px in / out, the solid part shrunk to meet it: sloped edges smooth, grid-aligned ones crisp; rects snap to whole pixels), lines as soft-edged triangle strips (any width, any GPU backend), vertex counts by on-screen size; meshes are memoized. `ring_segment` / `circle` / `sector` / `triangle` take `rim=` (a 1 px line: `theme.edge_for(fill)`, a darker shade of the fill -- never plain black). Draw through `draw.py`, not raw `gpu` lines, to keep it |
 
@@ -1133,8 +1133,11 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
   to right, top to bottom). Merge Down refuses animated layers; Merge Visible / Flatten
   keep the frame shown (the kept layer becomes still); Apply Mask bakes into every frame.
   `repair` treats frames like layer / mask images (uids, owner, copies, lost references).
-  UI: the Layers window's *Layer* popup (`layer_flyout`), Duplicate's popup for animated
-  layers, the Animation window (`ui/pen/windows/animation.py`: previous / play / next, Frame
+  UI: the Layers window's *Layer* popup (`layer_flyout`) with *Animation...* (its own popup,
+  `anim_flyout`: Still / N x N, the Animation window) and *Duplicate* -- for an animated
+  layer, like the toolbar's Duplicate, a popup (`duplicate_flyout`): the whole layer or only the
+  current frame (`DUPLICATE` / `DUPLICATE_FRAME`; the pen window no longer offers `COPY_FRAME`,
+  the N-panel still does) --, the Animation window (`ui/pen/windows/animation.py`: previous / play / next, Frame
   and FPS knobs, `FrameGrid` laid out like the sheet), the N-panel's animation rows.
 * **Layers window**: the bar on the window's bottom edge (`frame.LengthHandle`,
   `WindowLayout._window(length=)`: `LayersMenu.length_begin / length_drag / length_end /
@@ -1142,10 +1145,40 @@ materials, the Image Editor, saving and the backup keep using the texture unchan
   scrolls over the whole layers group (`wheel_area`); an eye / padlock pressed and dragged
   up / down sets every toggle it passes to the same state (`SweepToggle`, `sweep_begin` /
   `sweep_over`).
+  - *Smooth scrolling*: `pen_layers_scroll` is the scroll position (rows, may be a fraction);
+    the list shows `LayersMenu.view_offset()`, eased toward it by `advance_scroll` (called by
+    `FrameColumn.arrange` before the frame's reads, asks for frames while it moves:
+    `SCROLL_SPEED`). `scroll_pos()` = (first row, fraction): `slot_layer` maps the slots from
+    the first row (one extra slot -- `ROWS_LIMIT + 1` rows are built -- while a fraction is
+    shown), `LayerList.arrange` moves the rows up by the fraction, `LayerList.draw` cuts them
+    off at its rect (`draw.clipped`) and `LayerList.pick` ignores what is cut off. The wheel
+    glides by whole rows; the scrollbar's thumb moves the list at once (`immediate=True`) and
+    glides onto a whole row when let go.
+  - *Dragging a row*: the layer pressed is kept (`LayerItem._src`, `drag_start`), so the list
+    may scroll under it: the wheel (`LayerItem.drag_wheel`, via the overlay) and holding it
+    within `AUTO_MARGIN` of the list's top / bottom edge or past it (`_auto_speed`: `AUTO_MIN`
+    rows / s at the margin plus `AUTO_GAIN` per px farther, at most `AUTO_MAX`); after every
+    layout `refresh_drag` recomputes where it lands.
+  - *Selection* (session state of the window, by uid: `_sel`; reset when another layer
+    becomes active elsewhere -- `_sel_active`): plain tap = that layer only, Shift+tap
+    adds / removes (on the active one: off, the nearest selected one becomes active), Ctrl+tap
+    selects the rows from the active one to it (`tap_select`; the modifiers come from
+    `PenBar.modifiers`, the last event's). Selected rows are highlighted (`is_selected`), the
+    active one keeps its band. Several selected: they drag together (`drag_set` =
+    `LayerStack.roots` of the selection -> `layer_drop_many` -> `layers.drop_layers` ->
+    `LayerStack.move_many`, order kept, a group with its layers) and the *Selection* group /
+    the row menu's *Put N Layers into a New Group* group them (`layer_group_many` ->
+    `layers.group_layers` -> `LayerStack.group_many`: the group takes the topmost one's
+    place). A '...' on a selected row keeps the selection.
+  - *Renaming*: no name field on top any more; a double tap (`DOUBLE_TAP` s, `double_tap`)
+    on a row's name shows the row's own `TextField` (`LayerItem.field`, a child laid over the
+    name) with the keyboard focus (`begin_rename` -> `Overlay.set_focus`); its commit calls
+    `layer_rename(text, index)`.
 * Tests: `tests/test_layers.py` (stack, merging), `tests/test_layer_service.py` (the service
   against a fake `bpy` whose images have a fake property group: storage, migration, ID
   repair, N-panel edits, animated layers, playback), `tests/test_layers_window.py` (the
-  window without drawing: rows, sweeps, the bottom bar), `tests/test_animated_layers.py`
+  window without drawing: rows, sweeps, the bottom bar, smooth / auto scrolling with a fake
+  clock, rename, selection, the popups), `tests/test_animated_layers.py`
   (frames in the model, bundles). The RNA side (update callbacks, ID references, save /
   reopen, undo, append twice, migration; animated layers: frame references, save / reopen,
   undo, the bundle) was checked in Blender 4.2 headless.

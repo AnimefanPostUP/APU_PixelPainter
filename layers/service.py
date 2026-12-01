@@ -69,7 +69,7 @@ from .core import (composite_of, invalidate, load, missing_layers, peek, refresh
                    _Op, _push_now, _store, _suspect)
 from .operations import (add_fx, attach_fx, add_group, add_layer, add_mask, add_model_mask, apply_layers, apply_mask,
                          bake_model_mask, delete_layer, set_model_mask,
-                         delete_mask, drop_layer, enable, group_layer, invert_mask, make_local_copy, merge_down,
+                         delete_mask, drop_layer, drop_layers, enable, group_layer, group_layers, invert_mask, make_local_copy, merge_down,
                          merge_group, merge_visible, move_layer, reset_fx, select_layer, set_edit_mask, set_fx_param,
                          step_layer, toggle_expanded, toggle_property, ungroup)
 from .focus import focus_layer, follow_focus

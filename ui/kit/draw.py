@@ -111,6 +111,47 @@ class blend_mode:
         return False
 
 
+class clipped:
+    """Context manager: everything drawn inside is cut off at the screen ``rect`` (region
+    pixels; a GPU scissor) -- a scrolled list's rows that are only partly in view. Shapes
+    issued before are drawn first (:func:`flush`); afterwards the scissor is put back to
+    the whole region. Without a GPU (tests) it does nothing."""
+
+    def __init__(self, rect):
+        self.rect = rect
+        self._saved = None
+
+    def __enter__(self):
+        if gpu is None or self.rect is None:
+            return self
+        flush()
+        try:
+            vx, vy, vw, vh = gpu.state.viewport_get()
+            r = self.rect
+            x0, y0 = max(0, int(math.floor(r.x0))), max(0, int(math.floor(r.y0)))
+            x1, y1 = min(vw, int(math.ceil(r.x1))), min(vh, int(math.ceil(r.y1)))
+            self._saved = (vx, vy, vw, vh)
+            gpu.state.scissor_test_set(True)
+            gpu.state.scissor_set(vx + x0, vy + y0, max(0, x1 - x0), max(0, y1 - y0))
+        except Exception:
+            self._saved = None
+        return self
+
+    def __exit__(self, *exc):
+        if self._saved is None:
+            return False
+        try:
+            flush()
+        finally:
+            try:
+                gpu.state.scissor_set(*self._saved)
+                gpu.state.scissor_test_set(False)
+            except Exception:
+                pass
+            self._saved = None
+        return False
+
+
 def _arrays(verts, colors):
     """``(verts (N, 2), colors (N, 4))`` float32 from lists; ``colors`` may be one RGBA.
     ``(None, None)`` when there are no vertices."""

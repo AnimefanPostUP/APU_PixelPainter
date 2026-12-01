@@ -32,6 +32,7 @@ any stored order back into that shape (members gathered under their group, bad p
 cleared), so editing code moves whole blocks and normalizes.
 """
 
+import copy
 import json
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -600,6 +601,98 @@ class LayerStack:
         if target is None:
             return False
         self._place(src, *target)
+        return True
+
+    # ---- several layers at once (the Layers window's multi-selection) ----------------------
+
+    def roots(self, indices):
+        """The blocks ``indices`` make up, ascending: every index not inside another one of
+        them (a chosen group carries its layers, a chosen pixel layer its FX)."""
+        chosen = {i for i in indices if 0 <= i < len(self.layers)}
+        return sorted(i for i in chosen if not any(a in chosen for a in self.ancestors(i)))
+
+    def _many_plan(self, roots, gap, into=None):
+        """``(new layer order, [(root layer, its new parent uid)])`` of dropping the blocks of
+        ``roots`` together -- their order kept -- into ``gap`` or as the top members ``into``
+        a group (a pixel layer: FX layers only), or None when they may not go there."""
+        n = len(self.layers)
+        blocks = [list(self.block(r)) for r in roots]
+        moved = {i for block in blocks for i in block}
+        rest = [layer for i, layer in enumerate(self.layers) if i not in moved]
+        if into is not None:
+            if not 0 <= into < n or into in moved:
+                return None
+            container = self.layers[into]
+            parent, pos = container.uid, rest.index(container)       # right below its row: its top member
+        else:
+            below = max(0, min(n, int(gap))) - 1
+            while below >= 0 and below in moved:                      # the gap among moved layers: below them
+                below -= 1
+            parent = self.layers[below].parent if below >= 0 else ""
+            pos = rest.index(self.layers[below]) + 1 if below >= 0 else 0
+            p = self.index_of(parent) if parent else None
+            if p is not None and self.layers[p].is_pixel and not all(self.layers[r].is_fx for r in roots):
+                first = next(i for i in self.block(p) if i not in moved)   # not among a layer's FX: below it
+                parent, pos = self.layers[p].parent, rest.index(self.layers[first])
+        if not all(self._fits(r, parent) for r in roots):
+            return None
+        items = [self.layers[i] for block in blocks for i in block]
+        return rest[:pos] + items + rest[pos:], [(self.layers[r], parent) for r in roots]
+
+    def move_many(self, indices, gap, into=None):
+        """Drag & drop of several layers (:meth:`roots` of ``indices``): their blocks land
+        together in ``gap`` (0 = below the lowest layer) or ``into`` a group, in the order
+        they had. True when something changed."""
+        roots = self.roots(indices)
+        if len(roots) <= 1:
+            return bool(roots) and self.move_to(roots[0], gap, into)
+        plan = self._many_plan(roots, gap, into)
+        if plan is None:
+            return False
+        before = [(layer.uid, layer.parent) for layer in self.layers]
+        order, parents = plan
+        active = self.active_layer
+        for layer, parent in parents:
+            layer.parent = parent
+        self.layers = order
+        if active is not None:
+            self.active = next(i for i, l in enumerate(self.layers) if l is active)
+        self.normalize()
+        return [(layer.uid, layer.parent) for layer in self.layers] != before
+
+    def drop_many_changes(self, indices, gap, into=None):
+        """Dropping the layers ``indices`` together would change something."""
+        roots = self.roots(indices)
+        if len(roots) <= 1:
+            return bool(roots) and self.drop_changes(roots[0], gap, into)
+        return copy.deepcopy(self).move_many(indices, gap, into)
+
+    def group_many(self, indices, group_layer):
+        """Put the layers ``indices`` (their :meth:`roots`, order kept) into the new group
+        ``group_layer``, which takes the place of the topmost one. False when one would nest
+        too deep."""
+        roots = self.roots(indices)
+        if not roots:
+            return False
+        if len(roots) == 1:
+            return self.group(roots[0], group_layer)
+        anchor = roots[-1]
+        parent = self.layers[anchor].parent
+        p = self.index_of(parent) if parent else None
+        if p is not None and self.layers[p].is_pixel:        # an FX on a layer: the group goes above that layer
+            anchor, parent = p, self.layers[p].parent
+            p = self.index_of(parent) if parent else None
+        depth = self.depth(p) + 1 if p is not None else 0    # the new group's level
+        if any(depth + 1 + self._levels(r) > MAX_DEPTH for r in roots):
+            return False
+        group_layer.kind = 'GROUP'
+        group_layer.parent = parent
+        for r in roots:
+            self.layers[r].parent = group_layer.uid
+        self.layers.insert(anchor + 1, group_layer)
+        self.normalize()
+        self.active = self.index_of(group_layer.uid)
+        self.edit_mask = False
         return True
 
     def step_target(self, index, direction):

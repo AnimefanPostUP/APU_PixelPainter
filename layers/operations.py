@@ -269,6 +269,16 @@ def drop_layer(target, src, gap, into=None):
         _commit(target, stack, "Move Layer", pixels_changed=False)
 
 
+def drop_layers(target, indices, gap, into=None):
+    """Drag & drop of several selected layers: they land together (their order kept) in
+    ``gap`` or as the top layers ``into`` a group."""
+    stack = load(target)
+    if stack is None or not stack.move_many(indices, gap, into):
+        return
+    with _Op():
+        _commit(target, stack, "Move Layers", pixels_changed=False)
+
+
 # ---- groups ---------------------------------------------------------------------------------
 
 def _group_name(stack):
@@ -311,6 +321,28 @@ def group_layer(target, index=None):
             return
         _commit(target, stack, "Group Layer", pixels_changed=False)
     set_status(f"'{layer.name}' is in the new group '{name}'")
+
+
+def group_layers(target, indices):
+    """Put several layers (groups with their layers) into one new group, their order kept;
+    it takes the place of the topmost one."""
+    stack = load(target)
+    if stack is None:
+        return
+    roots = stack.roots(indices)
+    if len(roots) <= 1:
+        group_layer(target, roots[0] if roots else None)
+        return
+    if not stack.can_add():
+        set_warning(f"At most {ls.MAX_LAYERS} layers")
+        return
+    name = _group_name(stack)
+    with _Op():
+        if not stack.group_many(roots, Layer(uid=ls.new_uid(), name=name, kind='GROUP', passthrough=True)):
+            set_warning(f"Groups nest at most {ls.MAX_DEPTH} deep")
+            return
+        _commit(target, stack, "Group Layers", pixels_changed=False)
+    set_status(f"{len(roots)} layers are in the new group '{name}'")
 
 
 def ungroup(target, index=None):

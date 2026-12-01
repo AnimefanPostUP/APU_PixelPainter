@@ -448,6 +448,7 @@ class PenBar(DialControls, Flyouts, ColorDragDrop, WindowLayout, Readouts):
 
     def handle(self, event):
         """Forward a :class:`~.kit.UIEvent` (region coords); True when an element used it."""
+        self.modifiers = (bool(event.shift), bool(event.ctrl))   # read by taps (the Layers window's selection)
         used = self._handle(event)
         try:   # the blend popup's hover preview follows the pointer
             self.layers_menu.sync_blend_preview(self.overlay.hot if self.flyout is not None else None)
